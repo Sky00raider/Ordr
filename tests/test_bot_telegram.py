@@ -143,7 +143,7 @@ async def test_telegram_sends_buttons_as_one_inline_row():
     assert seen["path"].endswith("/sendMessage")
     assert seen["body"]["chat_id"] == int(PARENT) and seen["body"]["text"] == "Your order"
     row = seen["body"]["reply_markup"]["inline_keyboard"][0]
-    assert [b["text"] for b in row] == ["Confirm", "Stop"]
+    assert [b["text"] for b in row] == [LABELS[Action.CONFIRM], LABELS[Action.STOP]]
     assert [b["callback_data"] for b in row] == [f"confirm:{MANDATE}", f"stop:{MANDATE}"]
 
 

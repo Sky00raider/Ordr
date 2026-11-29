@@ -21,8 +21,11 @@ Rules kept here:
 - Phase 2 agent keys will be one new table linked to `members(member_id)`. Nothing here changes.
 - Every button that is not about an order (language, voice, join, item choice) carries a
   `prompt_id`. `use_prompt` is the one place such a press is checked: the prompt's own active
-  member, not used, not expired, an action that fits its kind. Marking it used is the same
-  atomic update, so a prompt counts once. Only `used_at` may ever change, and only once.
+  member, not used, not expired, the newest of its kind for that member, an action that fits
+  its kind. Marking it used is the same atomic update, so a prompt counts once. Only `used_at`
+  may ever change, and only once.
+- A member's own settings (`lang`, `voice`) change only through their own prompt press, in
+  the same transaction as `use_prompt`, with an audit row.
 """
 
 import hashlib
@@ -379,6 +382,20 @@ def recipient(
     return row["asker_id"]
 
 
+def enqueue_to(
+    conn: sqlite3.Connection, member_id: str, kind: str, payload: Mapping[str, Any]
+) -> None:
+    """A message to one active member, not about an order (language, voice, join)."""
+    member = get_member(conn, member_id)
+    if member is None or not member["active"]:
+        raise RuntimeError("messages go to active members only")
+    conn.execute(
+        "INSERT INTO outbox (to_role, household_id, member_id, kind, payload_json) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (member["role"], member["household_id"], member_id, kind, _json(payload)),
+    )
+
+
 def enqueue(conn: sqlite3.Connection, household_id: str, msg: OutboxMsg) -> None:
     member_id = recipient(conn, household_id, msg.to_role, msg.payload)
     conn.execute(
@@ -504,6 +521,41 @@ def deactivate_member(
     return True
 
 
+def set_member_setting(
+    conn: sqlite3.Connection,
+    member_id: str,
+    *,
+    lang: str | None = None,
+    voice: bool | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Change an active member's language or voice, with an audit row. One of the two.
+
+    Called only from that member's own prompt press, inside the transaction of `use_prompt`.
+    """
+    assert conn.in_transaction, "a setting changes inside the transaction of its press"
+    if (lang is None) == (voice is None):
+        raise ValueError("set the language or the voice")
+    if lang is not None:
+        if lang not in MEMBER_LANGS:
+            raise ValueError("unknown language")
+        column, value, data = "lang", lang, {"lang": lang}
+    else:
+        if not isinstance(voice, bool):
+            raise ValueError("voice must be true or false")
+        column, value, data = "voice", int(voice), {"voice": voice}
+    cursor = conn.execute(
+        f"UPDATE members SET {column} = ? WHERE member_id = ? AND active = 1",  # noqa: S608
+        (value, member_id),
+    )
+    if cursor.rowcount != 1:
+        raise ValueError("not an active member")
+    row = get_member(conn, member_id)
+    append_audit(
+        conn, row["household_id"], None, f"member_{column}", {"member_id": member_id, **data}, now
+    )
+
+
 def get_member(conn: sqlite3.Connection, member_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM members WHERE member_id = ?", (member_id,)).fetchone()
 
@@ -580,7 +632,8 @@ def use_prompt(
     """The one check for a prompt press (rule 6). Returns the prompt row, now used, or None.
 
     It counts only if the prompt belongs to this member, the member is active, the prompt is
-    not used and not expired, and the action fits its kind. Marking it used is this one
+    not used and not expired, no newer prompt of the same kind was made for this member (an
+    old button is not current), and the action fits its kind. Marking it used is this one
     update, so two presses cannot both count. Call inside the transaction that also makes
     the change the press asks for, so the change and the use stand or fall together.
     """
@@ -593,7 +646,9 @@ def use_prompt(
     cursor = conn.execute(
         "UPDATE prompts SET used_at = ? WHERE prompt_id = ? AND member_id = ? AND kind = ? "
         "AND used_at IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM members m "
-        "WHERE m.member_id = prompts.member_id AND m.active = 1)",
+        "WHERE m.member_id = prompts.member_id AND m.active = 1) AND NOT EXISTS (SELECT 1 "
+        "FROM prompts newer WHERE newer.member_id = prompts.member_id "
+        "AND newer.kind = prompts.kind AND newer.rowid > prompts.rowid)",
         (stamp, prompt_id, member_id, kind.value, stamp),
     )
     if cursor.rowcount != 1:

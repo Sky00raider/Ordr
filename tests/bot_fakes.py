@@ -92,6 +92,8 @@ class FakeGate:
         }
         self.member_error = False
         self.member_calls: list[str] = []
+        self.asks: list[tuple[str, str]] = []
+        self.ask_error = False
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -122,6 +124,12 @@ class FakeGate:
             raise GateUnavailable("down")
         found = self.members.get(number)
         return dict(found) if found else None
+
+    async def ask(self, number: str, kind: str) -> dict[str, Any]:
+        if self.ask_error:
+            raise GateUnavailable("down")
+        self.asks.append((number, kind))
+        return {"ok": True, "code": "asked"}
 
 
 class FakeReplier:

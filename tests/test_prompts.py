@@ -65,7 +65,7 @@ async def press(w, action, ref, number=PARENT, option=None, mid=None):
 
 
 def test_a_prompt_has_a_random_id_and_only_used_at_may_change_once(w):
-    a, b = prompt(w), prompt(w)
+    b, a = prompt(w), prompt(w)  # a is the newer one
     assert a != b and len(a) == 32
     with w.db.tx() as conn:
         assert gdb.use_prompt(conn, a, w.asker_id, Action.VOICE_OFF, w.now[0]) is not None
@@ -115,6 +115,15 @@ def test_use_prompt_checks_member_kind_use_and_expiry_in_one_update(w):
             assert gdb.use_prompt(conn, *args) is None, args
         assert gdb.use_prompt(conn, p, w.asker_id, Action.VOICE_ON, w.now[0]) is not None
         assert gdb.use_prompt(conn, p, w.asker_id, Action.VOICE_ON, w.now[0]) is None  # once
+
+
+def test_only_the_newest_prompt_of_a_kind_counts(w):
+    old, other_kind = prompt(w), prompt(w, PromptKind.LANG)
+    new = prompt(w)
+    with w.db.tx() as conn:
+        assert gdb.use_prompt(conn, old, w.asker_id, Action.VOICE_OFF, w.now[0]) is None
+        assert gdb.use_prompt(conn, other_kind, w.asker_id, Action.LANG_KN, w.now[0]) is not None
+        assert gdb.use_prompt(conn, new, w.asker_id, Action.VOICE_OFF, w.now[0]) is not None
 
 
 # ----- presses -----------------------------------------------------------------------------
@@ -191,8 +200,8 @@ async def test_a_kind_with_no_handler_yet_says_not_built_and_keeps_the_prompt(
     world = ActWorld(tmp_path, monkeypatch)
     try:
         bare = Actions(world.gate, world.upi, KEY)
-        p = prompt(world)
-        out = await bare.act(PARENT, "x1", Action.VOICE_OFF.value, p)
+        p = prompt(world, PromptKind.JOIN)  # row 3 adds it
+        out = await bare.act(PARENT, "x1", Action.JOIN.value, p)
         assert out == {"ok": False, "code": "not_built"}
         assert used(world, p) is None
     finally:

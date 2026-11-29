@@ -135,32 +135,80 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
 MAX_OPTIONS = 10  # a choice prompt holds at most this many options (a WhatsApp list)
 
 # WhatsApp limits: 3 buttons, 20 characters each (verify on the chosen provider).
+# Every label starts with an emoji so it can be used without reading (PRD v1.5 s. 5), except
+# the two language names, which are shown in their own script. No variation selectors.
 # Pick has no fixed label: code writes it from the store's product name and pack.
+# Kannada wording needs a check by a Kannada speaker (P3).
+MAX_LABEL_UNITS = 20
+
+
+def label_units(text: str) -> int:
+    """Length as the strictest count: UTF-16 code units. An emoji outside the BMP counts 2 and
+    every Kannada vowel sign counts 1, so a label that fits here fits however WhatsApp counts."""
+    return len(text.encode("utf-16-le")) // 2
+
+
 LABELS: dict[Action, str] = {
-    Action.CONFIRM: "Confirm",
-    Action.STOP: "Stop",
-    Action.APPROVE: "Approve and pay",
-    Action.OPEN_IN_STORE: "Open in store",
-    Action.REJECT: "Reject",
-    Action.PAY: "Pay",
-    Action.DONT_PAY: "Don't pay",
-    Action.REPLACE_CART: "Replace",
-    Action.NOT_NOW: "Not now",
-    Action.FILL_CART: "Fill cart",
-    Action.CANCEL_FILL: "Cancel",
-    Action.REVIEWED: "I have checked it",
+    Action.CONFIRM: "✅ Confirm",
+    Action.STOP: "❌ Stop",
+    Action.APPROVE: "✅ Approve and pay",
+    Action.OPEN_IN_STORE: "🛒 Open in store",
+    Action.REJECT: "❌ Reject",
+    Action.PAY: "💳 Pay",
+    Action.DONT_PAY: "❌ Don't pay",
+    Action.REPLACE_CART: "🔄 Replace",
+    Action.NOT_NOW: "⏳ Not now",
+    Action.FILL_CART: "🛒 Fill cart",
+    Action.CANCEL_FILL: "❌ Cancel",
+    Action.REVIEWED: "✅ I have checked it",
     Action.LANG_EN: "English",
     Action.LANG_KN: "ಕನ್ನಡ",
     Action.VOICE_ON: "🔊 Voice on",
-    Action.VOICE_OFF: "Text only",
+    Action.VOICE_OFF: "📝 Text only",
     Action.JOIN: "✅ Join",
     Action.DECLINE_JOIN: "❌ No",
     Action.SAY_AGAIN: "🎤 Say again",
 }
-DUPLICATE_LABELS: dict[Action, str] = {
-    Action.CONFIRM: "Order again",
-    Action.APPROVE: "Approve duplicate",
+LABELS_KN: dict[Action, str] = {
+    Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
+    Action.STOP: "❌ ನಿಲ್ಲಿಸಿ",
+    Action.APPROVE: "✅ ಒಪ್ಪಿ, ಪಾವತಿಸಿ",
+    Action.OPEN_IN_STORE: "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
+    Action.REJECT: "❌ ತಿರಸ್ಕರಿಸಿ",
+    Action.PAY: "💳 ಪಾವತಿಸಿ",
+    Action.DONT_PAY: "❌ ಪಾವತಿಸಬೇಡಿ",
+    Action.REPLACE_CART: "🔄 ಬದಲಾಯಿಸಿ",
+    Action.NOT_NOW: "⏳ ಈಗ ಬೇಡ",
+    Action.FILL_CART: "🛒 ಕಾರ್ಟ್ ತುಂಬಿಸಿ",
+    Action.CANCEL_FILL: "❌ ರದ್ದುಮಾಡಿ",
+    Action.REVIEWED: "✅ ಪರಿಶೀಲಿಸಿದ್ದೇನೆ",
+    Action.LANG_EN: "English",
+    Action.LANG_KN: "ಕನ್ನಡ",
+    Action.VOICE_ON: "🔊 ಧ್ವನಿ ಬೇಕು",
+    Action.VOICE_OFF: "📝 ಬರಹ ಮಾತ್ರ",
+    Action.JOIN: "✅ ಸೇರಿ",
+    Action.DECLINE_JOIN: "❌ ಬೇಡ",
+    Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
 }
+DUPLICATE_LABELS: dict[Action, str] = {
+    Action.CONFIRM: "🔁 Order again",
+    Action.APPROVE: "✅ Approve duplicate",
+}
+DUPLICATE_LABELS_KN: dict[Action, str] = {
+    Action.CONFIRM: "🔁 ಮತ್ತೆ ಆರ್ಡರ್",
+    Action.APPROVE: "✅ ಎರಡನೆಯದನ್ನೂ ಒಪ್ಪಿ",
+}
+# lang -> (labels, duplicate labels). Every language has every label.
+LABELS_BY_LANG: dict[str, tuple[dict[Action, str], dict[Action, str]]] = {
+    "en": (LABELS, DUPLICATE_LABELS),
+    "kn": (LABELS_KN, DUPLICATE_LABELS_KN),
+}
+
+
+def button_label(action: Action, lang: str = "en", duplicate: bool = False) -> str:
+    """The fixed label for this button in this language. KeyError for Pick or a bad language."""
+    labels, duplicates = LABELS_BY_LANG[lang]
+    return (duplicates.get(action) if duplicate else None) or labels[action]
 
 
 @dataclass(frozen=True)

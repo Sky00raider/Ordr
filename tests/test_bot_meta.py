@@ -189,8 +189,8 @@ async def test_meta_sends_text_and_reply_buttons_as_documented():
     interactive = sent[1][2]["interactive"]
     assert interactive["type"] == "button" and interactive["body"] == {"text": "Approve this?"}
     assert interactive["action"]["buttons"] == [
-        {"type": "reply", "reply": {"id": f"approve:{MANDATE}", "title": "Approve and pay"}},
-        {"type": "reply", "reply": {"id": f"reject:{MANDATE}", "title": "Reject"}},
+        {"type": "reply", "reply": {"id": f"approve:{MANDATE}", "title": LABELS[Action.APPROVE]}},
+        {"type": "reply", "reply": {"id": f"reject:{MANDATE}", "title": LABELS[Action.REJECT]}},
     ]
 
 

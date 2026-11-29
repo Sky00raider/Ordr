@@ -13,7 +13,9 @@ Rules kept here:
   never hides or shortens an item line or the address: if it does not fit, MessageTooLong is
   raised, and `check_fits` makes the gate refuse such a cart before it is prepared. Only a
   receipt may drop item lines (with a "more items" line) to fit.
-- At most 3 buttons, at most 20 characters each. Duplicate carts get DUPLICATE_LABELS.
+- At most 3 buttons, at most 20 characters each, in the reader's language. Duplicate carts get
+  the duplicate labels.
+- Every language, every role: the approver reads their own language too (PRD v1.5 s. 4).
 - An unknown kind, reason or code raises MissingTemplate. There is no generic fallback.
 """
 
@@ -21,12 +23,21 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ordr.contracts import ACTION_ROLES, DUPLICATE_LABELS, LABELS, Action, Role
+from ordr.contracts import (
+    ACTION_ROLES,
+    MAX_LABEL_UNITS,
+    PROMPT_ACTIONS,
+    Action,
+    PromptKind,
+    Role,
+    button_label,
+    label_units,
+)
 
 LANGS = ("kn", "en")
 BODY_LIMIT = 1024
 MAX_BUTTONS = 3
-MAX_LABEL = 20
+MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
@@ -109,6 +120,10 @@ T: dict[str, dict[str, str]] = {
         "at the store. Check the store app or ask customer care. No new orders until you tap "
         "{reviewed}.",
         "review_no_id": "The order ID is not known.",
+        "lang_set": "Language set to English. To change it, send the word language.",
+        "choose_voice": "Do you also want each message as a voice note? Tap {on} or {off}.",
+        "voice_on": "Voice notes are on. Each message also comes as a voice note.",
+        "voice_off": "Text only. No voice notes.",
     },
     "kn": {
         "deliver": "ತಲುಪಿಸುವ ವಿಳಾಸ: {address}",
@@ -138,8 +153,8 @@ T: dict[str, dict[str, str]] = {
         "rejected_kid": "ನೀವು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent_dnp": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಪಾವತಿಸಬೇಡಿ ಎಂದು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಲಾಗಿದೆ.",
-        "stopped_kid": "ನಿಮ್ಮ ಪೋಷಕರು ಈ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
-        "stopped_kid_dnp": "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆದ ನಂತರ ನಿಮ್ಮ ಪೋಷಕರು ಅದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಪಾವತಿಸಬೇಡಿ.",
+        "stopped_kid": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "stopped_kid_dnp": "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆದ ನಂತರ ನಿಮ್ಮ ಮನೆಯವರು ಅದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಪಾವತಿಸಬೇಡಿ.",
         "blocked_head": "ಆರ್ಡರ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ.",
         "blocked_now": "ಅಂಗಡಿಯಲ್ಲಿ ಈಗಿನ ಒಟ್ಟು: {total}.",
         "blocked_approved": "ಒಪ್ಪಿದ ಗರಿಷ್ಠ ಮೊತ್ತ: {max}.",
@@ -160,6 +175,10 @@ T: dict[str, dict[str, str]] = {
         "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
         "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
+        "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.",
+        "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬೇಕೇ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
+        "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
+        "voice_off": "ಬರಹ ಮಾತ್ರ. ಧ್ವನಿ ಸಂದೇಶ ಇಲ್ಲ.",
     },
 }
 
@@ -174,7 +193,7 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
         ),
         "kn": (
             "ಈ ಕೆಲವು ವಸ್ತುಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕೇಳಿ, ಅಥವಾ ಬೇರೆ ವಸ್ತು ಕೇಳಿ.",
-            "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸಲು ಆಗಲಿಲ್ಲ, ಏಕೆಂದರೆ ಒಂದು ವಸ್ತು ಲಭ್ಯವಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸಲು ಆಗಲಿಲ್ಲ, ಏಕೆಂದರೆ ಒಂದು ವಸ್ತು ಲಭ್ಯವಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
     "over_cap": {
@@ -184,7 +203,7 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
         ),
         "kn": (
             "ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಹಾಕಿರುವ ಖರ್ಚಿನ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ, ಆದ್ದರಿಂದ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
-            "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್ ಕುಟುಂಬಕ್ಕೆ ಹಾಕಿರುವ ಖರ್ಚಿನ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಕುಟುಂಬಕ್ಕೆ ಹಾಕಿರುವ ಖರ್ಚಿನ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
     "store_error": {
@@ -196,7 +215,7 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
         ),
         "kn": (
             "ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಕೆಲವು ನಿಮಿಷಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-            "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುವಾಗ ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುವಾಗ ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
     "internal": {
@@ -207,7 +226,7 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
         ),
         "kn": (
             "ನಮ್ಮ ಕಡೆ ಏನೋ ತಪ್ಪಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
-            "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುವಾಗ ನಮ್ಮ ಕಡೆ ಏನೋ ತಪ್ಪಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುವಾಗ ನಮ್ಮ ಕಡೆ ಏನೋ ತಪ್ಪಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
     "order_too_large": {
@@ -219,7 +238,7 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
         "kn": (
             "ಈ ಆರ್ಡರ್‌ನಲ್ಲಿ ತುಂಬಾ ವಸ್ತುಗಳಿವೆ, ಒಂದು ಸಂದೇಶದಲ್ಲಿ ತೋರಿಸಲು ಆಗುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಆರ್ಡರ್ "
             "ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಒಮ್ಮೆಗೆ ಕಡಿಮೆ ವಸ್ತುಗಳನ್ನು ಕೇಳಿ.",
-            "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್‌ನಲ್ಲಿ ತುಂಬಾ ವಸ್ತುಗಳಿವೆ, ಒಂದು ಕಾರ್ಡ್‌ನಲ್ಲಿ ತೋರಿಸಲು ಆಗುವುದಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್‌ನಲ್ಲಿ ತುಂಬಾ ವಸ್ತುಗಳಿವೆ, ಒಂದು ಕಾರ್ಡ್‌ನಲ್ಲಿ ತೋರಿಸಲು ಆಗುವುದಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
     "not_found": {
@@ -288,6 +307,10 @@ BLOCKED: dict[str, dict[str, str]] = {
     },
 }
 
+# The language question is shown in both languages, whatever the reader has now: they may be
+# choosing because they cannot read the current one.
+CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
+
 # Reason texts that already say "nothing was ordered", so the closing line must not repeat it.
 SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
 
@@ -308,6 +331,18 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "receipt": BOTH,
     "unpaid": BOTH,
     "needs_review": BOTH,
+    "choose_lang": BOTH,
+    "lang_set": BOTH,
+    "choose_voice": BOTH,
+    "voice_set": BOTH,
+}
+# Kinds about the member, not an order: no mandate_id in the payload.
+MEMBER_KINDS = frozenset({"choose_lang", "lang_set", "choose_voice", "voice_set"})
+# Kinds whose buttons carry a prompt_id (payload "prompt_id"), and the prompt kind they fit.
+# Every other kind's buttons carry the mandate_id.
+PROMPT_KINDS: dict[str, PromptKind] = {
+    "choose_lang": PromptKind.LANG,
+    "choose_voice": PromptKind.VOICE,
 }
 
 
@@ -372,8 +407,8 @@ def _asker(payload: Mapping[str, Any]) -> str:
     return text
 
 
-def label(action: Action, duplicate: bool = False) -> str:
-    return (DUPLICATE_LABELS if duplicate else {}).get(action) or LABELS[action]
+def label(action: Action, lang: str = "en", duplicate: bool = False) -> str:
+    return button_label(action, lang, duplicate)
 
 
 @dataclass
@@ -438,11 +473,18 @@ def _card(
     )
 
 
-def _buttons(payload: Mapping[str, Any], role: Role, default: Sequence[Action]) -> list[Action]:
+def _buttons(
+    payload: Mapping[str, Any], role: Role, default: Sequence[Action], kind: str
+) -> list[Action]:
+    """Order kinds: buttons for this role. Prompt kinds: only buttons that fit the prompt."""
     raw = payload.get("buttons")
     actions = [Action(value) for value in raw] if raw is not None else list(default)
+    prompt_kind = PROMPT_KINDS.get(kind)
     for action in actions:
-        if ACTION_ROLES[action] is not role:
+        if prompt_kind is not None:
+            if PROMPT_ACTIONS.get(action) is not prompt_kind:
+                raise ValueError(f"{action} does not fit a {prompt_kind} prompt")
+        elif ACTION_ROLES.get(action) is not role:
             raise ValueError(f"{action} is not a {role} button")
     return actions
 
@@ -458,7 +500,7 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     draft = _card(
         p, lang, _t(lang, "readback_head"), _t(lang, "total_parent", total=total, max=ceiling)
     )
-    labels = {"confirm": label(Action.CONFIRM, dup), "stop": label(Action.STOP)}
+    labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
     if dup:
         draft.end.append(_t(lang, "dup_parent", **labels))
     draft.end.append(_t(lang, "readback_close", **labels))
@@ -471,7 +513,7 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
     draft = _card(
         p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total, max=ceiling)
     )
-    draft.end.append(_t(lang, "sent_close", stop=label(Action.STOP)))
+    draft.end.append(_t(lang, "sent_close", stop=label(Action.STOP, lang)))
     return draft, [Action.STOP]
 
 
@@ -480,7 +522,7 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     ceiling = money(p["max_total_paise"], lang)
     head = _t(lang, "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
-    labels = {"approve": label(Action.APPROVE, dup), "reject": label(Action.REJECT)}
+    labels = {"approve": label(Action.APPROVE, lang, dup), "reject": label(Action.REJECT, lang)}
     if dup:
         draft.end.append(_t(lang, "dup_kid", **labels))
     draft.end.append(_t(lang, "card_close", **labels))
@@ -496,7 +538,9 @@ def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
         raise ValueError("order id is too long")
     draft.mid.insert(0, _t(lang, "order_id", order_id=order_id))
     draft.end.append(_t(lang, "pay_sim"))
-    draft.end.append(_t(lang, "pay_close", pay=label(Action.PAY), dont=label(Action.DONT_PAY)))
+    draft.end.append(
+        _t(lang, "pay_close", pay=label(Action.PAY, lang), dont=label(Action.DONT_PAY, lang))
+    )
     return draft, [Action.PAY, Action.DONT_PAY]
 
 
@@ -519,14 +563,14 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         "replace",
         label=_asker(p),
         items=items,
-        replace=label(Action.REPLACE_CART),
-        not_now=label(Action.NOT_NOW),
+        replace=label(Action.REPLACE_CART, lang),
+        not_now=label(Action.NOT_NOW, lang),
     )
     return _plain(text), [Action.REPLACE_CART, Action.NOT_NOW]
 
 
 def _waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    return _plain(_t(lang, "waiting", stop=label(Action.STOP))), [Action.STOP]
+    return _plain(_t(lang, "waiting", stop=label(Action.STOP, lang))), [Action.STOP]
 
 
 def _order_failed(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -580,7 +624,7 @@ def _unpaid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Dr
 def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     if role is Role.PARENT:
         return _plain(_t(lang, "review_parent")), []
-    text = _t(lang, "review_kid", reviewed=label(Action.REVIEWED))
+    text = _t(lang, "review_kid", reviewed=label(Action.REVIEWED, lang))
     known = p.get("order_id")
     id_line = (
         _t(lang, "order_id", order_id=_clean(known, "order id"))
@@ -588,6 +632,28 @@ def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         else _t(lang, "review_no_id")
     )
     return _plain(text, id_line), [Action.REVIEWED]
+
+
+def _choose_lang(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(CHOOSE_LANG), [Action.LANG_EN, Action.LANG_KN]
+
+
+def _lang_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "lang_set")), []
+
+
+def _choose_voice(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang, "choose_voice", on=label(Action.VOICE_ON, lang), off=label(Action.VOICE_OFF, lang)
+    )
+    return _plain(text), [Action.VOICE_ON, Action.VOICE_OFF]
+
+
+def _voice_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    voice = p.get("voice")
+    if not isinstance(voice, bool):
+        raise ValueError("voice must be true or false")
+    return _plain(_t(lang, "voice_on" if voice else "voice_off")), []
 
 
 BUILDERS = {
@@ -605,6 +671,10 @@ BUILDERS = {
     "receipt": _receipt,
     "unpaid": _unpaid,
     "needs_review": _needs_review,
+    "choose_lang": _choose_lang,
+    "lang_set": _lang_set,
+    "choose_voice": _choose_voice,
+    "voice_set": _voice_set,
 }
 assert set(BUILDERS) == set(KIND_ROLES)
 
@@ -636,9 +706,11 @@ def render(
         footer = _t(lang, "phrase", phrase=phrase)
     duplicate = payload.get("is_duplicate") is True
     draft, default = BUILDERS[kind](payload, role, lang, duplicate)
-    actions = _buttons(payload, role, default)
-    buttons = tuple((action, label(action, duplicate)) for action in actions)
-    if len(buttons) > MAX_BUTTONS or any(len(text) > MAX_LABEL for _, text in buttons):
+    actions = _buttons(payload, role, default, kind)
+    buttons = tuple((action, label(action, lang, duplicate)) for action in actions)
+    if len(buttons) > MAX_BUTTONS or any(
+        label_units(text) > MAX_LABEL_UNITS for _, text in buttons
+    ):
         raise ValueError("too many buttons or a label is too long")
     return Rendered(_assemble(draft, lang, footer), buttons, speak=role is Role.PARENT)
 
@@ -653,8 +725,8 @@ def check_fits(
     """Raise MessageTooLong unless every message that shows this cart fits, worst case.
 
     Worst case: duplicate warning on, longest safe-phrase, asker label and order ID allowed, and
-    the paid total at the ceiling. Read-back and sent-to-kid in both languages, kid card and payment
-    in English. Call before the cart is accepted, so no card is ever shortened.
+    the paid total at the ceiling. Read-back, sent-to-kid, kid card and payment, each in both
+    languages. Call before the cart is accepted, so no card is ever shortened.
     """
     card = {
         "mandate_id": "0" * 32,
@@ -670,10 +742,12 @@ def check_fits(
         render("readback", Role.PARENT, card, lang=lang)
         render("sent_to_kid", Role.PARENT, {**card, "buttons": ["stop"]}, lang=lang)
     kid = {**card, "asker_label": "w" * MAX_ASKER_LABEL, "buttons": ["approve", "reject"]}
-    render("kid_card", Role.KID, kid, lang="en", phrase=phrase)
+    for lang in LANGS:
+        render("kid_card", Role.KID, kid, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
         "order_id": "9" * MAX_ORDER_ID,
         "buttons": ["pay", "dont_pay"],
     }
-    render("payment", Role.KID, placed, lang="en", phrase=phrase)
+    for lang in LANGS:
+        render("payment", Role.KID, placed, lang=lang, phrase=phrase)
