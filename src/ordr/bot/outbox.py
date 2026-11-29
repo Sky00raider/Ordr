@@ -10,7 +10,8 @@ import asyncio
 import logging
 from typing import Any
 
-from ordr.bot.channel import ChannelError
+from ordr.bot import texts
+from ordr.bot.channel import MAX_BUTTONS, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.contracts import Action, Button, Channel
 
@@ -44,7 +45,12 @@ class Outbox:
         number = str(row["number"])
         text = str(row["text"])
         buttons = _buttons(row)
-        if buttons:
+        if len(buttons) > MAX_BUTTONS:
+            lang = str(row.get("lang") or "en")
+            await self.channel.send_list(
+                number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
+            )
+        elif buttons:
             await self.channel.send_buttons(number, text, buttons)
         else:
             await self.channel.send_text(number, text)

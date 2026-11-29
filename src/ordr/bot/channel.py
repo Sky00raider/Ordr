@@ -7,6 +7,9 @@ from ordr.contracts import MAX_LABEL_UNITS, MAX_OPTIONS, OPTION_ACTIONS, Action,
 MAX_BUTTONS = 3  # WhatsApp reply buttons. Telegram would allow more; we keep one rule
 MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units: an emoji can count 2
 MAX_BUTTON_BODY = 1024  # WhatsApp button message body
+MAX_LIST_ROWS = 10  # WhatsApp interactive list rows
+MAX_LIST_TITLE = 24  # WhatsApp interactive list row title
+MAX_LIST_BUTTON = 20  # WhatsApp interactive list trigger button
 TELEGRAM_DATA_BYTES = 64  # callback_data limit
 
 
@@ -72,3 +75,21 @@ def check_buttons(buttons: list[Button], *, id_bytes: int) -> None:
             raise ChannelError("a button label is empty or over 20 characters", permanent=True)
         if len(encode_button(button).encode("utf-8")) > id_bytes:
             raise ChannelError("a button id is too long", permanent=True)
+
+
+def check_list_buttons(
+    buttons: list[Button], *, id_bytes: int, list_button: str = "Choose"
+) -> None:
+    """Refuse list rows the channel cannot show as given."""
+    if not 1 <= len(buttons) <= MAX_LIST_ROWS:
+        raise ChannelError("a list needs 1 to 10 rows", permanent=True)
+    if not 1 <= label_units(list_button) <= MAX_LIST_BUTTON:
+        raise ChannelError("list button label is empty or over 20 characters", permanent=True)
+    labels = [button.label for button in buttons]
+    if len(set(labels)) != len(labels):
+        raise ChannelError("list row labels must differ", permanent=True)
+    for button in buttons:
+        if not 1 <= label_units(button.label) <= MAX_LIST_TITLE:
+            raise ChannelError("a list row title is empty or over 24 characters", permanent=True)
+        if len(encode_button(button).encode("utf-8")) > id_bytes:
+            raise ChannelError("a list row id is too long", permanent=True)

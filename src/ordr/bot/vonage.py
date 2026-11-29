@@ -32,6 +32,7 @@ from ordr.bot.channel import (
     MAX_BUTTON_BODY,
     ChannelError,
     check_buttons,
+    check_list_buttons,
     decode_button,
     encode_button,
 )
@@ -245,6 +246,38 @@ class Vonage:
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         raise ChannelError("voice is not built yet", permanent=True)
+
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        if not text or len(text) > MAX_BUTTON_BODY:
+            raise ChannelError(
+                "a list message body is empty or over 1024 characters", permanent=True
+            )
+        check_list_buttons(buttons, id_bytes=200, list_button=list_button)
+        interactive = {
+            "type": "list",
+            "body": {"text": text},
+            "action": {
+                "button": list_button,
+                "sections": [
+                    {
+                        "title": list_button,
+                        "rows": [
+                            {"id": encode_button(button), "title": button.label}
+                            for button in buttons
+                        ],
+                    }
+                ],
+            },
+        }
+        await self._send(
+            {
+                "to": number,
+                "message_type": "custom",
+                "custom": {"type": "interactive", "interactive": interactive},
+            }
+        )
 
     async def close(self) -> None:
         await self._client.aclose()
