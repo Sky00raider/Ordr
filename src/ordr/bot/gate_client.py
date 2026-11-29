@@ -34,6 +34,8 @@ class GateApi(Protocol):
         self, number: str, *, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]: ...
 
+    async def event(self, number: str, event: str, why: str) -> None: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -108,6 +110,10 @@ class HttpGate:
         """The approver's text or shared contact. The gate answers through its outbox."""
         body = {"text": text} if contact is None else {"contact": contact}
         return _json(await self._request("POST", "/command", number=number, json=body))
+
+    async def event(self, number: str, event: str, why: str) -> None:
+        """One audit row, such as `question_blocked`. Only the kind of problem, never text."""
+        await self._request("POST", "/event", number=number, json={"event": event, "why": why})
 
     async def close(self) -> None:
         await self._client.aclose()

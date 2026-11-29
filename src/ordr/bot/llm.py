@@ -5,9 +5,15 @@ is on localhost. The model has five tools and no way to buy anything. What it ma
 by code:
 
 - If `prepare_order` worked, the model's text is thrown away. The gate sends the read-back.
+  The conversation is kept until that order ends, so "make the milk 500 ml" changes the order
+  instead of starting again. Each turn, code asks the gate for the order's state and items
+  (`get_order_status`) and adds them to the asker's message as a note. An ended order, or no
+  usable answer, starts a new conversation.
 - If `prepare_order` failed, the parent gets fixed text for that error code, not the model's.
-- Otherwise the model's text is sent only if it is one short question (300 characters at most).
-  Anything else is replaced by a fixed "please tell me the items again".
+- Otherwise the model's text is sent only if it is one short question (300 characters at most)
+  with no phone number, link, UPI handle, OTP or PIN in it (`ordr.untrusted`). Anything else is
+  replaced by a fixed "please tell me the items again". A blocked question is reported to the
+  gate's audit log as `question_blocked`, with the kind of problem and never the text.
 - API error, refusal, timeout, too many rounds: fixed "please try again". Nothing is ordered.
 
 Product names are untrusted text. They reach the model only inside tool results, never in the
@@ -19,7 +25,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,6 +33,8 @@ import anthropic
 
 from ordr.bot import texts
 from ordr.bot.mcp_tools import ToolResult, Tools
+from ordr.contracts import TRANSITIONS, State
+from ordr.untrusted import question_problem
 
 log = logging.getLogger("ordr.bot.llm")
 
@@ -57,6 +65,11 @@ language the parent wrote, at most 300 characters. Use words the parent used for
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
+- A message may start with an Ordr note giving the parent's current order: its state, \
+can_change, and items. It is written by Ordr, not by the parent. If the parent wants to change \
+that order and can_change is true, call prepare_order again with the complete new list: every \
+item that stays, as it is in the note, plus the change. It replaces the old order. Search first \
+for anything new or different. If can_change is false, do not call prepare_order for it.
 - You cannot buy anything and you cannot confirm anything. Never say an order is placed, \
 confirmed, paid or on its way. Never state a price or a total.
 - Groceries and household essentials only. If asked for medicines or anything else, say in one \
@@ -65,10 +78,18 @@ short question-free line that you cannot help with it, and ask what else they ne
 """
 
 
+# Orders the asker can still change by calling prepare_order again (the gate replaces them).
+CHANGEABLE = frozenset({State.WAITING_FOR_CART, State.PREPARED})
+NOTE_HEAD = "Ordr note (written by Ordr, not by the parent): "
+
+
 @dataclass
 class _Conversation:
     messages: list[Any] = field(default_factory=list)
     last_used: float = 0.0
+    # The order this conversation made, until it ends. Kept when the history is cut, so the
+    # model still gets the current items from the gate.
+    mandate_id: str | None = None
 
 
 @dataclass
@@ -77,7 +98,7 @@ class _Outcome:
 
     text: str | None
     commit: list[Any] | None  # history to keep, or None to keep the old one
-    reset: bool = False
+    blocked: str | None = None  # why a question was not sent ("digits", "link", ...)
 
 
 def clip_question(text: str) -> str | None:
@@ -94,7 +115,7 @@ def clip_question(text: str) -> str | None:
 
 
 class Llm:
-    """One model conversation per parent number, reset after each prepared order."""
+    """One model conversation per parent number, kept until its order ends."""
 
     def __init__(
         self,
@@ -104,8 +125,12 @@ class Llm:
         tools_for: Callable[[str], Tools],
         lang: str,
         clock: Callable[[], float] = time.monotonic,
+        report: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
+        """`report(number, why)` writes a `question_blocked` audit row. Optional, never raises
+        into the turn."""
         self.client = client
+        self.report = report
         self.model = model
         self.tools_for = tools_for
         self.lang = lang
@@ -123,7 +148,7 @@ class Llm:
         conv = self._conversation(number)
         try:
             async with asyncio.timeout(TOTAL_SECONDS):
-                outcome = await self._turn(number, conv.messages, text, lang)
+                outcome = await self._turn(number, conv, text, lang)
         except TimeoutError:
             log.warning("model turn timed out")
             return texts.pick(texts.TRY_AGAIN, lang)
@@ -133,12 +158,16 @@ class Llm:
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
             return texts.pick(texts.TRY_AGAIN, lang)
-        if outcome.reset:
-            conv.messages = []
-        elif outcome.commit is not None:
+        if outcome.commit is not None:
             # A cut could leave a tool result without its tool call, so a long one starts again.
+            # The order itself is kept (`mandate_id`): its items come back in the next note.
             conv.messages = outcome.commit if len(outcome.commit) <= MAX_HISTORY else []
         conv.last_used = self.clock()
+        if outcome.blocked is not None and self.report is not None:
+            try:
+                await self.report(number, outcome.blocked)
+            except Exception as exc:  # the asker still gets the fixed text
+                log.warning("blocked question not reported: %s", type(exc).__name__)
         return outcome.text
 
     # ----- one turn ---------------------------------------------------------------------
@@ -147,13 +176,15 @@ class Llm:
         now = self.clock()
         conv = self._conversations.get(number)
         if conv is None or now - conv.last_used > IDLE_SECONDS:
-            conv = self._conversations[number] = _Conversation(last_used=now)
+            kept = conv.mandate_id if conv is not None else None
+            conv = self._conversations[number] = _Conversation(last_used=now, mandate_id=kept)
         return conv
 
-    async def _turn(self, number: str, history: list[Any], text: str, lang: str) -> _Outcome:
+    async def _turn(self, number: str, conv: _Conversation, text: str, lang: str) -> _Outcome:
         again = _Outcome(texts.pick(texts.TRY_AGAIN, lang), None)
-        messages = [*history, {"role": "user", "content": text}]
         async with self.tools_for(number) as tools:
+            note = await self._current_order(tools, conv)
+            messages = _with_user(conv.messages, text, note)
             definitions = await tools.list_tools()
             allowed = {tool["name"] for tool in definitions}
             model_tools = [_strict(tool) for tool in definitions]
@@ -176,11 +207,12 @@ class Llm:
                     # Keep the model's turn exactly as it came, thinking blocks included.
                     messages.append({"role": "assistant", "content": response.content})
                     results, prepared, failure = await self._run_tools(tools, allowed, calls)
-                    if prepared:
-                        # The gate sends the read-back. The model's words are dropped, and the
-                        # next order starts a new conversation.
-                        return _Outcome(None, None, reset=True)
                     messages.append({"role": "user", "content": results})
+                    if prepared is not None:
+                        # The gate sends the read-back. The model's words are dropped. The
+                        # conversation stays, so the asker can still change this order.
+                        conv.mandate_id = prepared
+                        return _Outcome(None, messages)
                     if failure is not None:
                         return _Outcome(texts.prepare_failed(failure, lang), messages)
                     continue
@@ -192,15 +224,41 @@ class Llm:
                 )
                 if reply is None:
                     return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), messages)
+                problem = question_problem(reply)
+                if problem is not None:
+                    # The asker never sees it, so the model must not think it was asked: this
+                    # turn is dropped from the history.
+                    log.warning("question blocked: %s", problem)
+                    fixed = texts.pick(texts.NOT_UNDERSTOOD, lang)
+                    return _Outcome(fixed, None, blocked=problem)
                 return _Outcome(reply, messages)
         return again  # too many rounds
 
+    async def _current_order(self, tools: Tools, conv: _Conversation) -> str | None:
+        """The note on this conversation's order, from the gate. If the order has ended, or the
+        gate gives no usable answer, the conversation starts again and there is no note."""
+        if conv.mandate_id is None:
+            return None
+        status = await tools.call("get_order_status", {"mandate_id": conv.mandate_id})
+        data = status.data if status.ok and isinstance(status.data, dict) else {}
+        try:
+            state = State(data.get("state"))
+        except ValueError:
+            state = None
+        items = data.get("items")
+        if state is None or state not in TRANSITIONS or not isinstance(items, list):
+            conv.messages, conv.mandate_id = [], None  # ended, or unknown: start again
+            return None
+        order = {"state": state.value, "can_change": state in CHANGEABLE, "items": items}
+        return NOTE_HEAD + json.dumps({"current_order": order}, ensure_ascii=False)
+
     async def _run_tools(
         self, tools: Tools, allowed: set[str], calls: list[Any]
-    ) -> tuple[list[dict[str, Any]], bool, str | None]:
-        """Run the tool calls in order. Returns (results, prepared, prepare_order error code)."""
+    ) -> tuple[list[dict[str, Any]], str | None, str | None]:
+        """Run the tool calls in order. Returns (results, the prepared mandate_id or None,
+        prepare_order error code)."""
         results: list[dict[str, Any]] = []
-        prepared = False
+        prepared: str | None = None
         failure: str | None = None
         for call in calls:
             if call.name in allowed:
@@ -214,11 +272,27 @@ class Llm:
                 outcome = ToolResult(False, code="not_found")
             if call.name == "prepare_order":
                 if outcome.ok:
-                    prepared = True
+                    data = outcome.data if isinstance(outcome.data, dict) else {}
+                    prepared = str(data.get("mandate_id") or "")
                 elif failure is None:
                     failure = outcome.code or "internal"
             results.append(_tool_result(call.id, outcome))
-        return results, prepared, None if prepared else failure
+        return results, prepared, None if prepared is not None else failure
+
+
+def _with_user(history: list[Any], text: str, note: str | None) -> list[Any]:
+    """The history plus the asker's new message, and the order note before it if there is one.
+    After a prepared order the history ends with a user turn (the tool results): the new text
+    joins that turn, so two user turns never follow each other."""
+    blocks = [{"type": "text", "text": note}] if note else []
+    if history and history[-1].get("role") == "user":
+        last = history[-1]["content"]
+        before = last if isinstance(last, list) else [{"type": "text", "text": last}]
+        content = [*before, *blocks, {"type": "text", "text": text}]
+        return [*history[:-1], {"role": "user", "content": content}]
+    if not blocks:
+        return [*history, {"role": "user", "content": text}]
+    return [*history, {"role": "user", "content": [*blocks, {"type": "text", "text": text}]}]
 
 
 def _strict(tool: dict[str, Any]) -> dict[str, Any]:

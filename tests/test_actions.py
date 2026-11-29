@@ -272,6 +272,20 @@ async def test_the_ceiling_itself_passes_and_one_rupee_more_does_not(w):
     assert await w.code("approve", second) == "placed"
 
 
+async def test_a_ceiling_lowered_to_the_cap_holds_at_the_final_check(w):
+    # Rs 345 under a Rs 360 cap: ceiling Rs 360, not Rs 375. The approval re-check passes it.
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 36000})
+    mandate_id = await w.confirmed()
+    assert w.row(mandate_id)["max_total_paise"] == 36000
+    STORE.switch_extra_fee(16)  # Rs 361: over the lowered ceiling
+    assert await w.code("approve", mandate_id) == "blocked"
+    w.blocked(mandate_id, "over_ceiling")
+    STORE.switch_extra_fee(0)
+    second = await w.confirmed()
+    STORE.switch_extra_fee(15)  # Rs 360: the ceiling itself
+    assert await w.code("approve", second) == "placed"
+
+
 async def test_rs_250_jump_is_blocked(w):
     mandate_id = await w.confirmed()
     STORE.switch_extra_fee(250)
@@ -1335,7 +1349,7 @@ async def test_the_card_says_who_asked(w):
     [card] = w.outbox("kid_card")
     assert card["asker_label"] == "Amma"
     text = messages.render("kid_card", Role.KID, card, lang="en", phrase="blue mango").text
-    assert text.startswith("Order from Amma. Please check it:")
+    assert text.startswith("Order from Amma:")
     assert w.row(mandate_id)["asker_id"] == w.asker_id
 
 

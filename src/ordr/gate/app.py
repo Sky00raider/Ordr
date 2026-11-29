@@ -407,6 +407,39 @@ async def internal_command(
     return actions.command(x_ordr_number or "", text=body.text, contact=body.contact)
 
 
+class EventIn(BaseModel):
+    """Something the bot saw and the log should show. A fixed list: never free text."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    event: Literal["question_blocked"]
+    why: Literal["digits", "link", "handle", "secret"]
+
+
+@router.post("/event")
+async def internal_event(
+    body: EventIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> Any:
+    """One audit row for an active asker's household. Only the kind of problem, never the
+    question: it may hold the very number or link that was blocked."""
+    actions: Actions = request.app.state.actions
+    with actions.db.tx() as conn:
+        member = gdb.member_for_number(conn, x_ordr_number)
+        if member is None or member["role"] != Role.PARENT.value:
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        gdb.append_audit(
+            conn,
+            member["household_id"],
+            None,
+            body.event,
+            {"by": member["member_id"], "why": body.why},
+            now=actions.gate.clock(),
+        )
+    return {"ok": True}
+
+
 @router.get("/member")
 async def internal_member(
     request: Request, x_ordr_number: Annotated[str | None, Header()] = None

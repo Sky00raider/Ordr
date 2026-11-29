@@ -1,6 +1,7 @@
 """`python -m ordr.setup` and the bot's member lookup client (PRD v1.5 section 2)."""
 
 import argparse
+import json
 
 import httpx
 import pytest
@@ -171,3 +172,20 @@ async def test_the_client_says_none_for_unknown_and_raises_for_anything_odd():
     ):
         with pytest.raises(GateUnavailable):
             await client_for(lambda r, out=response: out).member("1")
+
+
+async def test_the_client_reports_an_event_with_fixed_words_only():
+    seen = {}
+
+    def handler(request):
+        seen["path"] = request.url.path
+        seen["number"] = request.headers.get("x-ordr-number")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ok": True})
+
+    await client_for(handler).event("919800000001", "question_blocked", "digits")
+    assert seen == {
+        "path": "/internal/event",
+        "number": "919800000001",
+        "body": {"event": "question_blocked", "why": "digits"},
+    }

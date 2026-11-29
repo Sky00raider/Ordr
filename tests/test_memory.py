@@ -158,10 +158,10 @@ async def test_the_read_back_marks_remembered_lines_and_only_those(w):
     payload = last_readback(w)
     english = messages.render("readback", Role.PARENT, payload, lang="en").text
     kannada = messages.render("readback", Role.PARENT, payload, lang="kn").text
-    assert english.count("(your usual)") == 2 and kannada.count("(ನಿಮ್ಮ ಎಂದಿನದು)") == 2
+    assert english.count("(usual)") == 2 and kannada.count("(ಎಂದಿನದು)") == 2
     assert "Greenmeadow" in english
     nandini = next(line for line in english.splitlines() if "Nandini" in line)
-    assert nandini.endswith("(your usual)")
+    assert nandini.endswith("(usual)")
 
 
 async def test_a_released_held_order_also_shows_the_mark(w):

@@ -129,7 +129,7 @@ flowchart LR
 ### LLM loop
 - We run the loop ourselves on the Messages API, because the bot is our MCP client and the gate is on localhost.
 - Tools come from the gate's `list_tools`. Maximum 8 tool rounds per message, 60 s in total.
-- New conversation for each order. Keep the model's `response.content` unchanged in history.
+- One conversation per order, kept until that order ends, so "make the milk 500 ml" changes it. Each turn, code adds the order's state and items from `get_order_status` as a note on the asker's message (never in the system prompt). Keep the model's `response.content` unchanged in history.
 - `max_tokens` 16000, effort `low` first. Thinking is always on for this model, and forced `tool_choice` is rejected.
 - Opt in to server-side refusal fallback. If the final answer is still a refusal, or the API fails, send a fixed "please try again".
 - **If `prepare_order` succeeded, throw away the model's text.** The gate sends the read-back. Otherwise the text is sent as a question, 300 characters at most.
@@ -185,7 +185,7 @@ Fixed by tests in `test_contracts.py`. Results:
 |---|---|
 | `search_products` | `{products: [{sku_id, spin_id, name, brand, pack, price_paise, in_stock, max_qty, usual, usual_qty?}]}`. `usual` is true only for this asker's remembered product, in stock; `usual_qty` is then their usual quantity |
 | `prepare_order` | `{mandate_id, status: "prepared" or "waiting_for_kid"}` |
-| `get_order_status` | `{mandate_id, state}` |
+| `get_order_status` | `{mandate_id, state, items}`. Items: `sku_id`, `spin_id`, `qty`, `heard_as`, cleaned `name` and `pack`. No prices |
 | `abort_order` | `{mandate_id, state}` |
 | `get_audit_log` | `{entries: [{ts, event, mandate_id}]}` |
 

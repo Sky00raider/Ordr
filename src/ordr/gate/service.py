@@ -10,7 +10,8 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
 - The kid's cart is never replaced without their tap. "Ours" means the live cart hash equals the
   hash of the latest mandate that has one. Anything else is treated as the kid's.
 - Caps and the price ceiling are checked on `max_total`, which the gate computes from the cart
-  it read back, never from the model.
+  it read back, never from the model: total + slack, lowered to the per-order cap and to what
+  is left of the monthly cap. Only a total over a cap is refused.
 - No store call runs inside a database transaction. One asyncio lock per store account covers
   prepare and fill.
 - Nothing here calls `checkout`.
@@ -40,6 +41,7 @@ from ordr.gate.binding import canonical_json, cart_hash
 from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
+from ordr.untrusted import clean_product_text
 
 log = logging.getLogger(__name__)
 
@@ -199,7 +201,7 @@ class Gate:
         for p in products:
             qty = usuals.get((p.sku_id, p.spin_id)) if p.in_stock else None
             marks = {"usual": True, "usual_qty": qty} if qty else {"usual": False}
-            out.append({**_product_dict(p), **marks})
+            out.append({**_for_model(_product_dict(p)), **marks})
         return {"products": out}
 
     # ----- prepare_order ---------------------------------------------------------------
@@ -397,9 +399,13 @@ class Gate:
     ) -> None:
         """Caps, duplicate check, then WAITING_FOR_CART to PREPARED with the read-back queued."""
         now = self.clock()
-        max_total = cart.total_paise + self.policy.surge_ceiling_paise
-        if max_total > self.policy.per_order_cap_paise:
+        # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
+        # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
+        if cart.total_paise > self.policy.per_order_cap_paise:
             raise GateError("over_cap", "per_order")
+        max_total = min(
+            cart.total_paise + self.policy.surge_ceiling_paise, self.policy.per_order_cap_paise
+        )
         try:  # every card must show every item line and the address, in full
             check_fits(
                 [
@@ -420,8 +426,11 @@ class Gate:
             raise GateError("order_too_large", type(exc).__name__) from exc
         digest = cart_hash(cart, store=self.store.store_id)
         with self.db.tx() as conn:
-            if self.spent_this_month(conn, row, now) + max_total > self.policy.monthly_cap_paise:
+            left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            if cart.total_paise > left:
                 raise GateError("over_cap", "per_month")
+            # Only ever lowers the ceiling, so the cards checked above still fit.
+            max_total = min(max_total, left)
             duplicate = self._is_duplicate(conn, row["store_account"], digest, now)
             cart_json = canonical_json(
                 {
@@ -693,11 +702,33 @@ class Gate:
 
     # ----- the other three tools -------------------------------------------------------
 
-    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, str]:
+    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, Any]:
+        """State and the item list of the caller's own order, so the model can change one item
+        ("make the milk 500 ml") instead of starting again. Names and packs come from this
+        household's search cache, cleaned like search results. No prices: the read-back has
+        them."""
         with self.db.tx() as conn:
             self._household(conn, caller)
             row = self._owned(conn, caller, mandate_id)
-        return {"mandate_id": row["id"], "state": row["state"]}
+            items = []
+            for item in json.loads(row["request_json"])["items"]:
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ?",
+                    (row["household_id"], item["sku_id"], item["spin_id"]),
+                ).fetchone()
+                product = json.loads(seen["payload_json"]) if seen else {}
+                items.append(
+                    {
+                        "sku_id": item["sku_id"],
+                        "spin_id": item["spin_id"],
+                        "qty": item["qty"],
+                        "heard_as": clean_product_text(item.get("heard_as", "")),
+                        "name": clean_product_text(product.get("name", "")),
+                        "pack": clean_product_text(product.get("pack", ""), 20),
+                    }
+                )
+        return {"mandate_id": row["id"], "state": row["state"], "items": items}
 
     async def abort_order(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:
@@ -806,6 +837,17 @@ def _product_dict(p: StoreProduct) -> dict[str, Any]:
         "price_paise": p.price_paise,
         "in_stock": p.in_stock,
         "max_qty": p.max_qty,
+    }
+
+
+def _for_model(product: dict[str, Any]) -> dict[str, Any]:
+    """A product as the model sees it: name and brand without links, handles or long digit runs,
+    80 characters at most. The search cache keeps the store's own text (re-search, choice
+    labels and cards use it)."""
+    return {
+        **product,
+        "name": clean_product_text(product["name"]),
+        "brand": clean_product_text(product["brand"]),
     }
 
 

@@ -97,6 +97,7 @@ class FakeGate:
         self.act_error: Exception | None = None
         self.rows: list[dict[str, Any]] = []
         self.acked: list[int] = []
+        self.events: list[tuple[str, str, str]] = []
         self.log_text = (
             "Ordr log, newest last. Times are IST.\n2026-11-24 10:00:00  prepared  abcd1234\n"
         )
@@ -167,6 +168,9 @@ class FakeGate:
     ) -> dict[str, Any]:
         self.commands.append((number, text, contact))
         return {"ok": self.command_code != "not_command", "code": self.command_code}
+
+    async def event(self, number: str, event: str, why: str) -> None:
+        self.events.append((number, event, why))
 
 
 class FakeReplier:
