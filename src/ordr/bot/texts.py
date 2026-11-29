@@ -70,6 +70,11 @@ PREPARE_FAILED: dict[str, dict[str, str]] = {
         "en": "This order is over the spending limit set for your family, so I did not order it.",
         "kn": "ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಕುಟುಂಬಕ್ಕೆ ಹಾಕಿರುವ ಖರ್ಚಿನ ಮಿತಿಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ, ಆದ್ದರಿಂದ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
     },
+    "queue_full": {
+        "en": "Too many orders are already waiting for your family. I did not keep this one. "
+        "Please ask again later.",
+        "kn": "ನಿಮ್ಮ ಮನೆಯವರಿಗಾಗಿ ಈಗಾಗಲೇ ತುಂಬಾ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತಿವೆ. ಇದನ್ನು ಇಟ್ಟುಕೊಂಡಿಲ್ಲ. ದಯವಿಟ್ಟು ನಂತರ ಮತ್ತೆ ಕೇಳಿ.",
+    },
     "needs_review": {
         "en": "An earlier order has to be checked by your family first, so I cannot start a new "
         "one.",

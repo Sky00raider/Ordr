@@ -77,12 +77,14 @@ No asker ever has to type a code.
 
 ## 6. One open order per approver, and a queue (P2)
 The approver has one store cart. Only one order can be in it.
-- While an order is open (any state that is not an end state in `contracts.py`: `WAITING_FOR_CART` through `PLACED_PENDING_PAYMENT`, and `NEEDS_REVIEW` until reviewed), a new order from another asker is **held in Ordr**, not in the store cart.
+- While another asker's order is open (any state that is not an end state in `contracts.py`: `WAITING_FOR_CART` through `PLACED_PENDING_PAYMENT`), a new order is **held in Ordr** (state `HELD`), not in the store cart.
+- **An unreviewed `NEEDS_REVIEW` is not a queue.** New orders are refused with `needs_review`, as in v1.4.2. The last order may have been placed, so an order held through it could be a duplicate. Orders already held before it are released after the approver taps "I have checked it".
 - The held order is the asker's matched item list (`sku_id`, `spin_id`, `qty`, `heard_as`). Nothing is filled and nothing is priced yet.
 - The asker hears: "Your order is in line. I will tell you when it is your turn." The approver's card shows "1 more order waiting".
-- When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now.
-- One held order per asker. At most 3 held per approver. The asker can Stop a held order. A held order expires after `mandate_ttl_minutes`.
+- When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now. An item that is gone or out of stock ends that held order ("not available"), never a swap, and the next one gets its turn.
+- One open or held order per asker: an asker with an order past the read-back, or already held, is refused (`order_already_open`). At most 3 held per approver (`queue_full`). The asker can Stop a held order. A held order expires `mandate_ttl_minutes` after it was held. Removing an asker stops their held order.
 - Rule 7 is unchanged: the approver's own items in the cart still need their tap before Ordr replaces them.
+- **After "Not now"**, releases for that store account pause for 30 minutes, or until the sweep sees the store cart empty, whichever comes first. At most one Replace prompt per 30 minutes. New orders in the pause are held too. The held askers hear nothing new; their orders still expire normally.
 
 ## 7. Item memory and reorder
 **Memory (P2).** Defaults are kept **per asker**, not per household (the cook's "the usual" is not Amma's). Same rules as v1.4.2 section 6A: saved after Confirm, used only if found in a fresh search and in stock, always shown in the read-back, cleared with "forget".

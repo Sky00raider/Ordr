@@ -142,6 +142,7 @@ flowchart LR
 `contracts.py` is the source. **One change needed (N1):** `prepare_order` may have to wait for the kid to tap Replace, and there is no state for that.
 - Add `WAITING_FOR_CART`, going to `PREPARED`, `ABORTED` or `EXPIRED`.
 - It counts as open. Nothing is written to the kid's cart in this state.
+- `HELD` (row 4, PRD v1.5 section 6): an order in Ordr's queue while another order has the account. Only the item list; never in the store cart, never priced. Not open. Goes to `WAITING_FOR_CART` (release, with a fresh expiry), `ABORTED` or `EXPIRED`. One per asker, at most 3 per store account (index and trigger). `release_pauses` holds a 30 min pause after "Not now".
 
 ### Database
 
@@ -188,7 +189,7 @@ Fixed by tests in `test_contracts.py`. Results:
 | `abort_order` | `{mandate_id, state}` |
 | `get_audit_log` | `{entries: [{ts, event, mandate_id}]}` |
 
-Errors are short codes: `item_not_from_search`, `order_already_open`, `over_cap`, `needs_review`, `not_found`, `store_error`, `not_available`, `order_too_large`.
+Errors are short codes: `item_not_from_search`, `order_already_open`, `over_cap`, `needs_review`, `not_found`, `store_error`, `not_available`, `order_too_large`, `queue_full` (3 orders already held). A held order is a success: `{"mandate_id", "status": "held"}`.
 
 ### Internal API (webhook to gate)
 
@@ -213,11 +214,12 @@ Written in `gate/messages.py`, in Kannada and English, from the outbox payload o
 
 | Kind | To | Notes |
 |---|---|---|
+| `held` | parent | Stop. "Your order is in line." Dropped once the order leaves `HELD` |
 | `readback` | parent | Confirm and Stop. "Order again" if duplicate |
 | `waiting_for_kid` | parent | Stop |
 | `replace_cart` | kid | Replace, Not now |
 | `order_failed` | both | `code`: `not_available`, `over_cap`, `order_too_large`, `store_error`, `internal`, `not_found`, `not_now`. `order_too_large`: the cart cannot be shown in full on one message, so nothing is prepared |
-| `kid_card` | kid | Approve and pay (or Approve duplicate), Reject |
+| `kid_card` | kid | Approve and pay (or Approve duplicate), Reject. `waiting`: held orders, shown as "1 more order waiting" |
 | `sent_to_kid` | parent | Stop |
 | `rejected` | parent | No buttons |
 | `expired`, `unpaid` | both | No buttons |

@@ -42,6 +42,7 @@ MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
+MAX_HELD = 3  # the most held orders a card can count, as gate.db.MAX_HELD
 MAX_ORDER_ID = 40  # characters, checked when checkout answers
 
 
@@ -80,6 +81,10 @@ T: dict[str, dict[str, str]] = {
         "approve. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
         "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
+        "held": "Your order is in line. I will tell you when it is your turn. To cancel, tap "
+        "{stop}.",
+        "card_waiting_one": "1 more order waiting.",
+        "card_waiting_many": "{n} more orders waiting.",
         "waiting": "Your family's store cart has other things in it. I asked them if I can replace "
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
@@ -163,6 +168,9 @@ T: dict[str, dict[str, str]] = {
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "card_waiting_one": "ಇನ್ನೂ 1 ಆರ್ಡರ್ ಕಾಯುತ್ತಿದೆ.",
+        "card_waiting_many": "ಇನ್ನೂ {n} ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತಿವೆ.",
         "waiting": "ನಿಮ್ಮ ಮನೆಯವರ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಬೇರೆ ವಸ್ತುಗಳಿವೆ. ಅದನ್ನು ಬದಲಾಯಿಸಲು ಅವರ ಒಪ್ಪಿಗೆ "
         "ಕೇಳಿದ್ದೇನೆ. ಇನ್ನೂ ಏನೂ ಆರ್ಡರ್ ಆಗಿಲ್ಲ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
@@ -366,6 +374,7 @@ SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
 BOTH = frozenset({Role.PARENT, Role.KID})
 # The kinds about an order. Each payload has the mandate_id, and order buttons carry it.
 FRESH_ORDER_KINDS = (
+    "held",
     "readback",
     "waiting_for_kid",
     "replace_cart",
@@ -383,6 +392,7 @@ FRESH_ORDER_KINDS = (
 )
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
+    "held": frozenset({Role.PARENT}),
     "readback": frozenset({Role.PARENT}),
     "waiting_for_kid": frozenset({Role.PARENT}),
     "replace_cart": frozenset({Role.KID}),
@@ -613,6 +623,10 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     head = _t(lang, "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
     labels = {"approve": label(Action.APPROVE, lang, dup), "reject": label(Action.REJECT, lang)}
+    waiting = _whole(p.get("waiting", 0), "waiting")  # held orders in the queue (v1.5 s. 6)
+    if waiting:
+        key = "card_waiting_one" if waiting == 1 else "card_waiting_many"
+        draft.mid.append(_t(lang, key, n=waiting))
     if dup:
         draft.end.append(_t(lang, "dup_kid", **labels))
     draft.end.append(_t(lang, "card_close", **labels))
@@ -657,6 +671,10 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         not_now=label(Action.NOT_NOW, lang),
     )
     return _plain(text), [Action.REPLACE_CART, Action.NOT_NOW]
+
+
+def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "held", stop=label(Action.STOP, lang))), [Action.STOP]
 
 
 def _waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -795,6 +813,7 @@ def _remove_choose(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
 
 
 BUILDERS = {
+    "held": _held,
     "readback": _readback,
     "waiting_for_kid": _waiting,
     "replace_cart": _replace_cart,
@@ -909,7 +928,12 @@ def check_fits(
     for lang in LANGS:
         render("readback", Role.PARENT, card, lang=lang)
         render("sent_to_kid", Role.PARENT, {**card, "buttons": ["stop"]}, lang=lang)
-    kid = {**card, "asker_label": "w" * MAX_ASKER_LABEL, "buttons": ["approve", "reject"]}
+    kid = {
+        **card,
+        "asker_label": "w" * MAX_ASKER_LABEL,
+        "waiting": MAX_HELD,
+        "buttons": ["approve", "reject"],
+    }
     for lang in LANGS:
         render("kid_card", Role.KID, kid, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {

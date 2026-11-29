@@ -922,7 +922,13 @@ async def test_not_now_and_replace(w):
     assert w.state(first) is State.ABORTED and STORE.cart == before
     assert w.told("order_failed") == {"parent"}
     assert await w.code("replace_cart", first) == "not_current" and STORE.cart == before
-    second = (await w.prepare(item(ATTA), item(MILK)))["mandate_id"]
+    # Not now pauses releases: the next order waits in Ordr's queue, with no new Replace prompt.
+    held = await w.prepare(item(ATTA), item(MILK))
+    second = held["mandate_id"]
+    assert held["status"] == "held" and w.state(second) is State.HELD
+    w.now[0] += timedelta(minutes=31)  # the pause is over: the sweep releases it
+    await w.gate.sweep_queue()
+    assert w.state(second) is State.WAITING_FOR_CART
     results = await asyncio.gather(*(w.press("replace_cart", second) for _ in range(2)))
     assert sorted(r["code"] for r in results) == ["not_current", "prepared"]
     assert w.state(second) is State.PREPARED

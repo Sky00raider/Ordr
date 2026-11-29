@@ -11,6 +11,10 @@ Rules kept here:
   PARENT_CONFIRMED to APPROVED. Triggers refuse any other change to them.
 - `stop_requested_at` is a Stop that came too late to prevent the order. Once set it stays.
 - Every move to NEEDS_REVIEW queues `needs_review` to both people, in the same transaction.
+- The queue (PRD v1.5 s. 6): a mandate may start in HELD instead, when another order has the
+  account. HELD is not open. At most one HELD per asker and MAX_HELD per store account (index
+  and trigger). HELD moves only to WAITING_FOR_CART (release, which sets a new expiry),
+  ABORTED or EXPIRED. `release_pauses` stops releases for an account after "Not now".
 - Transactions start with BEGIN IMMEDIATE and never stay open across a store call.
 - Money is whole paise. Times are UTC, fixed-width ISO text, so text order is time order.
 - People are `members`, each with one `status`: invited, active, removed or expired. One active
@@ -70,8 +74,12 @@ MAX_NUMBER_DIGITS = 20
 MEMBER_LANGS = ("en", "kn")
 
 # A state is open if the mandate can still move. NEEDS_REVIEW is an end, but blocks the account
-# until reviewed_at is set, so the index below adds it separately.
-OPEN_STATES: frozenset[State] = frozenset(TRANSITIONS)
+# until reviewed_at is set, so the index below adds it separately. HELD can move but does not
+# hold the account: it is in Ordr's queue, not in the store cart.
+OPEN_STATES: frozenset[State] = frozenset(TRANSITIONS) - {State.HELD}
+MAX_HELD = 3  # held orders per store account (approver)
+# After "Not now", no held order is released for this long, unless the store cart is seen empty.
+RELEASE_PAUSE = timedelta(minutes=30)
 
 # Columns any transition may set along with the state. The rest are fixed at creation or may be
 # set by one move only.
@@ -82,10 +90,12 @@ CART_FIELDS = ("cart_json", "cart_hash", "quote_json", "total_paise", "max_total
 SEALED_FIELDS = (*CART_FIELDS, "is_duplicate", "expires_at")
 
 PREPARE_MOVE = (State.WAITING_FOR_CART, State.PREPARED)
+RELEASE_MOVE = (State.HELD, State.WAITING_FOR_CART)  # out of the queue, with a new expiry
 APPROVE_MOVE = (State.PARENT_CONFIRMED, State.APPROVED)
 PLACED_MOVE = (State.COMMITTING, State.PLACED_PENDING_PAYMENT)
 SETTABLE_ON: dict[tuple[State, State], frozenset[str]] = {
     PREPARE_MOVE: frozenset(SEALED_FIELDS),
+    RELEASE_MOVE: frozenset({"expires_at"}),
     APPROVE_MOVE: frozenset({"approval_sig"}),
     PLACED_MOVE: frozenset({"pay_by"}),
 }
@@ -109,12 +119,18 @@ def _kind_list() -> str:
     return ", ".join(f"'{k.value}'" for k in PromptKind)
 
 
-def _guard_trigger(name: str, columns: Sequence[str], move: tuple[State, State]) -> str:
-    """Refuse a change to these columns unless the same update makes this move."""
+def _guard_trigger(name: str, columns: Sequence[str], *moves: tuple[State, State]) -> str:
+    """Refuse a change to these columns unless the same update makes one of these moves.
+
+    Dropped and made again on every start, so an older database gets the current rule."""
     changed = " OR ".join(f"NEW.{c} IS NOT OLD.{c}" for c in columns)
+    allowed = " OR ".join(
+        f"(OLD.state = '{old.value}' AND NEW.state = '{new.value}')" for old, new in moves
+    )
     return f"""
-CREATE TRIGGER IF NOT EXISTS {name} BEFORE UPDATE ON mandates
-WHEN ({changed}) AND NOT (OLD.state = '{move[0].value}' AND NEW.state = '{move[1].value}')
+DROP TRIGGER IF EXISTS {name};
+CREATE TRIGGER {name} BEFORE UPDATE ON mandates
+WHEN ({changed}) AND NOT ({allowed})
 BEGIN SELECT RAISE(ABORT, '{name}: column is fixed'); END;
 """
 
@@ -204,7 +220,15 @@ CREATE TABLE IF NOT EXISTS mandates (
 CREATE UNIQUE INDEX IF NOT EXISTS one_open_mandate ON mandates(store_account)
     WHERE state IN ({_open_list()})
        OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL);
-{_guard_trigger("seal_cart", SEALED_FIELDS, PREPARE_MOVE)}
+CREATE UNIQUE INDEX IF NOT EXISTS one_held_per_asker ON mandates(asker_id)
+    WHERE state = '{State.HELD.value}';
+CREATE TRIGGER IF NOT EXISTS max_held BEFORE INSERT ON mandates
+WHEN NEW.state = '{State.HELD.value}' AND (
+    SELECT COUNT(*) FROM mandates WHERE store_account = NEW.store_account
+    AND state = '{State.HELD.value}') >= {MAX_HELD}
+BEGIN SELECT RAISE(ABORT, 'max_held: queue is full'); END;
+{_guard_trigger("seal_cart", [f for f in SEALED_FIELDS if f != "expires_at"], PREPARE_MOVE)}
+{_guard_trigger("seal_expiry", ("expires_at",), PREPARE_MOVE, RELEASE_MOVE)}
 {_guard_trigger("seal_approval", ("approval_sig",), APPROVE_MOVE)}
 CREATE TRIGGER IF NOT EXISTS seal_request BEFORE UPDATE ON mandates
 WHEN NEW.request_json IS NOT OLD.request_json
@@ -232,6 +256,11 @@ CREATE TABLE IF NOT EXISTS defaults (
     qty INTEGER NOT NULL,
     last_confirmed TEXT NOT NULL,
     PRIMARY KEY (household_id, phrase)
+);
+CREATE TABLE IF NOT EXISTS release_pauses (
+    store_account TEXT PRIMARY KEY,
+    until TEXT NOT NULL,
+    set_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS actions_seen (
     message_id TEXT PRIMARY KEY,
@@ -265,6 +294,14 @@ class IllegalTransition(Exception):
 
 class OrderAlreadyOpen(Exception):
     """This store account already has an open mandate (error code `order_already_open`)."""
+
+
+class AlreadyHeld(Exception):
+    """This asker already has an order in the queue (error code `order_already_open`)."""
+
+
+class QueueFull(Exception):
+    """MAX_HELD orders are already held for this store account (error code `queue_full`)."""
 
 
 class MemberError(ValueError):
@@ -829,15 +866,19 @@ def create_mandate(
     request_json: str,
     ttl: timedelta,
     now: datetime | None = None,
+    held: bool = False,
 ) -> str:
     """Reserve the mandate row in WAITING_FOR_CART, with no cart, hash, quote or totals.
 
     `asker_id` must be an active asker of this household. It and `request_json` (the items they
     asked for) are saved here and never changed.
-    `ttl` sets the first expiry. The move to PREPARED may set a new one. Raises
+    `ttl` sets the first expiry. Release and the move to PREPARED may set a new one. Raises
     OrderAlreadyOpen if the account has an open mandate.
+
+    `held`: start in HELD, in the queue, instead. Raises AlreadyHeld if this asker already has a
+    held order, QueueFull if the account has MAX_HELD.
     """
-    state = State.WAITING_FOR_CART
+    state = State.HELD if held else State.WAITING_FOR_CART
     if not isinstance(request_json, str) or not request_json:
         raise ValueError("request_json must be non-empty text")
     json.loads(request_json)
@@ -871,6 +912,10 @@ def create_mandate(
             ),
         )
     except sqlite3.IntegrityError as exc:
+        if "max_held" in str(exc):
+            raise QueueFull(household["store_account"]) from exc
+        if "asker_id" in str(exc):
+            raise AlreadyHeld(asker_id) from exc
         if "store_account" in str(exc):
             raise OrderAlreadyOpen(household["store_account"]) from exc
         raise
@@ -898,11 +943,14 @@ def _prepare_fields(fields: Mapping[str, Any]) -> dict[str, Any]:
     if "is_duplicate" in out:
         out["is_duplicate"] = int(bool(out["is_duplicate"]))
     if "expires_at" in out:
-        expires = out["expires_at"]
-        if not isinstance(expires, datetime) or expires.tzinfo is None:
-            raise ValueError("expires_at must be a datetime with a timezone")
-        out["expires_at"] = iso(expires)
+        out["expires_at"] = _expiry(out["expires_at"])
     return out
+
+
+def _expiry(expires: Any) -> str:
+    if not isinstance(expires, datetime) or expires.tzinfo is None:
+        raise ValueError("expires_at must be a datetime with a timezone")
+    return iso(expires)
 
 
 def transition(
@@ -933,6 +981,8 @@ def transition(
         raise ValueError(f"cannot set {sorted(unknown)} on {old} to {new}")
     if (old, new) == PREPARE_MOVE:
         extra = _prepare_fields(extra)
+    elif (old, new) == RELEASE_MOVE:
+        extra = {"expires_at": _expiry(extra.get("expires_at"))}
     assignments = ", ".join(["state = ?", *(f"{column} = ?" for column in extra)])
     cursor = conn.execute(
         f"UPDATE mandates SET {assignments} WHERE id = ? AND state = ?",  # noqa: S608
@@ -1073,7 +1123,7 @@ def expire_one(conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> boo
         return False
     old = State(row["state"])
     outbox = [OutboxMsg(Role.PARENT, "expired", {})]
-    if old not in (State.PREPARED, State.WAITING_FOR_CART):
+    if old not in (State.HELD, State.PREPARED, State.WAITING_FOR_CART):  # no card yet
         outbox.append(OutboxMsg(Role.KID, "expired", {}))
     transition(conn, row["id"], old, State.EXPIRED, event="expired", outbox=outbox, now=now)
     return True
@@ -1090,3 +1140,65 @@ def expire_due(db: Database, now: datetime | None = None) -> list[str]:
             (*[s.value for s in expirable], iso(now)),
         ).fetchall()
         return [row["id"] for row in rows if expire_one(conn, row, now)]
+
+
+# ----- the queue (PRD v1.5 s. 6) -----------------------------------------------------------
+
+
+def held_count(conn: sqlite3.Connection, store_account: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM mandates WHERE store_account = ? AND state = 'HELD'",
+        (store_account,),
+    ).fetchone()[0]
+
+
+def next_held(conn: sqlite3.Connection, store_account: str) -> sqlite3.Row | None:
+    """The oldest held order for this account: first in, first out."""
+    return conn.execute(
+        "SELECT * FROM mandates WHERE store_account = ? AND state = 'HELD' "
+        "ORDER BY created_at, rowid LIMIT 1",
+        (store_account,),
+    ).fetchone()
+
+
+def account_busy(conn: sqlite3.Connection, store_account: str) -> bool:
+    """An open mandate, or a NEEDS_REVIEW not yet reviewed, has this account."""
+    marks = ", ".join("?" for _ in OPEN_STATES)
+    row = conn.execute(
+        f"SELECT 1 FROM mandates WHERE store_account = ? AND (state IN ({marks}) "  # noqa: S608
+        "OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL)) LIMIT 1",
+        (store_account, *[s.value for s in OPEN_STATES]),
+    ).fetchone()
+    return row is not None
+
+
+def pause_releases(
+    conn: sqlite3.Connection, household_id: str, store_account: str, now: datetime
+) -> None:
+    """After "Not now": no held order is released for RELEASE_PAUSE. A new tap starts it again."""
+    until = now + RELEASE_PAUSE
+    conn.execute(
+        "INSERT INTO release_pauses (store_account, until, set_at) VALUES (?, ?, ?) "
+        "ON CONFLICT (store_account) DO UPDATE SET until = excluded.until, "
+        "set_at = excluded.set_at",
+        (store_account, iso(until), iso(now)),
+    )
+    append_audit(conn, household_id, None, "releases_paused", {"until": iso(until)}, now)
+
+
+def releases_paused(conn: sqlite3.Connection, store_account: str, now: datetime) -> bool:
+    row = conn.execute(
+        "SELECT until FROM release_pauses WHERE store_account = ?", (store_account,)
+    ).fetchone()
+    return row is not None and row["until"] > iso(now)
+
+
+def end_pause(
+    conn: sqlite3.Connection, household_id: str, store_account: str, now: datetime
+) -> bool:
+    """The store cart was seen empty. True if a pause was still on."""
+    on = releases_paused(conn, store_account, now)
+    conn.execute("DELETE FROM release_pauses WHERE store_account = ?", (store_account,))
+    if on:
+        append_audit(conn, household_id, None, "releases_resumed", {"why": "cart_empty"}, now)
+    return on
