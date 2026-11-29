@@ -124,3 +124,43 @@ async def test_sarvam_stt_rejects_empty_audio():
             await stt.transcribe(b"", "audio/ogg", "en")
     finally:
         await stt.close()
+
+
+def test_split_ogg_opus_never_exceeds_chunk_seconds_and_respects_packet_boundaries():
+    # 7 s per page on a 49 s stream: pre-append check keeps every chunk <= 28 s (4 pages = 28 s).
+    stream = make_ogg_opus(49, step_seconds=7)
+    chunks = split_ogg_opus(stream, chunk_seconds=28)
+    assert len(chunks) == 2
+    durs = [ogg_opus_duration(c) for c in chunks]
+    assert all(d is not None and d <= 28.0 for d in durs)
+    assert abs(sum(d for d in durs if d is not None) - 49.0) < 0.1
+
+    # Packet spanning two pages (lacing value 255 on first page): must not split mid-packet.
+    serial = 0x11223344
+    opus_head = struct.pack("<8sBBHIhB", b"OpusHead", 1, 1, 0, 48000, 0, 0)
+    opus_tags = struct.pack("<8sI", b"OpusTags", 4) + b"ordr" + struct.pack("<I", 0)
+    p0 = _build_ogg_page(0x02, 0, serial, 0, bytes([len(opus_head)]), opus_head)
+    p1 = _build_ogg_page(0x00, 0, serial, 1, bytes([len(opus_tags)]), opus_tags)
+    p2 = _build_ogg_page(0x00, 20 * OPUS_SAMPLE_RATE, serial, 2, bytes([255]), b"\x00" * 255)
+    p3 = _build_ogg_page(0x01, 30 * OPUS_SAMPLE_RATE, serial, 3, bytes([10]), b"\x00" * 10)
+    p4 = _build_ogg_page(0x04, 40 * OPUS_SAMPLE_RATE, serial, 4, bytes([10]), b"\x00" * 10)
+    spanned = p0 + p1 + p2 + p3 + p4
+    spanned_chunks = split_ogg_opus(spanned, chunk_seconds=28)
+    assert len(spanned_chunks) == 2
+
+
+async def test_sarvam_stt_uses_matching_extension_for_mime():
+    bodies: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(200, json={"transcript": "milk"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stt = SarvamStt(api_key=API_KEY, client=client)
+    try:
+        await stt.transcribe(b"mp3-bytes", "audio/mpeg", "en")
+    finally:
+        await stt.close()
+
+    assert b'filename="voice.mp3"' in bodies[0]

@@ -515,3 +515,77 @@ async def test_parent_voice_note_without_stt_sends_voice_soon(seen):
     )
     assert channel.downloads == []
     assert channel.texts(PARENT) == [texts.VOICE_SOON["en"]]
+
+
+async def test_parent_ogg_opus_over_60s_without_duration_is_refused_without_stt(seen):
+    from bot_fakes import FakeTranscriber
+    from test_bot_speech import make_ogg_opus
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    channel.audio_bytes = make_ogg_opus(65)
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+    await pipeline.handle(
+        Incoming(message_id="v8", number=PARENT, audio=b"", audio_id="media_65s")
+    )
+    assert stt.calls == []
+    assert channel.texts(PARENT) == [texts.VOICE_TOO_LONG["en"]]
+
+
+async def test_download_error_distinguishes_too_large_from_other_errors(seen):
+    from bot_fakes import FakeTranscriber
+
+    from ordr.bot.channel import AudioTooLarge, ChannelError
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+
+    channel.download_error = AudioTooLarge()
+    await pipeline.handle(
+        Incoming(message_id="v9", number=PARENT, audio=b"", audio_id="media_big")
+    )
+    assert channel.texts(PARENT)[-1] == texts.VOICE_TOO_LONG["en"]
+
+    channel.download_error = ChannelError("meta media lookup answered 404", permanent=True)
+    await pipeline.handle(
+        Incoming(message_id="v10", number=PARENT, audio=b"", audio_id="media_404")
+    )
+    assert channel.texts(PARENT)[-1] == texts.TRY_AGAIN["en"]
+
+
+async def test_invited_voice_note_never_downloads_or_reaches_stt(seen):
+    from bot_fakes import FakeTranscriber
+
+    stt = FakeTranscriber()
+    gate = FakeGate()
+    gate.members[PARENT]["status"] = "invited"
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), stt=stt)
+    await pipeline.handle(
+        Incoming(message_id="v11", number=PARENT, audio=b"", audio_id="media_inv")
+    )
+    assert channel.downloads == []
+    assert stt.calls == []
+    assert gate.asks == [(PARENT, "join")]
+
+
+async def test_long_transcript_is_capped_before_i_heard(seen):
+    from bot_fakes import FakeTranscriber
+
+    from ordr.bot.pipeline import MAX_TRANSCRIPT_CHARS
+
+    stt = FakeTranscriber("a" * (MAX_TRANSCRIPT_CHARS + 500))
+    llm = FakeReplier(answer="Which milk?")
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=FakeGate(), channel=channel, llm=llm, stt=stt)
+    await pipeline.handle(
+        Incoming(message_id="v12", number=PARENT, audio=b"raw", audio_type="audio/ogg")
+    )
+    heard = channel.texts(PARENT)[0]
+    assert heard == "I heard: " + ("a" * MAX_TRANSCRIPT_CHARS)
+    assert len(llm.calls[0][1]) == MAX_TRANSCRIPT_CHARS

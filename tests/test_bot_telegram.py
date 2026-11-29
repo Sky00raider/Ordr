@@ -7,7 +7,7 @@ import httpx
 import pytest
 from bot_fakes import KID, MANDATE, PARENT
 
-from ordr.bot.channel import ChannelError, decode_button, encode_button
+from ordr.bot.channel import AudioTooLarge, ChannelError, decode_button, encode_button
 from ordr.bot.telegram import Telegram
 from ordr.contracts import LABELS, OPTION_ACTIONS, Action, Button
 
@@ -137,11 +137,19 @@ async def test_telegram_downloads_audio_without_leaking_token():
     tg = tg_client(handler)
     data, mime = await tg.download_audio("tg_file_1")
     assert data == b"tg-ogg-bytes"
-    assert mime == "audio/ogg"
+    assert mime == ""
 
-    with pytest.raises(ChannelError) as info:
+    with pytest.raises(AudioTooLarge) as info:
         await tg.download_audio("tg_file_1", max_bytes=3)
     assert TOKEN not in str(info.value)
+
+    def size_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"ok": True, "result": {"file_path": "v.ogg", "file_size": 9999999}}
+        )
+
+    with pytest.raises(AudioTooLarge):
+        await tg_client(size_handler).download_audio("tg_file_big", max_bytes=100)
 
     def fail_handler(request: httpx.Request) -> httpx.Response:
         raise httpx.ConnectError("boom")

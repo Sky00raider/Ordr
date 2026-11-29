@@ -144,13 +144,20 @@ def split_ogg_opus(data: bytes, chunk_seconds: int = MAX_CHUNK_SECONDS) -> list[
     pages = _iter_ogg_pages(data)
     if not pages or len(pages) < 3:
         return [data]
-    # Header pages: OpusHead (page 0) and OpusTags (page 1, or until first audio page).
+    # Header pages: OpusHead (page 0), OpusTags (page 1) and any continuation/zero-granule
+    # header pages before audio pages start.
     header_pages: list[tuple[int, int, int, int, bytes, bytes]] = []
     audio_pages: list[tuple[int, int, int, int, bytes, bytes]] = []
+    in_headers = True
     for idx, page in enumerate(pages):
-        if idx == 0 or (idx == 1 and page[5].startswith(b"OpusTags")):
+        if idx == 0:
+            header_pages.append(page)
+        elif in_headers and (
+            page[5].startswith(b"OpusTags") or (page[0] & 0x01) or page[1] == 0
+        ):
             header_pages.append(page)
         else:
+            in_headers = False
             audio_pages.append(page)
     if not audio_pages:
         return [data]
@@ -160,14 +167,25 @@ def split_ogg_opus(data: bytes, chunk_seconds: int = MAX_CHUNK_SECONDS) -> list[
     chunks: list[list[tuple[int, int, int, int, bytes, bytes]]] = []
     current: list[tuple[int, int, int, int, bytes, bytes]] = []
     chunk_start_granule = pre_skip
+    prev_granule = pre_skip
+    prev_packet_complete = True
 
     for page in audio_pages:
-        current.append(page)
         granule = page[1]
-        if granule != _NO_GRANULE and granule - chunk_start_granule >= chunk_samples:
+        if (
+            current
+            and prev_packet_complete
+            and granule != _NO_GRANULE
+            and granule - chunk_start_granule > chunk_samples
+        ):
             chunks.append(current)
             current = []
-            chunk_start_granule = granule
+            chunk_start_granule = prev_granule
+        current.append(page)
+        if granule != _NO_GRANULE:
+            prev_granule = granule
+        segs = page[4]
+        prev_packet_complete = bool(segs) and segs[-1] != 255
     if current:
         chunks.append(current)
 
@@ -201,11 +219,28 @@ def split_ogg_opus(data: bytes, chunk_seconds: int = MAX_CHUNK_SECONDS) -> list[
     return out
 
 
+_MIME_FILENAMES = {
+    "audio/ogg": "voice.ogg",
+    "audio/opus": "voice.ogg",
+    "audio/mpeg": "voice.mp3",
+    "audio/mp3": "voice.mp3",
+    "audio/mp4": "voice.m4a",
+    "audio/m4a": "voice.m4a",
+    "audio/wav": "voice.wav",
+    "audio/x-wav": "voice.wav",
+    "audio/webm": "voice.webm",
+}
+
+
 def _clean_mime(audio_type: str | None) -> str:
     if not audio_type:
         return "audio/ogg"
     base = audio_type.split(";", 1)[0].strip().lower()
     return base or "audio/ogg"
+
+
+def _filename_for_mime(mime: str) -> str:
+    return _MIME_FILENAMES.get(mime, "voice.ogg")
 
 
 class SarvamStt:
@@ -244,7 +279,7 @@ class SarvamStt:
             response = await self._client.post(
                 SARVAM_STT_URL,
                 headers={"api-subscription-key": self._api_key},
-                files={"file": ("voice.ogg", audio, mime)},
+                files={"file": (_filename_for_mime(mime), audio, mime)},
                 data={"model": self.model, "language_code": lang_code},
                 timeout=self._timeout,
             )

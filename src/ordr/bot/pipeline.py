@@ -25,7 +25,7 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import AudioTooLarge, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.seen import SeenStore
 from ordr.bot.speech import (
@@ -40,6 +40,7 @@ from ordr.contracts import Button, Channel, Incoming
 log = logging.getLogger("ordr.bot.pipeline")
 
 LOG_TEXT_MAX = 3800  # Telegram allows 4096 per message. We send the newest part
+MAX_TRANSCRIPT_CHARS = 2000
 STALE_CODES = frozenset({"not_found", "not_current"})
 
 
@@ -210,11 +211,14 @@ class Pipeline:
             audio_bytes = inc.audio
         elif inc.audio_id:
             try:
-                audio_bytes, audio_type = await self.channel.download_audio(inc.audio_id)
+                audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
+                audio_type = dl_type or audio_type
+            except AudioTooLarge:
+                await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+                return None
             except ChannelError as exc:
                 log.error("audio download failed: %s", exc)
-                msg = texts.VOICE_TOO_LONG if exc.permanent else texts.TRY_AGAIN
-                await self._say(number, texts.pick(msg, lang))
+                await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
                 return None
         else:
             await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
@@ -245,6 +249,8 @@ class Pipeline:
         if not transcript:
             await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
             return None
+        if len(transcript) > MAX_TRANSCRIPT_CHARS:
+            transcript = transcript[:MAX_TRANSCRIPT_CHARS].rstrip()
         return transcript
 
     # ----- sending ----------------------------------------------------------------------

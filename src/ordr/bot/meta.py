@@ -20,6 +20,7 @@ import httpx
 
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
+    AudioTooLarge,
     ChannelError,
     check_buttons,
     decode_button,
@@ -175,7 +176,12 @@ class Meta:
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
     ) -> tuple[bytes, str]:
         """Fetch a voice note from Meta's media endpoint, capped at `max_bytes`."""
-        if not media_id or not all(c.isalnum() or c in "-_" for c in media_id):
+        if (
+            not media_id
+            or len(media_id) > 256
+            or not media_id.isascii()
+            or not all(c.isalnum() or c in "-_" for c in media_id)
+        ):
             raise ChannelError("invalid media id", permanent=True)
         try:
             meta_resp = await self._client.get(
@@ -196,6 +202,9 @@ class Meta:
         url = info.get("url") if isinstance(info, dict) else None
         if not isinstance(url, str) or not url.startswith("https://"):
             raise ChannelError("meta media lookup returned no url")
+        file_size = info.get("file_size") if isinstance(info, dict) else None
+        if isinstance(file_size, int) and not isinstance(file_size, bool) and file_size > max_bytes:
+            raise AudioTooLarge()
         mime = (
             info.get("mime_type")
             if isinstance(info.get("mime_type"), str) and info.get("mime_type")
@@ -209,6 +218,7 @@ class Meta:
                 url,
                 headers={"Authorization": f"Bearer {self._token}"},
                 timeout=SEND_TIMEOUT,
+                follow_redirects=False,
             ) as resp:
                 if resp.status_code != 200:
                     permanent = 400 <= resp.status_code < 500 and resp.status_code not in (408, 429)
@@ -218,7 +228,7 @@ class Meta:
                 async for chunk in resp.aiter_bytes():
                     size += len(chunk)
                     if size > max_bytes:
-                        raise ChannelError("audio is too large", permanent=True)
+                        raise AudioTooLarge()
                     chunks.append(chunk)
         except httpx.HTTPError as exc:
             raise ChannelError(f"meta media download failed: {type(exc).__name__}") from None

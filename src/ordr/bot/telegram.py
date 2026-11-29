@@ -17,6 +17,7 @@ import httpx
 
 from ordr.bot.channel import (
     TELEGRAM_DATA_BYTES,
+    AudioTooLarge,
     ChannelError,
     check_buttons,
     decode_button,
@@ -101,6 +102,9 @@ class Telegram:
             or ".." in file_path
         ):
             raise ChannelError("telegram getFile returned no file_path")
+        file_size = result.get("file_size") if isinstance(result, dict) else None
+        if isinstance(file_size, int) and not isinstance(file_size, bool) and file_size > max_bytes:
+            raise AudioTooLarge()
         chunks: list[bytes] = []
         size = 0
         try:
@@ -115,11 +119,11 @@ class Telegram:
                 async for chunk in resp.aiter_bytes():
                     size += len(chunk)
                     if size > max_bytes:
-                        raise ChannelError("audio is too large", permanent=True)
+                        raise AudioTooLarge()
                     chunks.append(chunk)
         except httpx.HTTPError as exc:
             raise ChannelError(f"telegram file download failed: {type(exc).__name__}") from None
-        return b"".join(chunks), "audio/ogg"
+        return b"".join(chunks), ""
 
     async def answer_callback(self, callback_id: str) -> None:
         """Stops the button's spinner. Best effort: a late answer must not stop anything."""

@@ -21,6 +21,13 @@ class ChannelError(Exception):
         self.permanent = permanent
 
 
+class AudioTooLarge(ChannelError):
+    """Voice note exceeds the size cap."""
+
+    def __init__(self, message: str = "audio is too large") -> None:
+        super().__init__(message, permanent=True)
+
+
 class Pressed(NamedTuple):
     action: Action
     ref: str  # a mandate_id or a prompt_id. Opaque here: the gate decides what it is
