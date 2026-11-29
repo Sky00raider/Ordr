@@ -33,10 +33,10 @@ from ordr.contracts import Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
 from ordr.gate.binding import WeakServerKey
-from ordr.gate.messages import LANGS, MAX_SAFE_PHRASE, MissingTemplate, render
+from ordr.gate.messages import MAX_SAFE_PHRASE, MissingTemplate, render
 from ordr.gate.server import build_actions, mcp, set_gate
-from ordr.gate.service import IST, Gate, WeakInternalToken
-from ordr.gate.store_client import StoreClient, StoreUnavailable
+from ordr.gate.service import IST, WeakInternalToken
+from ordr.gate.store_client import StoreClient
 from ordr.gate.upi import SimulatedUpi
 
 log = logging.getLogger("ordr.gate")
@@ -44,8 +44,6 @@ log = logging.getLogger("ordr.gate")
 HOST = "127.0.0.1"  # never anything else. Port 8002 must not be tunnelled
 PORT = 8002
 SWEEP_SECONDS = 5.0
-DEMO_ACCOUNT = "demo-instamart-account"
-MAX_NUMBER_DIGITS = 20
 OUTBOX_BATCH = 50
 OUTBOX_SCAN = 200
 LOG_ROWS = 200
@@ -66,77 +64,26 @@ class StartupError(Exception):
 # ----- start-up checks ---------------------------------------------------------------------
 
 
-def _digits_only(value: str) -> bool:
-    return value.isascii() and value.isdigit() and len(value) <= MAX_NUMBER_DIGITS
-
-
 def check_settings(settings: Settings) -> None:
     """Refuse to start if a needed key is empty or a setting is unusable."""
     needed = {
         "SERVER_KEY": settings.server_key,
         "INTERNAL_TOKEN": settings.internal_token,
-        "PARENT_NUMBER": settings.parent_number,
-        "KID_NUMBER": settings.kid_number,
         "SAFE_PHRASE": settings.safe_phrase,
     }
     empty = [name for name, value in needed.items() if not value.strip()]
     if empty:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")
-    parent, kid = settings.parent_number.strip(), settings.kid_number.strip()
-    if not (_digits_only(parent) and _digits_only(kid)):
-        raise StartupError("PARENT_NUMBER and KID_NUMBER must be digits only")
-    if parent == kid:
-        raise StartupError("PARENT_NUMBER and KID_NUMBER must be different")
     if len(" ".join(settings.safe_phrase.split())) > MAX_SAFE_PHRASE:
         raise StartupError(f"SAFE_PHRASE must be at most {MAX_SAFE_PHRASE} characters")
-    if settings.parent_lang not in LANGS:
-        raise StartupError("PARENT_LANG must be kn or en")
     if settings.server_key.strip() == settings.internal_token.strip():
         raise StartupError("SERVER_KEY and INTERNAL_TOKEN must be different values")
 
 
-def _numbers_changed(settings: Settings) -> StartupError:
-    return StartupError(
-        "PARENT_NUMBER or KID_NUMBER differs from the household saved in "
-        f"{settings.db_path}. To start again, stop the gate and delete that file "
-        "(and its -wal and -shm files, if any)."
-    )
-
-
-def check_household(db: gdb.Database, settings: Settings) -> bool:
-    """True if the demo household exists. Raises if it is not this .env's household."""
-    rows = db.conn().execute("SELECT parent_number, kid_number FROM households").fetchall()
-    if not rows:
-        return False
-    same = (settings.parent_number.strip(), settings.kid_number.strip())
-    if len(rows) != 1 or (rows[0]["parent_number"], rows[0]["kid_number"]) != same:
-        raise _numbers_changed(settings)
-    return True
-
-
-async def ensure_household(gate: Gate, settings: Settings) -> None:
-    """Create the demo household once, with the store's own first saved address, as given."""
-    if check_household(gate.db, settings):
-        return
-    try:
-        addresses = await gate.store.get_addresses()
-    except StoreUnavailable as exc:
-        raise StartupError(f"cannot read the store's saved addresses: {exc}") from exc
-    if not addresses:
-        raise StartupError("the store has no saved address")
-    address_id, address_text = addresses[0]
-    try:
-        with gate.db.tx() as conn:
-            gdb.create_household(
-                conn,
-                parent_number=settings.parent_number.strip(),
-                kid_number=settings.kid_number.strip(),
-                store_account=DEMO_ACCOUNT,
-                address_id=address_id,
-                address_text=address_text,
-            )
-    except sqlite3.IntegrityError:
-        check_household(gate.db, settings)  # someone else made it first, or it is not ours
+def warn_if_no_household(db: gdb.Database) -> None:
+    """People and the household come from `python -m ordr.setup`, never from .env."""
+    if db.conn().execute("SELECT 1 FROM households LIMIT 1").fetchone() is None:
+        log.warning("no household yet: run `python -m ordr.setup` (see CONTRIBUTING.md)")
 
 
 # ----- background timer --------------------------------------------------------------------
@@ -210,8 +157,8 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
     with db.tx() as conn:
         rows = conn.execute(
             "SELECT o.id, o.to_role, o.household_id, o.kind, o.payload_json, "
-            "h.parent_number, h.kid_number FROM outbox o "
-            "JOIN households h ON h.id = o.household_id "
+            "m.number, m.lang, m.voice, m.active, m.household_id AS member_household "
+            "FROM outbox o JOIN members m ON m.member_id = o.member_id "
             "WHERE o.sent_at IS NULL ORDER BY o.id LIMIT ?",
             (OUTBOX_SCAN,),
         ).fetchall()
@@ -220,11 +167,15 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                 break
             payload = json.loads(row["payload_json"])
             role = Role(row["to_role"])
-            lang = settings.parent_lang if role is Role.PARENT else "en"
+            lang = row["lang"] if role is Role.PARENT else "en"  # row 2: the approver's own
             mandate_id = payload.get("mandate_id")
             why = _stale(conn, row["kind"], payload)
             if why is None and not isinstance(mandate_id, str):
                 why = "no_mandate"  # buttons need it
+            if why is None and (
+                not row["active"] or row["member_household"] != row["household_id"]
+            ):
+                why = "no_member"  # removed since the row was written
             message = None
             if why is None:
                 try:
@@ -253,14 +204,13 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     now,
                 )
                 continue
-            number = row["parent_number"] if role is Role.PARENT else row["kid_number"]
             out.append(
                 {
                     "id": row["id"],
-                    "number": number,
+                    "number": row["number"],
                     "kind": row["kind"],
                     "text": message.text,
-                    "speak": message.speak,
+                    "speak": message.speak and bool(row["voice"]),
                     "lang": lang,
                     "buttons": [
                         {"action": action.value, "mandate_id": mandate_id, "label": text}
@@ -279,17 +229,31 @@ def _when(stamp: str) -> str:
     return moment.astimezone(IST).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def log_text(db: gdb.Database, household: sqlite3.Row) -> str:
-    """This household's audit rows as plain text. No numbers: they are cut out as a last guard."""
-    rows = (
-        db.conn()
-        .execute(
+def log_text(db: gdb.Database, member: sqlite3.Row) -> str:
+    """Audit rows as plain text: the whole household for the approver, own orders for an asker.
+
+    No numbers: every member's number is cut out as a last guard.
+    """
+    conn = db.conn()
+    if member["role"] == Role.KID.value:
+        rows = conn.execute(
             "SELECT ts, event, mandate_id, data_json FROM audit_log WHERE household_id = ? "
             "ORDER BY seq DESC LIMIT ?",
-            (household["id"], LOG_ROWS),
+            (member["household_id"], LOG_ROWS),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT a.ts, a.event, a.mandate_id, a.data_json FROM audit_log a "
+            "JOIN mandates m ON m.id = a.mandate_id "
+            "WHERE a.household_id = ? AND m.asker_id = ? ORDER BY a.seq DESC LIMIT ?",
+            (member["household_id"], member["member_id"], LOG_ROWS),
+        ).fetchall()
+    numbers = [
+        r["number"]
+        for r in conn.execute(
+            "SELECT number FROM members WHERE household_id = ?", (member["household_id"],)
         )
-        .fetchall()
-    )
+    ]
     lines = ["Ordr log, newest last. Times are IST."]
     for row in reversed(rows):
         data = json.loads(row["data_json"])
@@ -303,7 +267,7 @@ def log_text(db: gdb.Database, household: sqlite3.Row) -> str:
     if len(lines) == 1:
         lines.append("No entries yet.")
     text = "\n".join(lines) + "\n"
-    for number in (household["parent_number"], household["kid_number"]):
+    for number in numbers:
         text = text.replace(number, "***")
     return text
 
@@ -360,10 +324,28 @@ async def internal_log(
     request: Request, x_ordr_number: Annotated[str | None, Header()] = None
 ) -> Any:
     actions: Actions = request.app.state.actions
-    found = gdb.household_for_number(actions.db.conn(), (x_ordr_number or "").strip())
-    if found is None:
+    member = gdb.member_for_number(actions.db.conn(), x_ordr_number)
+    if member is None:
         return JSONResponse({"detail": "forbidden"}, status_code=403)
-    return PlainTextResponse(log_text(actions.db, found[0]))
+    return PlainTextResponse(log_text(actions.db, member))
+
+
+@router.get("/member")
+async def internal_member(
+    request: Request, x_ordr_number: Annotated[str | None, Header()] = None
+) -> Any:
+    """Who is this number, right now. Only from the header. Unknown or removed: 404."""
+    actions: Actions = request.app.state.actions
+    member = gdb.member_for_number(actions.db.conn(), x_ordr_number)
+    if member is None:
+        return JSONResponse({"detail": "not_found"}, status_code=404)
+    return {
+        "member_id": member["member_id"],
+        "role": member["role"],
+        "lang": member["lang"],
+        "voice": bool(member["voice"]),
+        "label": member["label"],
+    }
 
 
 # ----- the app -----------------------------------------------------------------------------
@@ -384,11 +366,7 @@ def create_app(
         actions = build_actions(settings, store=store, upi=upi, clock=clock)
     except (WeakInternalToken, WeakServerKey) as exc:
         raise StartupError(str(exc)) from exc
-    try:
-        check_household(actions.db, settings)
-    except StartupError:
-        actions.db.close()
-        raise
+    warn_if_no_household(actions.db)
     gate = actions.gate
     set_gate(gate)
     mcp_app = mcp.http_app(path="/mcp")
@@ -396,7 +374,6 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         async with mcp_app.lifespan(app):
-            await ensure_household(gate, settings)
             timer = asyncio.create_task(sweep_forever(actions, sweep_seconds))
             try:
                 yield
@@ -422,7 +399,6 @@ def main() -> None:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         app = create_app()
-        asyncio.run(ensure_household(app.state.actions.gate, app.state.settings))
     except StartupError as exc:
         print(f"The gate cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None

@@ -44,11 +44,16 @@ PLACED = {k: v for k, v in CARD.items() if k != "fees_paise"} | {"order_id": "OR
 def payload(kind: str, **more) -> dict:
     base = {
         "readback": CARD,
-        "kid_card": {**CARD, "buttons": ["approve", "reject"]},
+        "kid_card": {**CARD, "asker_label": "Amma", "buttons": ["approve", "reject"]},
         "sent_to_kid": {**CARD, "buttons": ["stop"]},
         "payment": {**PLACED, "buttons": ["pay", "dont_pay"]},
         "receipt": PLACED,
-        "replace_cart": {"mandate_id": "m1", "item_count": 4, "line_count": 2},
+        "replace_cart": {
+            "mandate_id": "m1",
+            "asker_label": "Amma",
+            "item_count": 4,
+            "line_count": 2,
+        },
         "waiting_for_kid": {"mandate_id": "m1"},
         "order_failed": {"mandate_id": "m1", "code": "not_available"},
         "stopped": {"mandate_id": "m1"},
@@ -514,3 +519,31 @@ def test_a_button_for_the_wrong_person_is_refused():
 def test_more_than_three_buttons_is_refused():
     with pytest.raises(ValueError, match="buttons"):
         show("kid_card", Role.KID, buttons=["approve", "reject", "pay", "dont_pay"])
+
+
+def test_the_card_and_the_replace_question_name_the_asker():
+    for kind in ("kid_card", "replace_cart"):
+        en = show(kind, Role.KID, "en", asker_label="Lakshmi,  cook").text
+        kn = show(kind, Role.KID, "kn", asker_label="Lakshmi,  cook").text
+        assert "Lakshmi, cook" in en and "Lakshmi, cook" in kn
+        assert "parent" not in en.lower() and "ಪೋಷಕ" not in kn
+    assert show("kid_card", Role.KID).text.startswith("Order from Amma. Please check it:")
+
+
+@pytest.mark.parametrize("bad", ["", "   ", None, "x" * 41])
+def test_a_missing_or_overlong_asker_label_is_refused(bad):
+    with pytest.raises((ValueError, KeyError)):
+        show("kid_card", Role.KID, asker_label=bad)
+
+
+def test_check_fits_allows_for_the_longest_asker_label(monkeypatch):
+    seen = []
+    real = messages.render
+
+    def spy(kind, role, payload, **kw):
+        seen.append((kind, payload.get("asker_label")))
+        return real(kind, role, payload, **kw)
+
+    monkeypatch.setattr(messages, "render", spy)
+    messages.check_fits(LINES, CARD["fees_paise"], 34500, 37500, ADDRESS)
+    assert ("kid_card", "w" * messages.MAX_ASKER_LABEL) in seen

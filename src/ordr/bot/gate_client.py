@@ -26,6 +26,8 @@ class GateApi(Protocol):
 
     async def log(self, number: str) -> str: ...
 
+    async def member(self, number: str) -> dict[str, Any] | None: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -40,6 +42,7 @@ class HttpGate:
         number: str | None = None,
         json: Any = None,
         timeout: float = QUICK_TIMEOUT,
+        allow: tuple[int, ...] = (200,),
     ) -> httpx.Response:
         headers = {"x-ordr-internal": self._token}
         if number is not None:
@@ -50,7 +53,7 @@ class HttpGate:
             )
         except httpx.HTTPError as exc:
             raise GateUnavailable(f"gate call failed: {type(exc).__name__}") from None
-        if response.status_code != 200:
+        if response.status_code not in allow:
             raise GateUnavailable(f"gate answered {response.status_code}")
         return response
 
@@ -74,6 +77,16 @@ class HttpGate:
 
     async def log(self, number: str) -> str:
         return (await self._request("GET", "/log", number=number)).text
+
+    async def member(self, number: str) -> dict[str, Any] | None:
+        """Who this number is right now: member_id, role, lang, voice, label. None if unknown."""
+        response = await self._request("GET", "/member", number=number, allow=(200, 404))
+        if response.status_code == 404:
+            return None
+        found = _json(response)
+        if not isinstance(found, dict) or found.get("role") not in ("parent", "kid"):
+            raise GateUnavailable("member answer was not usable")
+        return found
 
     async def close(self) -> None:
         await self._client.aclose()

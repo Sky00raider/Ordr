@@ -31,6 +31,7 @@ from ordr.config import Settings
 from ordr.gate.app import create_app
 from ordr.gate.store_client import StoreClient
 from ordr.gate.upi import SimulatedUpi
+from ordr.setup import MemberSpec, setup_from_store
 from ordr.store.server import STORE
 from ordr.store.server import mcp as store_mcp
 
@@ -314,15 +315,18 @@ async def run(lang: str = "en", pause: bool = False) -> None:
                 db_path=Path(folder) / "demo.db",
                 policy_path=Path("policy.json"),
                 store_mcp_url=f"{store_url}/mcp",
-                parent_number=PARENT,
-                kid_number=KID,
                 safe_phrase="blue mango",
-                parent_lang=lang,
             )
             app = create_app(
                 settings, store=traced, upi=SimulatedUpi.for_store(settings.store_mcp_url)
             )
             try:
+                await setup_from_store(
+                    app.state.actions.db,
+                    traced,
+                    approver=MemberSpec("Approver", KID, "en"),
+                    askers=[MemberSpec("Amma", PARENT, lang, voice=True)],
+                )
                 async with _serve(app) as gate_url:
                     demo = Demo(store_url, gate_url, token, traced)
                     async with demo.http:

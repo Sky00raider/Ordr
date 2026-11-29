@@ -33,6 +33,7 @@ APPROVAL = Approval(
     cart_hash="a" * 64,
     max_total_paise=37500,
     approver_id="kid1",
+    asker_id="asker1",
     nonce="n1",
     expires_at="2026-12-01T10:00:00.000000Z",
 )
@@ -143,6 +144,7 @@ def test_signature_verifies_for_the_same_approval():
         {"cart_hash": "b" * 64},
         {"max_total_paise": 37501},
         {"approver_id": "kid2"},
+        {"asker_id": "asker2"},
         {"nonce": "n2"},
         {"expires_at": "2026-12-01T10:00:00.000001Z"},
     ],

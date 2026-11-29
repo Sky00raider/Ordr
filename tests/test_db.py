@@ -29,14 +29,29 @@ def db(tmp_path):
 
 
 def household(conn, n: int = 1, account: str | None = None) -> str:
-    return gdb.create_household(
-        conn,
-        parent_number=f"p{n}",
-        kid_number=f"k{n}",
-        store_account=account or f"acct{n}",
-        address_id="addr_home",
-        address_text="home",
+    """A household with an approver (number 2000n) and one asker (number 1000n)."""
+    hid = gdb.create_household(
+        conn, store_account=account or f"acct{n}", address_id="addr_home", address_text="home"
     )
+    for role, number in ((Role.KID, f"2000{n}"), (Role.PARENT, f"1000{n}")):
+        gdb.add_member(
+            conn,
+            household_id=hid,
+            role=role,
+            label=role.value,
+            number=number,
+            lang="en",
+            voice=False,
+        )
+    return hid
+
+
+def asker(conn, household_id: str) -> str:
+    return conn.execute(
+        "SELECT member_id FROM members WHERE household_id = ? AND role = 'parent' "
+        "ORDER BY joined_at LIMIT 1",
+        (household_id,),
+    ).fetchone()["member_id"]
 
 
 REQUEST = '{"items":[{"heard_as":"milk","qty":1,"sku_id":"s","spin_id":"p"}]}'
@@ -51,7 +66,13 @@ CART = {
 
 
 def waiting(conn, household_id: str, ttl: timedelta = TTL) -> str:
-    return gdb.create_mandate(conn, household_id=household_id, request_json=REQUEST, ttl=ttl)
+    return gdb.create_mandate(
+        conn,
+        household_id=household_id,
+        asker_id=asker(conn, household_id),
+        request_json=REQUEST,
+        ttl=ttl,
+    )
 
 
 def mandate(conn, household_id: str, ttl: timedelta = TTL) -> str:
@@ -225,10 +246,10 @@ def test_account_is_blocked_by_every_open_state_and_by_unreviewed_needs_review(d
         try:
             with db.tx() as c:
                 c.execute(
-                    "INSERT INTO mandates (id, household_id, store_account, state, request_json, "
-                    "nonce, created_at, expires_at) VALUES ('second', ?, 'acct1', "
+                    "INSERT INTO mandates (id, household_id, asker_id, store_account, state, "
+                    "request_json, nonce, created_at, expires_at) VALUES ('second', ?, ?, 'acct1', "
                     "'WAITING_FOR_CART', '{}', 'n2', 't', 't')",
-                    (hid,),
+                    (hid, asker(c, hid)),
                 )
                 c.execute("DELETE FROM mandates WHERE id = 'second'")
             refused = False
@@ -263,7 +284,12 @@ def test_a_mandate_always_starts_waiting_with_no_cart(db):
     assert all(row[name] is None for name in (*CART, "approval_sig"))
     with pytest.raises(TypeError), db.tx() as conn:
         gdb.create_mandate(
-            conn, household_id="x", request_json=REQUEST, ttl=TTL, state=State.PREPARED
+            conn,
+            household_id="x",
+            asker_id="x",
+            request_json=REQUEST,
+            ttl=TTL,
+            state=State.PREPARED,
         )
 
 
@@ -387,7 +413,7 @@ def test_audit_log_is_a_hash_chain_that_detects_edits(db):
     mid = confirmed_mandate(db)
     move(db, mid, State.PARENT_CONFIRMED, State.APPROVED)
     conn = db.conn()
-    assert count(db, "audit_log") == 4
+    assert count(db, "audit_log") == 6  # two members added, then four moves
     assert gdb.verify_chain(conn)
     conn.execute("UPDATE audit_log SET event = 'edited' WHERE seq = 2")
     assert not gdb.verify_chain(conn)
@@ -403,26 +429,12 @@ def test_audit_rows_record_the_move(db):
 def test_number_lookup_gives_household_and_role(db):
     with db.tx() as conn:
         hid = household(conn)
-        parent = gdb.household_for_number(conn, "p1")
-        kid = gdb.household_for_number(conn, "k1")
-        stranger = gdb.household_for_number(conn, "p9")
-    assert (parent[0]["id"], parent[1]) == (hid, Role.PARENT)
-    assert kid[1] is Role.KID
+        parent = gdb.member_for_number(conn, "10001")
+        kid = gdb.member_for_number(conn, "20001")
+        stranger = gdb.member_for_number(conn, "10009")
+    assert (parent["household_id"], parent["role"]) == (hid, Role.PARENT.value)
+    assert kid["role"] == Role.KID.value
     assert stranger is None
-
-
-def test_numbers_are_unique_per_household(db):
-    with db.tx() as conn:
-        household(conn, 1)
-    with pytest.raises(Exception, match="UNIQUE"), db.tx() as conn:
-        gdb.create_household(
-            conn,
-            parent_number="p1",
-            kid_number="other",
-            store_account="x",
-            address_id="a",
-            address_text="t",
-        )
 
 
 def test_a_repeated_message_id_is_claimed_once(db):
@@ -491,4 +503,6 @@ def test_request_is_saved_at_creation_and_never_changes(db):
                 sql += ", state = 'ABORTED'"
             conn.execute(sql + " WHERE id = ?", (mid,))
     with pytest.raises(ValueError), db.tx() as conn:
-        gdb.create_mandate(conn, household_id=household(conn, 2), request_json="", ttl=TTL)
+        gdb.create_mandate(
+            conn, household_id=household(conn, 2), asker_id="x", request_json="", ttl=TTL
+        )

@@ -14,10 +14,8 @@ class Settings(BaseSettings):
     db_path: Path = Path("ordr.db")
     policy_path: Path = Path("policy.json")
     store_mcp_url: str = "http://127.0.0.1:8001/mcp"
-    parent_number: str = ""
-    kid_number: str = ""
-    safe_phrase: str = ""
-    parent_lang: str = "kn"  # kn or en. The kid always gets English
+    # People, numbers and languages are not here: they are members, made by `python -m ordr.setup`.
+    safe_phrase: str = ""  # one approver per household for now, so one phrase
     channel: str = "meta"
     webhook_secret: str = ""
     llm_api_key: str = ""

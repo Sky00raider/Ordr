@@ -220,7 +220,7 @@ def _callback(callback: dict[str, Any]) -> list[Incoming]:
 
 
 async def whoami(token: str) -> None:
-    """Print the chat id of whoever messages the bot (for PARENT_NUMBER and KID_NUMBER)."""
+    """Print the chat id of whoever messages the bot (the numbers for `python -m ordr.setup`)."""
     channel = Telegram(token)
     seen: set[str] = set()
 

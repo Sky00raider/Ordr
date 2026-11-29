@@ -78,12 +78,17 @@ def cart_hash(cart: Cart, *, store: str, currency: str = CURRENCY) -> str:
 
 @dataclass(frozen=True)
 class Approval:
-    """Everything the kid's approval is bound to. `expires_at` is the text saved in the row."""
+    """Everything the approver's approval is bound to. `expires_at` is the text saved in the row.
+
+    `approver_id` and `asker_id` are member ids. The card says who asked, so that is part of
+    what was approved: a changed asker fails the signature.
+    """
 
     mandate_id: str
     cart_hash: str
     max_total_paise: int
     approver_id: str
+    asker_id: str
     nonce: str
     expires_at: str
 

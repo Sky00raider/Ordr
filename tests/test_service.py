@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from gate_fakes import add_asker, make_household
 
 from ordr.config import load_policy
 from ordr.contracts import CartLine, State
@@ -21,7 +22,7 @@ from ordr.store.server import STORE
 from ordr.store.server import mcp as store_mcp
 
 TOKEN = "t" * 40
-PARENT, KID, STRANGER = "parent-1", "kid-1", "stranger-1"
+PARENT, KID, STRANGER = "919800000001", "919800000002", "919800000003"
 HOME_TEXT = "12, 3rd Cross, Jayanagar 4th Block, Bengaluru 560011"
 T0 = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
 
@@ -53,17 +54,14 @@ class World:
         self.gate = Gate(self.db, self.store, load_policy(), TOKEN, clock=lambda: self.now[0])
         with self.db.tx() as conn:
             self.hid = self.household(conn, PARENT, KID, "acct1")
+            self.asker_id = self.last_asker
         self.parent = self.gate.authenticate(TOKEN, PARENT)
 
     def household(self, conn, parent: str, kid: str, account: str) -> str:
-        return gdb.create_household(
-            conn,
-            parent_number=parent,
-            kid_number=kid,
-            store_account=account,
-            address_id="addr_home",
-            address_text=HOME_TEXT,
+        hid, self.last_asker, _ = make_household(
+            conn, asker=parent, approver=kid, account=account, address_text=HOME_TEXT
         )
+        return hid
 
     async def search(self, *queries: str, caller=None) -> None:
         for query in queries:
@@ -104,6 +102,7 @@ class World:
         values = {
             "id": mandate_id,
             "household_id": self.hid,
+            "asker_id": self.asker_id,
             "store_account": "acct1",
             "state": state.value,
             "request_json": "{}",
@@ -281,8 +280,8 @@ async def test_a_search_older_than_fifteen_minutes_is_stale(w):
 
 async def test_another_households_search_does_not_count(w):
     with w.db.tx() as conn:
-        other = w.household(conn, "parent-2", "kid-2", "acct2")
-    stranger = w.gate.authenticate(TOKEN, "parent-2")
+        other = w.household(conn, "919800000011", "919800000012", "acct2")
+    stranger = w.gate.authenticate(TOKEN, "919800000011")
     await w.search("atta", caller=stranger)
     assert other == stranger.household_id
     with pytest.raises(GateError) as err:
@@ -775,8 +774,8 @@ async def test_status_and_abort_only_for_the_callers_own_household(w):
     await w.search("atta")
     mine = await w.prepare(item(ATTA))
     with w.db.tx() as conn:
-        w.household(conn, "parent-2", "kid-2", "acct2")
-    other = w.gate.authenticate(TOKEN, "parent-2")
+        w.household(conn, "919800000011", "919800000012", "acct2")
+    other = w.gate.authenticate(TOKEN, "919800000011")
     for call in (w.gate.get_order_status, w.gate.abort_order):
         with pytest.raises(GateError) as err:
             await call(other, mine["mandate_id"])
@@ -856,7 +855,7 @@ async def test_audit_log_is_this_households_only_newest_first_and_limited(w):
     await w.search("atta")
     first = await w.prepare(item(ATTA))
     with w.db.tx() as conn:
-        other = w.household(conn, "parent-2", "kid-2", "acct2")
+        other = w.household(conn, "919800000011", "919800000012", "acct2")
         gdb.append_audit(conn, other, None, "theirs")
     log = await w.gate.get_audit_log(w.parent, 100)
     events = [e["event"] for e in log["entries"]]
@@ -865,3 +864,69 @@ async def test_audit_log_is_this_households_only_newest_first_and_limited(w):
     assert set(log["entries"][0]) == {"ts", "event", "mandate_id"}
     assert len((await w.gate.get_audit_log(w.parent, 1))["entries"]) == 1
     assert gdb.verify_chain(w.db.conn())
+
+
+# ----- members (PRD v1.5 section 2) ----------------------------------------------------------
+
+COOK = "919800000021"
+
+
+def cook(w):
+    with w.db.tx() as conn:
+        add_asker(conn, w.hid, COOK)
+    return w.gate.authenticate(TOKEN, COOK)
+
+
+def test_the_caller_is_the_member_found_by_number_now(w):
+    me = w.gate.authenticate(TOKEN, PARENT)
+    assert (me.household_id, me.member_id, me.role.value) == (w.hid, w.asker_id, "parent")
+    assert w.gate.authenticate(TOKEN, f" {PARENT} ").member_id == w.asker_id
+
+
+async def test_a_removed_asker_is_refused_at_once(w):
+    await w.search("atta")
+    with w.db.tx() as conn:
+        gdb.deactivate_member(conn, w.asker_id)
+    with pytest.raises(AccessDenied):
+        w.gate.authenticate(TOKEN, PARENT)
+    with pytest.raises(AccessDenied):  # a Caller made before the removal is no good either
+        await w.prepare(item(ATTA))
+    assert w.open_count() == 0
+
+
+async def test_another_askers_order_is_not_found(w):
+    await w.search("atta")
+    mine = await w.prepare(item(ATTA))
+    other = cook(w)
+    for call in (w.gate.get_order_status, w.gate.abort_order):
+        with pytest.raises(GateError) as err:
+            await call(other, mine["mandate_id"])
+        assert err.value.code == "not_found"
+    assert w.state(mine["mandate_id"]) is State.PREPARED
+    assert (await w.gate.get_audit_log(other, 100))["entries"] == []
+
+
+async def test_a_second_asker_never_replaces_the_first_askers_draft(w):
+    await w.search("atta")
+    mine = await w.prepare(item(ATTA))
+    other = cook(w)
+    await w.gate.search_products(other, "atta")
+    with pytest.raises(GateError) as err:
+        await w.gate.prepare_order(other, [item(ATTA)])
+    assert err.value.code == "order_already_open"
+    assert w.state(mine["mandate_id"]) is State.PREPARED
+    again = await w.prepare(item(ATTA, 2))  # the same asker may still replace their own draft
+    assert w.state(mine["mandate_id"]) is State.ABORTED
+    assert w.row(again["mandate_id"])["asker_id"] == w.asker_id
+
+
+async def test_the_readback_goes_to_the_asker_who_ordered(w):
+    other = cook(w)
+    await w.gate.search_products(other, "atta")
+    out = await w.gate.prepare_order(other, [item(ATTA)])
+    row = (
+        w.db.conn()
+        .execute("SELECT member_id FROM outbox WHERE kind = 'readback' ORDER BY id DESC")
+        .fetchone()
+    )
+    assert row["member_id"] == other.member_id == w.row(out["mandate_id"])["asker_id"]

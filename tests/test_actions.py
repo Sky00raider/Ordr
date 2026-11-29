@@ -7,6 +7,7 @@ from datetime import timedelta
 
 import httpx
 import pytest
+from gate_fakes import add_asker
 from test_service import (
     ATTA,
     HOME_TEXT,
@@ -188,6 +189,8 @@ async def test_happy_path_to_paid(w):
     assert w.told("receipt") == {"kid", "parent"}
     assert w.attempts == 1 and w.pay_calls == 1
     assert w.events() == [
+        "member_added",
+        "member_added",
         "mandate_created",
         "prepared",
         "parent_confirmed",
@@ -362,15 +365,42 @@ async def test_a_wrong_signature_is_blocked_before_any_store_read(w, monkeypatch
     assert len(w.calls) == reads
 
 
-async def test_another_households_kid_number_does_not_verify(w):
+async def test_a_different_approver_does_not_verify(w):
     mandate_id = await w.confirmed()
 
-    async def swap():
-        w.db.conn().execute("UPDATE households SET kid_number = 'kid-9'")
+    async def swap():  # the approver is removed and a new one added, mid-approval
+        with w.db.tx() as conn:
+            conn.execute("UPDATE members SET active = 0 WHERE role = 'kid'")
+            gdb.add_member(
+                conn,
+                household_id=w.hid,
+                role=Role.KID,
+                label="New",
+                number="919800000099",
+                lang="en",
+                voice=False,
+            )
 
     w.on_call("get_cart", before=swap)
     assert await w.code("approve", mandate_id) == "blocked"
     w.blocked(mandate_id, "bad_signature")
+
+
+async def test_a_changed_asker_fails_the_signature_with_zero_checkout_calls(w):
+    """The card says "Order from {label}", so who asked is part of what was approved."""
+    mandate_id = await w.confirmed()
+    with w.db.tx() as conn:
+        cook = add_asker(conn, w.hid, "919800000031", label="Cook")
+
+    async def swap():  # only possible with the trigger gone: the signature is the second lock
+        conn = w.db.conn()
+        conn.execute("DROP TRIGGER seal_asker")
+        conn.execute("UPDATE mandates SET asker_id = ? WHERE id = ?", (cook, mandate_id))
+
+    w.on_call("get_cart", before=swap)
+    assert await w.code("approve", mandate_id) == "blocked"
+    w.blocked(mandate_id, "bad_signature")
+    assert w.attempts == 0 and w.placed == []
 
 
 @pytest.mark.parametrize("tool", ["get_cart", "get_orders"])
@@ -829,10 +859,10 @@ async def test_a_stranger_gets_not_found_and_changes_nothing(w, number):
 async def test_another_households_people_get_not_found(w):
     mandate_id = await w.confirmed()
     with w.db.tx() as conn:
-        w.household(conn, "parent-2", "kid-2", "acct2")
-    await _changes_nothing(w, "kid-2", "approve", mandate_id)
-    await _changes_nothing(w, "kid-2", "reject", mandate_id)
-    await _changes_nothing(w, "parent-2", "stop", mandate_id)
+        w.household(conn, "919800000011", "919800000012", "acct2")
+    await _changes_nothing(w, "919800000012", "approve", mandate_id)
+    await _changes_nothing(w, "919800000012", "reject", mandate_id)
+    await _changes_nothing(w, "919800000011", "stop", mandate_id)
 
 
 @pytest.mark.parametrize(
@@ -1286,3 +1316,65 @@ async def test_a_cart_one_line_too_long_is_refused_at_prepare_with_zero_checkout
     # No card with an Approve button exists for the refused order, so nothing can be approved.
     assert await w.code("approve", refused["id"]) == "not_current"
     assert w.attempts == 0
+
+
+# ----- members (PRD v1.5 section 2) ----------------------------------------------------------
+
+COOK = "919800000041"
+
+
+async def test_the_card_says_who_asked(w):
+    mandate_id = await w.confirmed()
+    [card] = w.outbox("kid_card")
+    assert card["asker_label"] == "Amma"
+    text = messages.render("kid_card", Role.KID, card, lang="en", phrase="blue mango").text
+    assert text.startswith("Order from Amma. Please check it:")
+    assert w.row(mandate_id)["asker_id"] == w.asker_id
+
+
+async def test_another_asker_cannot_confirm_or_stop_someone_elses_order(w):
+    mandate_id = await w.prepared()
+    with w.db.tx() as conn:
+        add_asker(conn, w.hid, COOK)
+    assert await w.code("confirm", mandate_id, COOK) == "not_found"
+    assert w.state(mandate_id) is State.PREPARED
+    assert await w.code("confirm", mandate_id, PARENT) == "confirmed"
+    assert await w.code("stop", mandate_id, COOK) == "not_found"
+    assert w.state(mandate_id) is State.PARENT_CONFIRMED
+    assert await w.code("approve", mandate_id) == "placed"
+
+
+async def test_an_approver_removed_after_the_card_was_sent_cannot_approve(w):
+    mandate_id = await w.confirmed()
+    with w.db.tx() as conn:
+        approver = gdb.approver_of(conn, w.hid)["member_id"]
+        assert gdb.deactivate_member(conn, approver)
+    assert await w.code("approve", mandate_id) == "not_found"
+    assert w.state(mandate_id) is State.PARENT_CONFIRMED
+    assert (w.attempts, w.placed) == (0, [])
+
+
+async def test_an_asker_removed_after_the_readback_cannot_confirm(w):
+    mandate_id = await w.prepared()
+    with w.db.tx() as conn:
+        gdb.deactivate_member(conn, w.asker_id)
+    assert await w.code("confirm", mandate_id, PARENT) == "not_found"
+    assert w.state(mandate_id) is State.PREPARED
+    assert w.outbox("kid_card") == []
+
+
+async def test_presses_record_the_member_not_the_number(w):
+    mandate_id = await w.waiting_for_payment()
+    rows = (
+        w.db.conn()
+        .execute(
+            "SELECT event, data_json FROM audit_log WHERE mandate_id = ? ORDER BY seq",
+            (mandate_id,),
+        )
+        .fetchall()
+    )
+    by = {r["event"]: json.loads(r["data_json"]).get("by") for r in rows}
+    with w.db.tx() as conn:
+        approver = gdb.approver_of(conn, w.hid)["member_id"]
+    assert by["parent_confirmed"] == w.asker_id
+    assert by["approved"] == approver

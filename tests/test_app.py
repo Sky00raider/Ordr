@@ -14,6 +14,7 @@ import uvicorn
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 from fastmcp.exceptions import ToolError
+from gate_fakes import add_asker, make_household
 from test_service import ATTA, MILK, item
 
 from ordr.config import Settings
@@ -25,6 +26,7 @@ from ordr.gate.messages import money
 from ordr.gate.service import Gate
 from ordr.gate.store_client import StoreClient
 from ordr.gate.upi import SimulatedUpi
+from ordr.setup import MemberSpec, create_household_with_members
 from ordr.store.server import STORE
 from ordr.store.server import mcp as store_mcp
 from ordr.store.state import ADDRESSES
@@ -42,25 +44,33 @@ def settings_for(tmp_path, **over) -> Settings:
         "internal_token": TOKEN,
         "db_path": tmp_path / "gate.db",
         "policy_path": ROOT / "policy.json",
-        "parent_number": PARENT,
-        "kid_number": KID,
         "safe_phrase": PHRASE,
-        "parent_lang": "en",
     }
     return Settings(_env_file=None, **{**base, **over})
 
 
-def make_app(tmp_path, sweep_seconds=60.0, **over):
+def make_app(tmp_path, sweep_seconds=60.0, lang="en", household=True, **over):
+    """The app, plus the household `python -m ordr.setup` would make, unless one exists."""
     STORE.reset()
     upi = SimulatedUpi(
         "http://store.test/demo/pay", transport=httpx.ASGITransport(app=store_mcp.http_app())
     )
-    return create_app(
+    app = create_app(
         settings_for(tmp_path, **over),
         store=StoreClient(store_mcp),
         upi=upi,
         sweep_seconds=sweep_seconds,
     )
+    db = app.state.actions.db
+    if household and db.conn().execute("SELECT 1 FROM households").fetchone() is None:
+        create_household_with_members(
+            db,
+            address_id=ADDRESSES[0]["id"],
+            address_text=ADDRESSES[0]["addressLine"],
+            approver=MemberSpec("Approver", KID, "en"),
+            askers=[MemberSpec("Amma", PARENT, lang, voice=True)],
+        )
+    return app
 
 
 class Live:
@@ -237,8 +247,8 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
         assert secret not in heard
 
 
-async def test_the_default_parent_language_is_kannada_and_the_kid_gets_english(tmp_path):
-    with Live(make_app(tmp_path, parent_lang="kn")) as live:
+async def test_the_asker_gets_their_own_language_and_the_approver_gets_english(tmp_path):
+    with Live(make_app(tmp_path, lang="kn")) as live:
         mandate_id = await live.prepared()
         parent = (await live.drain())[0]
         assert parent["lang"] == "kn" and parent["speak"] is True
@@ -246,7 +256,8 @@ async def test_the_default_parent_language_is_kannada_and_the_kid_gets_english(t
         await live.press("confirm", mandate_id, PARENT)
         kid = next(r for r in await live.drain() if r["kind"] == "kid_card")
         assert kid["lang"] == "en" and "Safe phrase" in kid["text"]
-    assert Settings(_env_file=None).parent_lang == "kn"
+        assert kid["speak"] is False  # approver messages are not spoken
+        assert kid["text"].startswith("Order from Amma.")
 
 
 # ----- who may call -----------------------------------------------------------------------
@@ -508,12 +519,11 @@ async def test_log_is_plain_text_for_either_person_and_for_their_household_only(
     mandate_id = await live.prepared()
     with live.db.tx() as conn:
         other = live.db.conn().execute("SELECT id FROM households").fetchone()["id"]
-        stranger_household = gdb.create_household(
+        stranger_household, _, _ = make_household(
             conn,
-            parent_number="911111111111",
-            kid_number="912222222222",
-            store_account="acct-other",
-            address_id="addr_home",
+            asker="911111111111",
+            approver="912222222222",
+            account="acct-other",
             address_text="Somewhere else",
         )
         gdb.append_audit(conn, stranger_household, "other-mandate-id", "secret_event", {})
@@ -528,16 +538,14 @@ async def test_log_is_plain_text_for_either_person_and_for_their_household_only(
     assert other
     for number in (STRANGER, None):
         assert (await live.call("GET", "/internal/log", number=number)).status_code == 403
-    theirs = await live.call("GET", "/internal/log", number="911111111111")
+    theirs = await live.call("GET", "/internal/log", number="912222222222")  # their approver
     assert "secret_event" in theirs.text and mandate_id[:8] not in theirs.text
 
 
 # ----- start-up ----------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "name", ["server_key", "internal_token", "parent_number", "kid_number", "safe_phrase"]
-)
+@pytest.mark.parametrize("name", ["server_key", "internal_token", "safe_phrase"])
 def test_the_gate_refuses_to_start_when_a_needed_key_is_empty(tmp_path, name):
     for blank in ("", "   "):
         with pytest.raises(StartupError, match=name.upper()):
@@ -547,11 +555,6 @@ def test_the_gate_refuses_to_start_when_a_needed_key_is_empty(tmp_path, name):
 @pytest.mark.parametrize(
     ("over", "word"),
     [
-        ({"parent_number": "+919800000001"}, "digits"),
-        ({"kid_number": "98 00 00"}, "digits"),
-        ({"parent_number": "abc"}, "digits"),
-        ({"kid_number": PARENT}, "different"),
-        ({"parent_lang": "fr"}, "PARENT_LANG"),
         ({"safe_phrase": "w" * 41}, "SAFE_PHRASE"),
         ({"server_key": TOKEN}, "different"),
         ({"internal_token": "short"}, "INTERNAL_TOKEN"),
@@ -571,29 +574,85 @@ def test_a_safe_phrase_of_the_longest_allowed_size_starts(tmp_path):
     app.state.actions.db.close()
 
 
-def test_the_demo_household_is_made_once_with_the_stores_own_address(tmp_path):
+def test_the_gate_starts_without_a_household_and_says_to_run_setup(tmp_path, caplog):
+    caplog.set_level(logging.WARNING, logger="ordr.gate")
+    app = make_app(tmp_path, household=False)
+    try:
+        assert "python -m ordr.setup" in caplog.text
+        assert app.state.actions.db.conn().execute("SELECT * FROM households").fetchall() == []
+    finally:
+        app.state.actions.db.close()
+
+
+def test_people_are_never_read_from_env():
+    for name in ("parent_number", "kid_number", "parent_lang"):
+        assert name not in Settings.model_fields
+
+
+# ----- members over /internal --------------------------------------------------------------
+
+
+async def test_member_lookup_is_by_header_only_and_says_who_it_is(live):
+    asker = await live.call("GET", "/internal/member", number=PARENT)
+    assert asker.status_code == 200
+    found = asker.json()
+    assert set(found) == {"member_id", "role", "lang", "voice", "label"}
+    assert (found["role"], found["lang"], found["voice"], found["label"]) == (
+        "parent",
+        "en",
+        True,
+        "Amma",
+    )
+    assert PARENT not in asker.text
+    approver = (await live.call("GET", "/internal/member", number=KID)).json()
+    assert approver["role"] == "kid" and approver["member_id"] != found["member_id"]
+    for number in (STRANGER, None, "", f"{PARENT}0"):
+        assert (await live.call("GET", "/internal/member", number=number)).status_code == 404
+    # a number anywhere but the header does not count
+    sneaky = await live.call("GET", f"/internal/member?number={PARENT}", number=STRANGER)
+    assert sneaky.status_code == 404
+    for token in (None, "x" * 40):
+        response = await live.call("GET", "/internal/member", number=PARENT, token=token)
+        assert response.status_code == 403
+
+
+async def test_a_removed_member_is_not_found_and_their_waiting_messages_are_dropped(live):
+    mandate_id = await live.prepared()
+    with live.db.tx() as conn:
+        member = gdb.member_for_number(conn, PARENT)
+        gdb.deactivate_member(conn, member["member_id"])
+    assert (await live.call("GET", "/internal/member", number=PARENT)).status_code == 404
+    assert await live.outbox() == []  # the read-back is not sent to a removed asker
+    dropped = (
+        live.db.conn()
+        .execute("SELECT data_json FROM audit_log WHERE event = 'outbox_dropped'")
+        .fetchall()
+    )
+    assert any(json.loads(r["data_json"]).get("why") == "no_member" for r in dropped)
+    assert await live.press("confirm", mandate_id, PARENT) == {"ok": False, "code": "not_found"}
+    assert live.state(mandate_id) == "PREPARED"
+
+
+async def test_an_asker_with_voice_off_gets_no_spoken_messages(tmp_path):
     with Live(make_app(tmp_path)) as live:
-        rows = live.db.conn().execute("SELECT * FROM households").fetchall()
-        assert len(rows) == 1
-        household = rows[0]
-        assert (household["parent_number"], household["kid_number"]) == (PARENT, KID)
-        assert household["address_id"] == ADDRESSES[0]["id"]
-        assert household["address_text"] == ADDRESSES[0]["addressLine"]
-        first_id = household["id"]
-    with Live(make_app(tmp_path)) as live:  # a restart on the same database
-        rows = live.db.conn().execute("SELECT id FROM households").fetchall()
-        assert [r["id"] for r in rows] == [first_id]
+        with live.db.tx() as conn:
+            conn.execute("UPDATE members SET voice = 0 WHERE role = 'parent'")
+        await live.prepared()
+        [readback] = await live.drain()
+        assert readback["kind"] == "readback" and readback["speak"] is False
 
 
-def test_changed_numbers_say_to_delete_the_database(tmp_path):
-    with Live(make_app(tmp_path)):
-        pass
-    for over in ({"kid_number": "919800000009"}, {"parent_number": "919800000008"}):
-        with pytest.raises(StartupError, match="delete") as err:
-            make_app(tmp_path, **over)
-        assert "gate.db" in str(err.value)
-        for number in (*over.values(), PARENT, KID):
-            assert number not in str(err.value)
+async def test_an_askers_log_shows_only_their_own_orders(live):
+    mine = await live.prepared()
+    with live.db.tx() as conn:
+        household = gdb.member_for_number(conn, PARENT)["household_id"]
+        add_asker(conn, household, "919800000051")
+    cook = await live.call("GET", "/internal/log", number="919800000051")
+    assert cook.status_code == 200 and mine[:8] not in cook.text
+    approver = await live.call("GET", "/internal/log", number=KID)
+    assert mine[:8] in approver.text and "member_added" in approver.text
+    for text in (cook.text, approver.text):
+        assert "919800000051" not in text and PARENT not in text and KID not in text
 
 
 def test_the_timer_runs_in_the_app_and_stops_with_it(tmp_path):

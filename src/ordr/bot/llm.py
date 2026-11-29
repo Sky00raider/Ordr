@@ -111,21 +111,25 @@ class Llm:
 
     # ----- public -----------------------------------------------------------------------
 
-    async def reply(self, number: str, text: str) -> str | None:
-        """What to send the parent, or None if the gate sends it. Never raises."""
+    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+        """What to send the asker, or None if the gate sends it. Never raises.
+
+        `lang` is the asker's own, from the gate's member lookup. The fixed replies use it.
+        """
+        lang = lang if lang in texts.LANGS else self.lang
         conv = self._conversation(number)
         try:
             async with asyncio.timeout(TOTAL_SECONDS):
-                outcome = await self._turn(number, conv.messages, text)
+                outcome = await self._turn(number, conv.messages, text, lang)
         except TimeoutError:
             log.warning("model turn timed out")
-            return texts.pick(texts.TRY_AGAIN, self.lang)
+            return texts.pick(texts.TRY_AGAIN, lang)
         except anthropic.APIError as exc:
             log.warning("model call failed: %s", type(exc).__name__)
-            return texts.pick(texts.TRY_AGAIN, self.lang)
+            return texts.pick(texts.TRY_AGAIN, lang)
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
-            return texts.pick(texts.TRY_AGAIN, self.lang)
+            return texts.pick(texts.TRY_AGAIN, lang)
         if outcome.reset:
             conv.messages = []
         elif outcome.commit is not None:
@@ -143,8 +147,8 @@ class Llm:
             conv = self._conversations[number] = _Conversation(last_used=now)
         return conv
 
-    async def _turn(self, number: str, history: list[Any], text: str) -> _Outcome:
-        again = _Outcome(texts.pick(texts.TRY_AGAIN, self.lang), None)
+    async def _turn(self, number: str, history: list[Any], text: str, lang: str) -> _Outcome:
+        again = _Outcome(texts.pick(texts.TRY_AGAIN, lang), None)
         messages = [*history, {"role": "user", "content": text}]
         async with self.tools_for(number) as tools:
             definitions = await tools.list_tools()
@@ -175,7 +179,7 @@ class Llm:
                         return _Outcome(None, None, reset=True)
                     messages.append({"role": "user", "content": results})
                     if failure is not None:
-                        return _Outcome(texts.prepare_failed(failure, self.lang), messages)
+                        return _Outcome(texts.prepare_failed(failure, lang), messages)
                     continue
                 if response.stop_reason != "end_turn":
                     return again  # max_tokens, pause_turn, anything unexpected
@@ -184,7 +188,7 @@ class Llm:
                     " ".join(block.text for block in response.content if block.type == "text")
                 )
                 if reply is None:
-                    return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, self.lang), messages)
+                    return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), messages)
                 return _Outcome(reply, messages)
         return again  # too many rounds
 

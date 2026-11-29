@@ -72,7 +72,7 @@ class GateError(Exception):
 
 
 class AccessDenied(GateError):
-    """Bad internal token, unknown number, or not the parent. Looks like `not_found`."""
+    """Bad internal token, unknown or removed number, or not an asker. Looks like `not_found`."""
 
     def __init__(self) -> None:
         super().__init__("not_found", "access_denied")
@@ -84,9 +84,22 @@ class WeakInternalToken(Exception):
 
 @dataclass(frozen=True)
 class Caller:
-    """Who is calling. Built by `Gate.authenticate`, never from a tool argument."""
+    """Who is calling. Built by `caller_for` from a member row, never from a tool argument.
+
+    Today the row is found by number (`Gate.authenticate`). Phase 2 agent keys will find it by
+    key hash and use the same `caller_for`.
+    """
 
     household_id: str
+    member_id: str
+    role: Role
+
+
+def caller_for(member: sqlite3.Row | None) -> Caller:
+    """An active asker only. Approvers act by buttons, never through the tools."""
+    if member is None or not member["active"] or member["role"] != Role.PARENT.value:
+        raise AccessDenied
+    return Caller(member["household_id"], member["member_id"], Role(member["role"]))
 
 
 def _marks(states: Sequence[State]) -> str:
@@ -121,28 +134,34 @@ class Gate:
     # ----- caller ----------------------------------------------------------------------
 
     def authenticate(self, token: str | None, number: str | None) -> Caller:
-        """Constant-time token check, then the parent's registered number. Nothing else passes."""
+        """Constant-time token check, then the active asker with this number, looked up now."""
         sent = (token or "").strip().encode("utf-8", errors="replace")
-        token_ok = hmac.compare_digest(sent, self._token)
-        found = gdb.household_for_number(self.db.conn(), (number or "").strip()) if number else None
-        if not token_ok or found is None or found[1] is not Role.PARENT:
+        if not hmac.compare_digest(sent, self._token):
             raise AccessDenied
-        return Caller(household_id=found[0]["id"])
+        return caller_for(gdb.member_for_number(self.db.conn(), number))
 
     def account_lock(self, store_account: str) -> asyncio.Lock:
         return self._locks.setdefault(store_account, asyncio.Lock())
 
     def _household(self, conn: sqlite3.Connection, caller: Caller) -> sqlite3.Row:
-        row = conn.execute(
-            "SELECT * FROM households WHERE id = ?", (caller.household_id,)
-        ).fetchone()
+        """The caller's household, after checking they are still an active asker in it."""
+        member = gdb.get_member(conn, caller.member_id)
+        if member is None or member["household_id"] != caller.household_id:
+            raise AccessDenied
+        caller_for(member)
+        row = gdb.get_household(conn, caller.household_id)
         if row is None:
             raise AccessDenied
         return row
 
     def _owned(self, conn: sqlite3.Connection, caller: Caller, mandate_id: str) -> sqlite3.Row:
+        """The caller's own mandate. Another asker's, even in the same household, is not found."""
         row = gdb.get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
-        if row is None or row["household_id"] != caller.household_id:
+        if (
+            row is None
+            or row["household_id"] != caller.household_id
+            or row["asker_id"] != caller.member_id
+        ):
             raise GateError("not_found")
         return row
 
@@ -184,11 +203,11 @@ class Gate:
             await self.before_prepare()
         async with self.account_lock(household["store_account"]):
             gdb.expire_due(self.db, self.clock())
-            mandate_id = self._reserve(household, request)
+            mandate_id = self._reserve(household, caller, request)
             try:
                 live = await self.store.get_cart()
                 if not self._is_ours(household["store_account"], live):
-                    self._ask_kid(household, mandate_id, live)
+                    self._ask_kid(household, caller, mandate_id, live)
                     return {"mandate_id": mandate_id, "status": "waiting_for_kid"}
             except StoreUnavailable as exc:
                 self._abort(mandate_id, "store_error", str(exc))
@@ -198,8 +217,11 @@ class Gate:
                 raise
             return await self._fill(mandate_id, notify=False)
 
-    def _reserve(self, household: sqlite3.Row, request: list[dict]) -> str:
-        """Check item IDs, replace an open draft, reserve the row. One transaction."""
+    def _reserve(self, household: sqlite3.Row, caller: Caller, request: list[dict]) -> str:
+        """Check item IDs, replace the caller's own open draft, reserve the row. One transaction.
+
+        Another asker's draft is never replaced: that is `order_already_open` until the queue.
+        """
         now = self.clock()
         cutoff = gdb.iso(now - timedelta(minutes=self.policy.search_result_ttl_minutes))
         with self.db.tx() as conn:
@@ -212,7 +234,7 @@ class Gate:
                 if seen is None:
                     raise GateError("item_not_from_search", f"{item['sku_id']}/{item['spin_id']}")
             blocking = conn.execute(
-                f"SELECT id, household_id, state, reviewed_at FROM mandates "  # noqa: S608
+                f"SELECT id, household_id, asker_id, state, reviewed_at FROM mandates "  # noqa: S608
                 f"WHERE store_account = ? AND (state IN ({_marks(list(gdb.OPEN_STATES))}) "
                 "OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL))",
                 (household["store_account"], *_values(sorted(gdb.OPEN_STATES))),
@@ -222,7 +244,7 @@ class Gate:
                 if state is State.NEEDS_REVIEW:
                     raise GateError("needs_review")
                 if state not in (State.WAITING_FOR_CART, State.PREPARED) or (
-                    row["household_id"] != household["id"]
+                    row["household_id"] != household["id"] or row["asker_id"] != caller.member_id
                 ):
                     raise GateError("order_already_open", state.value)
                 if not transition(
@@ -239,6 +261,7 @@ class Gate:
                 return gdb.create_mandate(
                     conn,
                     household_id=household["id"],
+                    asker_id=caller.member_id,
                     request_json=canonical_json({"items": request}).decode("utf-8"),
                     ttl=timedelta(minutes=self.policy.mandate_ttl_minutes),
                     now=now,
@@ -261,14 +284,15 @@ class Gate:
         )
         return row is not None and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
 
-    def _ask_kid(self, household: sqlite3.Row, mandate_id: str, live: Cart) -> None:
-        """Queue Replace / Not now for the kid and a waiting notice for the parent."""
+    def _ask_kid(self, household: sqlite3.Row, caller: Caller, mandate_id: str, live: Cart) -> None:
+        """Queue Replace / Not now for the approver and a waiting notice for the asker."""
         now = self.clock()
         with self.db.tx() as conn:
             if gdb.get_mandate(conn, mandate_id)["state"] != State.WAITING_FOR_CART.value:
                 return  # stopped or expired while we looked
             ask = {
                 "mandate_id": mandate_id,
+                "asker_label": asker_label(conn, caller.member_id),
                 "item_count": sum(line.qty for line in live.lines),
                 "line_count": len(live.lines),
             }
@@ -300,9 +324,7 @@ class Gate:
             row = gdb.get_mandate(conn, mandate_id)
             if row is None or row["state"] != State.WAITING_FOR_CART.value:
                 raise GateError("not_found", "not waiting for a cart")
-            household = conn.execute(
-                "SELECT * FROM households WHERE id = ?", (row["household_id"],)
-            ).fetchone()
+            household = gdb.get_household(conn, row["household_id"])
         request = json.loads(row["request_json"])["items"]
         try:
             await self.store.update_cart(
@@ -483,11 +505,13 @@ class Gate:
 
     async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:
+            self._household(conn, caller)
             row = self._owned(conn, caller, mandate_id)
         return {"mandate_id": row["id"], "state": row["state"]}
 
     async def abort_order(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:
+            self._household(conn, caller)
             row = self._owned(conn, caller, mandate_id)
             state = State(row["state"])
             if state in ABORTABLE:
@@ -500,8 +524,8 @@ class Gate:
                     state,
                     State.ABORTED,
                     event="aborted",
-                    data={"by": "parent"},
-                    set_fields={"reason": "stopped by parent"},
+                    data={"by": caller.member_id},
+                    set_fields={"reason": "stopped by asker"},
                     outbox=outbox,
                     now=self.clock(),
                 ):
@@ -514,20 +538,28 @@ class Gate:
             return {"mandate_id": mandate_id, "state": state.value}
 
     async def get_audit_log(self, caller: Caller, limit: int = 20) -> dict[str, list[dict]]:
+        """The caller's own orders only. Another asker's orders are not theirs to read."""
         limit = max(1, min(int(limit), 100))
-        rows = (
-            self.db.conn()
-            .execute(
-                "SELECT ts, event, mandate_id FROM audit_log WHERE household_id = ? "
-                "ORDER BY seq DESC LIMIT ?",
-                (caller.household_id, limit),
-            )
-            .fetchall()
-        )
+        conn = self.db.conn()
+        self._household(conn, caller)
+        rows = conn.execute(
+            "SELECT a.ts, a.event, a.mandate_id FROM audit_log a "
+            "JOIN mandates m ON m.id = a.mandate_id "
+            "WHERE a.household_id = ? AND m.asker_id = ? ORDER BY a.seq DESC LIMIT ?",
+            (caller.household_id, caller.member_id, limit),
+        ).fetchall()
         return {"entries": [dict(r) for r in rows]}
 
 
 # ----- helpers -----------------------------------------------------------------------------
+
+
+def asker_label(conn: sqlite3.Connection, member_id: str) -> str:
+    """The label the approver gave this asker, for "Order from {label}"."""
+    member = gdb.get_member(conn, member_id)
+    if member is None:
+        raise GateError("not_found", "no asker")
+    return member["label"]
 
 
 def _dump(value: Any) -> str:

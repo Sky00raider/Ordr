@@ -38,21 +38,37 @@ python -m ordr.bot               # bot: starts the channel in CHANNEL (telegram,
 
 The store and gate listen on this machine only. Only the bot's port 8003 (Meta or Vonage) may be exposed, through a tunnel. **Never tunnel 8002.**
 
-Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory. The first start makes the demo household from `PARENT_NUMBER`, `KID_NUMBER` and the store's saved address, so start the store first. If you change either number in `.env`, the gate refuses to start: stop it and delete `ordr.db` (and `ordr.db-wal`, `ordr.db-shm` if present).
+Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
+
+### Household setup (once)
+
+People are not in `.env`. With the store running, make the household, its approver and its first askers:
+
+```
+python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Niranjan" \
+    --asker "Amma,91XXXXXXXXXX,kn,voice" --asker "Lakshmi cook,91XXXXXXXXXX,kn,text"
+```
+
+- Numbers are digits only with the country code (Telegram: the chat id from `--whoami`).
+- `--asker` is `label,number,lang[,voice|text]`. Up to 5 askers. One approver. A number can be in one household only.
+- `--approver-lang` (`en` default, or `kn`) and `--approver-voice` are optional.
+- The delivery address is the store's first saved address. The store account is the demo account.
+- It refuses to run twice. To start again, stop the gate and delete `ordr.db` (and `ordr.db-wal`, `ordr.db-shm` if present).
+- The gate starts without a household, but logs "run `python -m ordr.setup`" and answers no one.
 
 `.env` is shared by the three processes, but each reads only its own names. The bot never needs `SERVER_KEY`, and the code is written so it cannot read it. The bot refuses to start if a key its channel needs is empty.
 
 ## Bot setup
 
-The bot needs `INTERNAL_TOKEN` (same value as the gate), `PARENT_NUMBER`, `KID_NUMBER`, `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working.
+The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working.
 
 ### Telegram (no public URL)
 
 1. In Telegram, talk to `@BotFather`, send `/newbot`, copy the token into `TELEGRAM_BOT_TOKEN`.
-2. Run `python -m ordr.bot --whoami`. From each phone, open the bot and send any message. It prints and replies with that chat's id. The parent's id is `PARENT_NUMBER`, the kid's is `KID_NUMBER`. Ctrl+C.
+2. Run `python -m ordr.bot --whoami`. From each phone, open the bot and send any message. It prints and replies with that chat's id. Use these ids as the numbers in `python -m ordr.setup`. Ctrl+C.
 3. Set `CHANNEL=telegram`, start store, gate, then `python -m ordr.bot`. Both phones send "hi" first.
 
-The bot uses long polling and private chats only. Buttons are inline buttons. Change a number later and you must delete `ordr.db` (see above).
+The bot uses long polling and private chats only. Buttons are inline buttons. To change a number later, delete `ordr.db` and run setup again (see above).
 
 ### WhatsApp (Meta Cloud API)
 

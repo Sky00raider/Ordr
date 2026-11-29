@@ -32,15 +32,8 @@ def make(seen, llm=None, gate=None, channel=None, lang="en"):
     gate = gate or FakeGate()
     channel = channel or FakeChannel()
     llm = llm or ForbiddenReplier()
-    pipeline = Pipeline(
-        parent_number=PARENT,
-        kid_number=KID,
-        parent_lang=lang,
-        seen=seen,
-        gate=gate,
-        channel=channel,
-        llm=llm,
-    )
+    gate.members[PARENT]["lang"] = lang
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
     return pipeline, gate, channel, llm
 
 
@@ -242,3 +235,54 @@ async def test_a_failed_send_never_raises_out_of_the_pipeline(seen):
     channel.fail = 5
     pipeline, _, _, _ = make(seen, channel=channel, llm=FakeReplier())
     await pipeline.handle(text("milk", PARENT))  # must not raise
+
+
+# ----- members (PRD v1.5 section 2) ----------------------------------------------------------
+
+
+async def test_every_message_asks_the_gate_who_the_number_is(seen):
+    pipeline, gate, _, _ = make(seen, llm=FakeReplier())
+    await pipeline.handle(text("milk", PARENT, "t1"))
+    await pipeline.handle(press(Action.APPROVE, KID, "m2"))
+    assert gate.member_calls == [PARENT, KID]
+
+
+async def test_a_removed_member_is_dropped_like_a_stranger(seen):
+    pipeline, gate, channel, _ = make(seen)  # the model fake fails the test if reached
+    del gate.members[PARENT]
+    await pipeline.handle(text("milk", PARENT, "t1"))
+    await pipeline.handle(press(Action.STOP, PARENT, "m1"))
+    assert (gate.acts, channel.sent) == ([], [])
+
+
+async def test_gate_down_on_the_lookup_drops_the_message_and_does_not_claim_it(seen):
+    gate = FakeGate()
+    gate.member_error = True
+    pipeline, _, channel, _ = make(seen, gate=gate)
+    await pipeline.handle(text("milk", PARENT, "t1"))
+    await pipeline.handle(press(Action.CONFIRM, PARENT, "m1"))
+    assert (gate.acts, channel.sent) == ([], [])
+    gate.member_error = False  # a redelivery once the gate is back is handled
+    await pipeline.handle(press(Action.CONFIRM, PARENT, "m1"))
+    assert len(gate.acts) == 1
+
+
+async def test_each_asker_gets_their_own_language(seen):
+    llm = FakeReplier()
+    llm.boom = True
+    gate = FakeGate()
+    gate.members["1000000003"] = {**gate.members[PARENT], "member_id": "c" * 32, "lang": "kn"}
+    pipeline, _, channel, _ = make(seen, llm=llm, gate=gate, lang="en")
+    await pipeline.handle(text("milk", PARENT, "t1"))
+    await pipeline.handle(text("haalu", "1000000003", "t2"))
+    assert llm.langs == ["en", "kn"]
+    assert channel.texts(PARENT) == [texts.TRY_AGAIN["en"]]
+    assert channel.texts("1000000003") == [texts.TRY_AGAIN["kn"]]
+
+
+async def test_an_approver_found_by_lookup_never_reaches_the_model(seen):
+    gate = FakeGate()
+    gate.members["2000000009"] = {**gate.members[KID], "member_id": "d" * 32}
+    pipeline, _, channel, _ = make(seen, gate=gate)  # the model fake fails the test if reached
+    await pipeline.handle(text("order milk", "2000000009", "t1"))
+    assert channel.texts("2000000009") == [texts.KID_TEXT]
