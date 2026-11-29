@@ -3,14 +3,17 @@
 `Actions.act` is called by the webhook through the internal API, never by the model.
 
 Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
-- A press counts only from a registered number, for its own household's mandate, in its own role.
-  Anyone else gets `not_found` and nothing is written.
+- A press counts only from an active member's number, looked up at the moment of the press, for
+  its own household's mandate, in its own role. An asker's press counts only on a mandate they
+  made. Anyone else, including a member removed after the card was sent, gets `not_found` and
+  nothing is written.
 - `checkout` is called in one place, after the move APPROVED to COMMITTING changed one row. No
   state leads back to APPROVED, so it runs at most once per mandate. It is never retried.
 - Before COMMITTING every failure is BLOCKED with zero checkout calls. After it, NEEDS_REVIEW.
 - No await inside a transaction. Approve, Replace, Pay, Don't pay and the sweep take the account
   lock. Stop and Reject do not wait for it: the atomic state moves decide who wins.
-- The kid's number is bound into the approval and never written to the log.
+- The approver's and the asker's member ids are bound into the approval. No number is ever
+  written to the log.
 
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
@@ -35,7 +38,7 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
-from ordr.gate.service import Gate, GateError
+from ordr.gate.service import Gate, GateError, asker_label
 from ordr.gate.store_client import (
     PENDING_PAYMENT,
     UPI,
@@ -138,9 +141,10 @@ class Actions:
     async def _act(
         self, number: str, message_id: str, action: str, mandate_id: str
     ) -> dict[str, Any]:
-        wanted = self._check_press(number, message_id, action, mandate_id)
-        if wanted is None:
+        checked = self._check_press(number, message_id, action, mandate_id)
+        if checked is None:
             return _result("not_found")
+        wanted, member_id = checked
         with self.db.tx() as conn:
             first = gdb.claim_action(conn, message_id)
             earlier = None if first else gdb.action_code(conn, message_id)
@@ -148,7 +152,7 @@ class Actions:
             return _result(earlier or "in_progress")
         code = "error"
         try:
-            code = await self._handlers[wanted](mandate_id)
+            code = await self._handlers[wanted](mandate_id, member_id)
         except GateError as exc:
             code = "not_current" if exc.code == "not_found" else exc.code
         finally:
@@ -161,25 +165,30 @@ class Actions:
 
     def _check_press(
         self, number: str, message_id: str, action: str, mandate_id: str
-    ) -> Action | None:
-        """Registered number, own household's mandate, right role. Writes nothing."""
+    ) -> tuple[Action, str] | None:
+        """Active member, own household's mandate, right role, own order for an asker.
+
+        Returns the action and the member_id, or None. Writes nothing.
+        """
         if not all(
             isinstance(v, str) and v.strip() for v in (number, message_id, action, mandate_id)
         ):
             return None
         conn = self.db.conn()
-        found = gdb.household_for_number(conn, number.strip())
-        if found is None:
+        member = gdb.member_for_number(conn, number)
+        if member is None or not member["active"]:
             return None
-        household, role = found
+        role = Role(member["role"])
         row = gdb.get_mandate(conn, mandate_id)
-        if row is None or row["household_id"] != household["id"]:
+        if row is None or row["household_id"] != member["household_id"]:
+            return None
+        if role is Role.PARENT and row["asker_id"] != member["member_id"]:
             return None
         try:
             wanted = Action(action)
         except ValueError:
             return None
-        return wanted if ACTION_ROLES[wanted] is role else None
+        return (wanted, member["member_id"]) if ACTION_ROLES[wanted] is role else None
 
     # ----- small helpers ---------------------------------------------------------------
 
@@ -226,10 +235,10 @@ class Actions:
 
     # ----- before the kid approves -----------------------------------------------------
 
-    async def _not_built(self, mandate_id: str) -> str:
+    async def _not_built(self, mandate_id: str, by: str) -> str:
         return "not_built"
 
-    async def _confirm(self, mandate_id: str) -> str:
+    async def _confirm(self, mandate_id: str, by: str) -> str:
         now = self._now()
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
@@ -238,48 +247,52 @@ class Actions:
             if gdb.expire_one(conn, row, now):
                 return "expired"
             card = _card(row)
+            kid_card = {
+                **card,
+                "asker_label": asker_label(conn, row["asker_id"]),
+                "buttons": [Action.APPROVE.value, Action.REJECT.value],
+            }
             transition(
                 conn,
                 mandate_id,
                 State.PREPARED,
                 State.PARENT_CONFIRMED,
                 event="parent_confirmed",
+                data={"by": by},
                 outbox=[
                     # No Open in store button until N8.
-                    OutboxMsg(
-                        Role.KID,
-                        "kid_card",
-                        {**card, "buttons": [Action.APPROVE.value, Action.REJECT.value]},
-                    ),
+                    OutboxMsg(Role.KID, "kid_card", kid_card),
                     OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
                 ],
                 now=now,
             )
         return "confirmed"
 
-    async def _reject(self, mandate_id: str) -> str:
+    async def _reject(self, mandate_id: str, by: str) -> str:
         return self._move(
             mandate_id,
             State.PARENT_CONFIRMED,
             State.REJECTED,
             "rejected",
             "rejected",
+            data={"by": by},
             tell={Role.PARENT: ("rejected", {})},
-            reason="rejected by kid",
+            reason="rejected by approver",
         )
 
-    async def _not_now(self, mandate_id: str) -> str:
+    async def _not_now(self, mandate_id: str, by: str) -> str:
         return self._move(
             mandate_id,
             State.WAITING_FOR_CART,
             State.ABORTED,
             "not_now",
             "not_now",
+            data={"by": by},
             tell={Role.PARENT: ("order_failed", {"code": "not_now"})},
-            reason="kid kept their cart",
+            reason="approver kept their cart",
         )
 
-    async def _replace(self, mandate_id: str) -> str:
+    async def _replace(self, mandate_id: str, by: str) -> str:
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
             if row["state"] != State.WAITING_FOR_CART.value:
@@ -288,16 +301,16 @@ class Actions:
                 return "expired"
         return (await self.gate.fill_cart(mandate_id))["status"]
 
-    async def _reviewed(self, mandate_id: str) -> str:
+    async def _reviewed(self, mandate_id: str, by: str) -> str:
         with self.db.tx() as conn:
             done = gdb.mark_reviewed(conn, mandate_id, self._now())
         return "reviewed" if done else "not_current"
 
     # ----- Approve ---------------------------------------------------------------------
 
-    async def _approve(self, mandate_id: str) -> str:
+    async def _approve(self, mandate_id: str, by: str) -> str:
         async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
-            refused = self._sign(mandate_id)
+            refused = self._sign(mandate_id, by)
             if refused:
                 return refused
             try:
@@ -316,8 +329,11 @@ class Actions:
                 return self._lost(mandate_id)
             return await self._commit(mandate_id, plan)
 
-    def _sign(self, mandate_id: str) -> str | None:
-        """Not expired, sign, move to APPROVED. One transaction. A code if refused."""
+    def _sign(self, mandate_id: str, by: str) -> str | None:
+        """Not expired, sign, move to APPROVED. One transaction. A code if refused.
+
+        `by` is the approver who pressed. It is bound into the signature with the asker.
+        """
         now = self._now()
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
@@ -332,33 +348,25 @@ class Actions:
                 State.APPROVED,
                 event="approved",
                 data={
+                    "by": by,
                     "cart_hash": row["cart_hash"],
                     "max_total_paise": row["max_total_paise"],
                     "quote": json.loads(row["quote_json"]),
                 },
-                set_fields={"approval_sig": sign_approval(self._key, self._approval(conn, row))},
+                set_fields={"approval_sig": sign_approval(self._key, _approval(row, by))},
                 now=now,
             )
         return None
 
-    def _approval(self, conn: sqlite3.Connection, row: sqlite3.Row) -> Approval:
-        kid = conn.execute(
-            "SELECT kid_number FROM households WHERE id = ?", (row["household_id"],)
-        ).fetchone()["kid_number"]
-        return Approval(
-            mandate_id=row["id"],
-            cart_hash=row["cart_hash"],
-            max_total_paise=row["max_total_paise"],
-            approver_id=kid,
-            nonce=row["nonce"],
-            expires_at=row["expires_at"],
-        )
-
     def _check_approval(self, conn: sqlite3.Connection, mandate_id: str) -> sqlite3.Row:
+        """Approved, and signed over this row's asker and the household's current approver."""
         row = gdb.get_mandate(conn, mandate_id)
         if row is None or row["state"] != State.APPROVED.value:
             raise _Blocked("not_approved")
-        if not verify_approval(self._key, self._approval(conn, row), row["approval_sig"]):
+        approver = gdb.approver_of(conn, row["household_id"])
+        if approver is None or not verify_approval(
+            self._key, _approval(row, approver["member_id"]), row["approval_sig"]
+        ):
             raise _Blocked("bad_signature")
         return row
 
@@ -576,7 +584,7 @@ class Actions:
 
     # ----- Stop ------------------------------------------------------------------------
 
-    async def _stop(self, mandate_id: str) -> str:
+    async def _stop(self, mandate_id: str, by: str) -> str:
         """Never waits for the account lock. Reads and moves in one transaction."""
         now = self._now()
         with self.db.tx() as conn:
@@ -597,8 +605,8 @@ class Actions:
                     state,
                     State.ABORTED,
                     event="stopped",
-                    data={"by": "parent"},
-                    set_fields={"reason": "stopped by parent"},
+                    data={"by": by},
+                    set_fields={"reason": "stopped by asker"},
                     outbox=outbox,
                     now=now,
                 )
@@ -611,13 +619,15 @@ class Actions:
 
     # ----- payment ---------------------------------------------------------------------
 
-    async def _pay(self, mandate_id: str) -> str:
+    async def _pay(self, mandate_id: str, by: str) -> str:
         async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
             with self.db.tx() as conn:
                 row = gdb.get_mandate(conn, mandate_id)
                 if row["state"] != State.PLACED_PENDING_PAYMENT.value or row["stop_requested_at"]:
                     return "not_current"
-                append_audit(conn, row["household_id"], mandate_id, "pay_tapped", {}, self._now())
+                append_audit(
+                    conn, row["household_id"], mandate_id, "pay_tapped", {"by": by}, self._now()
+                )
             try:
                 try:
                     await self.upi.pay(row["paas_id"])
@@ -632,7 +642,7 @@ class Actions:
             except BaseException as exc:
                 return self._payment_error(mandate_id, exc)
 
-    async def _dont_pay(self, mandate_id: str) -> str:
+    async def _dont_pay(self, mandate_id: str, by: str) -> str:
         async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
             if self._row(mandate_id)["state"] != State.PLACED_PENDING_PAYMENT.value:
                 return "not_current"
@@ -764,6 +774,18 @@ class Actions:
 
 
 # ----- pure helpers ------------------------------------------------------------------------
+
+
+def _approval(row: sqlite3.Row, approver_id: str) -> Approval:
+    return Approval(
+        mandate_id=row["id"],
+        cart_hash=row["cart_hash"],
+        max_total_paise=row["max_total_paise"],
+        approver_id=approver_id,
+        asker_id=row["asker_id"],
+        nonce=row["nonce"],
+        expires_at=row["expires_at"],
+    )
 
 
 def _card(row: sqlite3.Row) -> dict[str, Any]:

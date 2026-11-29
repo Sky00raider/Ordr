@@ -1,7 +1,10 @@
 """Fixed replies the bot writes itself (never the model). Kannada wording needs a native check.
 
-The parent gets `PARENT_LANG`. The kid always gets English.
+Each asker gets their own language, from the gate's member lookup. The approver gets English
+until row 2 (language choice).
 """
+
+LANGS = ("en", "kn")
 
 TRY_AGAIN = {
     "en": "Sorry, something went wrong. Nothing was ordered. Please try again.",

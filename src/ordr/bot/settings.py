@@ -10,7 +10,6 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CHANNELS = ("meta", "telegram", "vonage")
-LANGS = ("kn", "en")
 MAX_NUMBER_DIGITS = 20
 
 
@@ -24,9 +23,7 @@ class BotSettings(BaseSettings):
     internal_token: str = ""
     gate_url: str = "http://127.0.0.1:8002"
     channel: str = "meta"  # meta, vonage or telegram
-    parent_number: str = ""
-    kid_number: str = ""
-    parent_lang: str = "kn"  # kn or en. The kid always gets English
+    # No numbers or languages here: the gate's members table says who is who, on every message.
     bot_db_path: Path = Path("bot.db")
     mcp_log_path: Path = Path("mcp_calls.jsonl")
 
@@ -56,8 +53,6 @@ def check_settings(settings: BotSettings) -> None:
         raise StartupError("CHANNEL must be meta, vonage or telegram")
     needed = {
         "INTERNAL_TOKEN": settings.internal_token,
-        "PARENT_NUMBER": settings.parent_number,
-        "KID_NUMBER": settings.kid_number,
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,
         "LLM_MODEL": settings.llm_model,
     }
@@ -80,12 +75,5 @@ def check_settings(settings: BotSettings) -> None:
     empty = [name for name, value in needed.items() if not value.strip()]
     if empty:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")
-    parent, kid = settings.parent_number.strip(), settings.kid_number.strip()
-    if not (_digits_only(parent) and _digits_only(kid)):
-        raise StartupError("PARENT_NUMBER and KID_NUMBER must be digits only")
-    if parent == kid:
-        raise StartupError("PARENT_NUMBER and KID_NUMBER must be different")
     if settings.channel == "vonage" and not _digits_only(settings.vonage_from.strip()):
         raise StartupError("VONAGE_FROM must be digits only")
-    if settings.parent_lang not in LANGS:
-        raise StartupError("PARENT_LANG must be kn or en")

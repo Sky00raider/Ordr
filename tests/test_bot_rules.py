@@ -17,8 +17,6 @@ BOT_DIR = Path(__file__).resolve().parents[1] / "src" / "ordr" / "bot"
 def good(**changes) -> BotSettings:
     values = dict(
         internal_token="i" * 40,
-        parent_number="1000000001",
-        kid_number="2000000002",
         anthropic_api_key="sk-test",
         channel="telegram",
         telegram_bot_token="123:abc",
@@ -70,7 +68,7 @@ def test_valid_settings_start_for_each_channel():
 
 @pytest.mark.parametrize(
     "name",
-    ["internal_token", "parent_number", "kid_number", "anthropic_api_key", "telegram_bot_token"],
+    ["internal_token", "anthropic_api_key", "telegram_bot_token"],
 )
 def test_telegram_refuses_to_start_when_a_needed_key_is_empty(name):
     with pytest.raises(StartupError) as info:
@@ -104,14 +102,10 @@ def test_the_error_names_the_setting_and_never_its_value():
 @pytest.mark.parametrize(
     "changes",
     [
-        {"parent_number": "+911234567890"},
-        {"kid_number": "abc"},
-        {"kid_number": "1000000001"},
-        {"parent_lang": "hi"},
         {"channel": "sms"},
     ],
 )
-def test_bad_numbers_language_or_channel_are_refused(changes):
+def test_a_bad_channel_is_refused(changes):
     with pytest.raises(StartupError):
         check_settings(good(**changes))
 
@@ -164,3 +158,9 @@ def test_no_bot_code_logs_message_text_or_numbers():
                         shown,
                     )
                     assert node.func.attr != "exception"
+
+
+def test_the_bot_keeps_no_numbers_or_languages():
+    for name in ("parent_number", "kid_number", "parent_lang"):
+        assert name not in BotSettings.model_fields
+    check_settings(good())  # starts with no numbers at all: the gate says who is who

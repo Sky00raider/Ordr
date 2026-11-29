@@ -1,11 +1,16 @@
 """The message pipeline (TRD section 4). Channel independent.
 
 Order of work for every message, no exceptions:
-1. Unknown number: dropped. A repeated message ID: dropped (saved in the bot's own SQLite file).
-2. Button press: straight to the gate. Never the model, never queued behind anything.
-3. Kid's text: "log" or a fixed reply. Never the model.
-4. Parent's voice: a fixed reply for now.
-5. Parent's text: the model, one message at a time per person, in arrival order.
+1. The gate says who the number is (`/internal/member`), on every message. Unknown or removed:
+   dropped. Gate down: dropped and logged. A repeated message ID: dropped (the bot's own SQLite).
+2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
+   checks the member, role and mandate again itself.
+3. Approver's text: "log" or a fixed reply. Never the model.
+4. Asker's voice: a fixed reply for now.
+5. Asker's text: the model, in the asker's own language, one message at a time per person, in
+   arrival order.
+
+No number is kept here. Who is who lives only in the gate's members table.
 
 The channel's signature check happens before this (see `app.py`).
 """
@@ -29,24 +34,18 @@ STALE_CODES = frozenset({"not_found", "not_current"})
 class Replier(Protocol):
     """The model side. Returns text to send to the parent, or None if the gate already spoke."""
 
-    async def reply(self, number: str, text: str) -> str | None: ...
+    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None: ...
 
 
 class Pipeline:
     def __init__(
         self,
         *,
-        parent_number: str,
-        kid_number: str,
-        parent_lang: str,
         seen: SeenStore,
         gate: GateApi,
         channel: Channel,
         llm: Replier,
     ) -> None:
-        self.parent = parent_number.strip()
-        self.kid = kid_number.strip()
-        self.lang = parent_lang
         self.seen = seen
         self.gate = gate
         self.channel = channel
@@ -64,20 +63,39 @@ class Pipeline:
 
     async def _handle(self, inc: Incoming) -> None:
         number = (inc.number or "").strip()
-        if number not in (self.parent, self.kid):
-            return  # a stranger
-        if not inc.message_id or not self.seen.claim(inc.message_id):
-            return  # a repeat
-        if inc.action is not None:
+        if not number:
+            return
+        if inc.action is not None:  # a press never waits behind a model turn
+            if await self._member(number) is None:
+                return
+            if not inc.message_id or not self.seen.claim(inc.message_id):
+                return  # a repeat
             await self._press(inc, number)
             return
-        # Everything else keeps order per person. asyncio locks wake waiters first come, first
-        # served, and this line is reached without awaiting, so arrival order is kept.
+        # Everything else keeps order per person. The lock is taken before the lookup awaits.
+        # asyncio locks wake waiters first come, first served, so arrival order is kept.
         async with self._locks.setdefault(number, asyncio.Lock()):
-            if number == self.kid:
+            member = await self._member(number)
+            if member is None:
+                return
+            if not inc.message_id or not self.seen.claim(inc.message_id):
+                return  # a repeat
+            if member["role"] == "kid":
                 await self._kid_message(inc, number)
             else:
-                await self._parent_message(inc, number)
+                await self._parent_message(inc, number, _lang(member))
+
+    async def _member(self, number: str) -> dict | None:
+        """The gate's answer for this number now. None for a stranger, a removed member, or no
+        answer from the gate (logged, nothing sent: we do not know who it is)."""
+        try:
+            member = await self.gate.member(number)
+        except GateUnavailable:
+            log.error("member lookup failed; message dropped")
+            return None
+        if member is None or member.get("role") not in ("parent", "kid"):
+            return None
+        return member
 
     # ----- presses ----------------------------------------------------------------------
 
@@ -113,18 +131,18 @@ class Pipeline:
 
     # ----- the parent -------------------------------------------------------------------
 
-    async def _parent_message(self, inc: Incoming, number: str) -> None:
+    async def _parent_message(self, inc: Incoming, number: str, lang: str) -> None:
         if inc.audio is not None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, self.lang))
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
             return
         text = (inc.text or "").strip()
         if not text:
             return
         try:
-            answer = await self.llm.reply(number, text)
+            answer = await self.llm.reply(number, text, lang)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
-            answer = texts.pick(texts.TRY_AGAIN, self.lang)
+            answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
             await self._say(number, answer)
 
@@ -138,6 +156,11 @@ class Pipeline:
                 await self.channel.send_text(number, text)
         except ChannelError as exc:
             log.error("reply not sent: %s", exc)
+
+
+def _lang(member: dict) -> str:
+    lang = member.get("lang")
+    return lang if lang in texts.LANGS else "en"
 
 
 def _newest(text: str) -> str:

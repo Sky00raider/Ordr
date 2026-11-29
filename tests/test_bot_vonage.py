@@ -564,15 +564,7 @@ class MemorySeen:
 def test_a_repeated_message_uuid_is_handled_once_and_a_stranger_is_dropped():
     seen = MemorySeen()
     gate, channel, llm = FakeGate(), FakeChannel(), FakeReplier("Which milk?")
-    pipeline = Pipeline(
-        parent_number=PARENT,
-        kid_number=KID,
-        parent_lang="en",
-        seen=seen,
-        gate=gate,
-        channel=channel,
-        llm=llm,
-    )
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
     client, _ = make_app(pipeline)
     try:
         press = inbound(
@@ -638,8 +630,6 @@ def test_webhook_is_shut_in_vonage_mode_even_with_a_meta_secret_left_in_env():
 def full(**changes) -> BotSettings:
     values = {
         "internal_token": "i" * 32,
-        "parent_number": PARENT,
-        "kid_number": KID,
         "anthropic_api_key": "k",
         "channel": "vonage",
         "vonage_api_key": API_KEY,
@@ -647,7 +637,7 @@ def full(**changes) -> BotSettings:
         "vonage_signature_secret": SIG_SECRET,
         "vonage_from": FROM,
     }
-    return BotSettings(**(values | changes))
+    return BotSettings(_env_file=None, **(values | changes))
 
 
 def test_vonage_settings_are_required_only_for_vonage():

@@ -72,6 +72,25 @@ class FakeGate:
         )
         self.outbox_errors = 0
         self.ack_error = False
+        # Who each number is, as the gate's /internal/member would say. Edit per test.
+        self.members: dict[str, dict[str, Any]] = {
+            PARENT: {
+                "member_id": "a" * 32,
+                "role": "parent",
+                "lang": "en",
+                "voice": True,
+                "label": "Amma",
+            },
+            KID: {
+                "member_id": "b" * 32,
+                "role": "kid",
+                "lang": "en",
+                "voice": False,
+                "label": "Approver",
+            },
+        }
+        self.member_error = False
+        self.member_calls: list[str] = []
 
     async def act(self, number: str, message_id: str, action: str, mandate_id: str) -> dict:
         self.acts.append((number, message_id, action, mandate_id))
@@ -93,6 +112,13 @@ class FakeGate:
     async def log(self, number: str) -> str:
         return self.log_text
 
+    async def member(self, number: str) -> dict[str, Any] | None:
+        self.member_calls.append(number)
+        if self.member_error:
+            raise GateUnavailable("down")
+        found = self.members.get(number)
+        return dict(found) if found else None
+
 
 class FakeReplier:
     """The model side of the pipeline. `gate` makes `reply` wait until set. `boom` raises."""
@@ -100,13 +126,15 @@ class FakeReplier:
     def __init__(self, answer: str | None = "Which milk?") -> None:
         self.answer = answer
         self.calls: list[tuple[str, str]] = []
+        self.langs: list[str | None] = []
         self.started = asyncio.Event()
         self.gate: asyncio.Event | None = None
         self.finished = 0
         self.boom = False
 
-    async def reply(self, number: str, text: str) -> str | None:
+    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
         self.calls.append((number, text))
+        self.langs.append(lang)
         self.started.set()
         if self.gate is not None:
             await self.gate.wait()
@@ -119,7 +147,7 @@ class FakeReplier:
 class ForbiddenReplier:
     """Fails the test if the model is ever reached."""
 
-    async def reply(self, number: str, text: str) -> str | None:
+    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
         raise AssertionError("the model was reached")
 
 

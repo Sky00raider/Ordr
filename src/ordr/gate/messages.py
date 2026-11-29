@@ -29,6 +29,7 @@ MAX_BUTTONS = 3
 MAX_LABEL = 20
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
+MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
 MAX_ORDER_ID = 40  # characters, checked when checkout answers
 
 
@@ -68,9 +69,9 @@ T: dict[str, dict[str, str]] = {
         "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
         "waiting": "Your family's store cart has other things in it. I asked them if I can replace "
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
-        "replace": "Your family wants to order, but your store cart already has {items}. Replace "
+        "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
-        "card_head": "Order from your family. Please check it:",
+        "card_head": "Order from {label}. Please check it:",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
         "dup_kid": "Warning: this matches an order placed recently. Tap {approve} only if you "
@@ -125,10 +126,10 @@ T: dict[str, dict[str, str]] = {
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "waiting": "ನಿಮ್ಮ ಮನೆಯವರ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಬೇರೆ ವಸ್ತುಗಳಿವೆ. ಅದನ್ನು ಬದಲಾಯಿಸಲು ಅವರ ಒಪ್ಪಿಗೆ "
         "ಕೇಳಿದ್ದೇನೆ. ಇನ್ನೂ ಏನೂ ಆರ್ಡರ್ ಆಗಿಲ್ಲ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
-        "replace": "ನಿಮ್ಮ ಪೋಷಕರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
+        "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
-        "card_head": "ನಿಮ್ಮ ಪೋಷಕರ ಆರ್ಡರ್. ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ:",
+        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್. ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ:",
         "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಪಾವತಿಸಬೇಕಾಗಬಹುದು.",
         "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚೆಗೆ ಮಾಡಿದ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ.",
         "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ. "
@@ -363,6 +364,14 @@ def _lines(payload: Mapping[str, Any], lang: str, shorten: bool) -> list[str]:
     return [_line(raw, lang, shorten) for raw in lines]
 
 
+def _asker(payload: Mapping[str, Any]) -> str:
+    """The asker's label, as the approver set it. One line, at most MAX_ASKER_LABEL characters."""
+    text = _clean(payload["asker_label"], "asker label")
+    if len(text) > MAX_ASKER_LABEL:
+        raise ValueError("asker label is too long")
+    return text
+
+
 def label(action: Action, duplicate: bool = False) -> str:
     return (DUPLICATE_LABELS if duplicate else {}).get(action) or LABELS[action]
 
@@ -469,7 +478,8 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    draft = _card(p, lang, _t(lang, "card_head"), _t(lang, "total_kid", total=total, max=ceiling))
+    head = _t(lang, "card_head", label=_asker(p))
+    draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
     labels = {"approve": label(Action.APPROVE, dup), "reject": label(Action.REJECT)}
     if dup:
         draft.end.append(_t(lang, "dup_kid", **labels))
@@ -507,6 +517,7 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
     text = _t(
         lang,
         "replace",
+        label=_asker(p),
         items=items,
         replace=label(Action.REPLACE_CART),
         not_now=label(Action.NOT_NOW),
@@ -641,8 +652,8 @@ def check_fits(
 ) -> None:
     """Raise MessageTooLong unless every message that shows this cart fits, worst case.
 
-    Worst case: duplicate warning on, longest safe-phrase and longest order ID allowed, and the
-    paid total at the ceiling. Read-back and sent-to-kid in both languages, kid card and payment
+    Worst case: duplicate warning on, longest safe-phrase, asker label and order ID allowed, and
+    the paid total at the ceiling. Read-back and sent-to-kid in both languages, kid card and payment
     in English. Call before the cart is accepted, so no card is ever shortened.
     """
     card = {
@@ -658,7 +669,7 @@ def check_fits(
     for lang in LANGS:
         render("readback", Role.PARENT, card, lang=lang)
         render("sent_to_kid", Role.PARENT, {**card, "buttons": ["stop"]}, lang=lang)
-    kid = {**card, "buttons": ["approve", "reject"]}
+    kid = {**card, "asker_label": "w" * MAX_ASKER_LABEL, "buttons": ["approve", "reject"]}
     render("kid_card", Role.KID, kid, lang="en", phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,

@@ -51,13 +51,10 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         client=anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1),
         model=settings.llm_model,
         tools_for=tools_for,
-        lang=settings.parent_lang,
+        lang="en",  # only a fallback: each asker's language comes from the gate per message
     )
     seen = SeenStore(settings.bot_db_path)
     pipeline = Pipeline(
-        parent_number=settings.parent_number,
-        kid_number=settings.kid_number,
-        parent_lang=settings.parent_lang,
         seen=seen,
         gate=gate,
         channel=channel,

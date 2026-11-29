@@ -13,6 +13,12 @@ Rules kept here:
 - Every move to NEEDS_REVIEW queues `needs_review` to both people, in the same transaction.
 - Transactions start with BEGIN IMMEDIATE and never stay open across a store call.
 - Money is whole paise. Times are UTC, fixed-width ISO text, so text order is time order.
+- People are `members`: one active approver (`kid`) per household, at most MAX_ASKERS active
+  askers (`parent`), and an active number in one household only. A member's id, household, role
+  and number never change. Removing someone sets `active` to 0; the row stays for the log.
+- Each mandate belongs to the asker who made it (`asker_id`, fixed for life). Each outbox row
+  names its recipient (`member_id`), worked out from the role when it is written.
+- Phase 2 agent keys will be one new table linked to `members(member_id)`. Nothing here changes.
 """
 
 import hashlib
@@ -29,6 +35,11 @@ from pathlib import Path
 from typing import Any
 
 from ordr.contracts import TRANSITIONS, Role, State
+
+MAX_ASKERS = 5
+MAX_LABEL = 40  # characters, after whitespace is collapsed
+MAX_NUMBER_DIGITS = 20
+MEMBER_LANGS = ("en", "kn")
 
 # A state is open if the mandate can still move. NEEDS_REVIEW is an end, but blocks the account
 # until reviewed_at is set, so the index below adds it separately.
@@ -79,15 +90,44 @@ BEGIN SELECT RAISE(ABORT, '{name}: column is fixed'); END;
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS households (
     id TEXT PRIMARY KEY,
-    parent_number TEXT NOT NULL UNIQUE,
-    kid_number TEXT NOT NULL UNIQUE,
     store_account TEXT NOT NULL,
     address_id TEXT NOT NULL,
-    address_text TEXT NOT NULL
+    address_text TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS members (
+    member_id TEXT PRIMARY KEY,
+    household_id TEXT NOT NULL REFERENCES households(id),
+    role TEXT NOT NULL CHECK (role IN ('{Role.PARENT.value}', '{Role.KID.value}')),
+    label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND {MAX_LABEL}),
+    number TEXT NOT NULL CHECK (length(number) BETWEEN 1 AND {MAX_NUMBER_DIGITS}),
+    lang TEXT NOT NULL CHECK (lang IN ('en', 'kn')),
+    voice INTEGER NOT NULL CHECK (voice IN (0, 1)),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+    joined_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_approver ON members(household_id)
+    WHERE role = '{Role.KID.value}' AND active = 1;
+CREATE UNIQUE INDEX IF NOT EXISTS one_household_per_number ON members(number) WHERE active = 1;
+CREATE TRIGGER IF NOT EXISTS member_fixed BEFORE UPDATE ON members
+WHEN NEW.member_id IS NOT OLD.member_id OR NEW.household_id IS NOT OLD.household_id
+  OR NEW.role IS NOT OLD.role OR NEW.number IS NOT OLD.number
+  OR NEW.joined_at IS NOT OLD.joined_at
+BEGIN SELECT RAISE(ABORT, 'member_fixed: column is fixed'); END;
+CREATE TRIGGER IF NOT EXISTS max_askers_insert BEFORE INSERT ON members
+WHEN NEW.role = '{Role.PARENT.value}' AND NEW.active = 1 AND (
+    SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
+    AND role = '{Role.PARENT.value}' AND active = 1) >= {MAX_ASKERS}
+BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
+CREATE TRIGGER IF NOT EXISTS max_askers_update BEFORE UPDATE OF active ON members
+WHEN NEW.role = '{Role.PARENT.value}' AND NEW.active = 1 AND OLD.active = 0 AND (
+    SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
+    AND role = '{Role.PARENT.value}' AND active = 1) >= {MAX_ASKERS}
+BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
 CREATE TABLE IF NOT EXISTS mandates (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL REFERENCES households(id),
+    asker_id TEXT NOT NULL REFERENCES members(member_id),
     store_account TEXT NOT NULL,
     state TEXT NOT NULL,
     request_json TEXT NOT NULL,
@@ -116,6 +156,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_open_mandate ON mandates(store_account)
 CREATE TRIGGER IF NOT EXISTS seal_request BEFORE UPDATE ON mandates
 WHEN NEW.request_json IS NOT OLD.request_json
 BEGIN SELECT RAISE(ABORT, 'seal_request: column is fixed'); END;
+CREATE TRIGGER IF NOT EXISTS seal_asker BEFORE UPDATE ON mandates
+WHEN NEW.asker_id IS NOT OLD.asker_id OR NEW.household_id IS NOT OLD.household_id
+BEGIN SELECT RAISE(ABORT, 'seal_asker: column is fixed'); END;
 CREATE TRIGGER IF NOT EXISTS seal_stop BEFORE UPDATE ON mandates
 WHEN OLD.stop_requested_at IS NOT NULL AND NEW.stop_requested_at IS NOT OLD.stop_requested_at
 BEGIN SELECT RAISE(ABORT, 'seal_stop: column is fixed'); END;
@@ -145,6 +188,7 @@ CREATE TABLE IF NOT EXISTS outbox (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     to_role TEXT NOT NULL,
     household_id TEXT NOT NULL REFERENCES households(id),
+    member_id TEXT NOT NULL REFERENCES members(member_id),
     kind TEXT NOT NULL,
     payload_json TEXT NOT NULL,
     sent_at TEXT
@@ -168,6 +212,14 @@ class IllegalTransition(Exception):
 
 class OrderAlreadyOpen(Exception):
     """This store account already has an open mandate (error code `order_already_open`)."""
+
+
+class MemberError(ValueError):
+    """A member could not be added. `code` is short and holds no number or label."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -281,10 +333,28 @@ def verify_chain(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def recipient(
+    conn: sqlite3.Connection, household_id: str, role: Role, payload: Mapping[str, Any]
+) -> str:
+    """Who gets a message for this role: the approver, or the asker who made the mandate."""
+    if role is Role.KID:
+        row = approver_of(conn, household_id)
+        if row is None:
+            raise RuntimeError("household has no approver")
+        return row["member_id"]
+    mandate_id = payload.get("mandate_id")
+    row = get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
+    if row is None or row["household_id"] != household_id:
+        raise RuntimeError("asker messages need this household's mandate")
+    return row["asker_id"]
+
+
 def enqueue(conn: sqlite3.Connection, household_id: str, msg: OutboxMsg) -> None:
+    member_id = recipient(conn, household_id, msg.to_role, msg.payload)
     conn.execute(
-        "INSERT INTO outbox (to_role, household_id, kind, payload_json) VALUES (?, ?, ?, ?)",
-        (msg.to_role.value, household_id, msg.kind, _json(msg.payload)),
+        "INSERT INTO outbox (to_role, household_id, member_id, kind, payload_json) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (msg.to_role.value, household_id, member_id, msg.kind, _json(msg.payload)),
     )
 
 
@@ -294,28 +364,134 @@ def enqueue(conn: sqlite3.Connection, household_id: str, msg: OutboxMsg) -> None
 def create_household(
     conn: sqlite3.Connection,
     *,
-    parent_number: str,
-    kid_number: str,
     store_account: str,
     address_id: str,
     address_text: str,
+    now: datetime | None = None,
 ) -> str:
+    """The household only. Add its approver with `add_member` in the same transaction."""
+    for name, value in (
+        ("store_account", store_account),
+        ("address_id", address_id),
+        ("address_text", address_text),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{name} must be text")
     household_id = uuid.uuid4().hex
     conn.execute(
-        "INSERT INTO households VALUES (?, ?, ?, ?, ?, ?)",
-        (household_id, parent_number, kid_number, store_account, address_id, address_text),
+        "INSERT INTO households (id, store_account, address_id, address_text, created_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (household_id, store_account, address_id, address_text, iso(now or utc_now())),
     )
     return household_id
 
 
-def household_for_number(conn: sqlite3.Connection, number: str) -> tuple[sqlite3.Row, Role] | None:
-    """Who is this number? Household and role, from the registered numbers only."""
-    row = conn.execute(
-        "SELECT * FROM households WHERE parent_number = ? OR kid_number = ?", (number, number)
-    ).fetchone()
-    if row is None:
+def get_household(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM households WHERE id = ?", (household_id,)).fetchone()
+
+
+# ----- members -----------------------------------------------------------------------------
+
+
+def clean_number(number: Any) -> str:
+    """Digits only, at most MAX_NUMBER_DIGITS. Raises MemberError("bad_number")."""
+    text = number.strip() if isinstance(number, str) else ""
+    if not (text and text.isascii() and text.isdigit() and len(text) <= MAX_NUMBER_DIGITS):
+        raise MemberError("bad_number")
+    return text
+
+
+def clean_label(label: Any) -> str:
+    """One line, whitespace collapsed, 1 to MAX_LABEL characters. Raises MemberError."""
+    text = " ".join(label.split()) if isinstance(label, str) else ""
+    if not text or len(text) > MAX_LABEL:
+        raise MemberError("bad_label")
+    return text
+
+
+def add_member(
+    conn: sqlite3.Connection,
+    *,
+    household_id: str,
+    role: Role,
+    label: str,
+    number: str,
+    lang: str,
+    voice: bool,
+    now: datetime | None = None,
+) -> str:
+    """Add one active member inside a transaction. Returns the new random `member_id`.
+
+    Raises MemberError: bad_role, bad_lang, bad_number, bad_label, no_household,
+    approver_exists, too_many_askers, number_taken.
+    """
+    assert conn.in_transaction, "members are added inside a transaction"
+    if not isinstance(role, Role):
+        raise MemberError("bad_role")
+    if lang not in MEMBER_LANGS:
+        raise MemberError("bad_lang")
+    number, label = clean_number(number), clean_label(label)
+    if get_household(conn, household_id) is None:
+        raise MemberError("no_household")
+    now = now or utc_now()
+    member_id = secrets.token_hex(16)
+    try:
+        conn.execute(
+            "INSERT INTO members (member_id, household_id, role, label, number, lang, voice, "
+            "active, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+            (member_id, household_id, role.value, label, number, lang, int(bool(voice)), iso(now)),
+        )
+    except sqlite3.IntegrityError as exc:
+        text = str(exc)
+        if "max_askers" in text:
+            raise MemberError("too_many_askers") from exc
+        if "members.household_id" in text:
+            raise MemberError("approver_exists") from exc
+        if "members.number" in text:
+            raise MemberError("number_taken") from exc
+        raise
+    append_audit(
+        conn, household_id, None, "member_added", {"member_id": member_id, "role": role.value}, now
+    )
+    return member_id
+
+
+def deactivate_member(
+    conn: sqlite3.Connection, member_id: str, now: datetime | None = None
+) -> bool:
+    """Mark a member removed. True if this call did it. Their presses stop counting at once.
+
+    Row 3 ("remove") must also abort the asker's open mandate, with the normal Stop messages.
+    """
+    cursor = conn.execute(
+        "UPDATE members SET active = 0 WHERE member_id = ? AND active = 1", (member_id,)
+    )
+    if cursor.rowcount != 1:
+        return False
+    row = get_member(conn, member_id)
+    assert row is not None
+    append_audit(conn, row["household_id"], None, "member_removed", {"member_id": member_id}, now)
+    return True
+
+
+def get_member(conn: sqlite3.Connection, member_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM members WHERE member_id = ?", (member_id,)).fetchone()
+
+
+def member_for_number(conn: sqlite3.Connection, number: str | None) -> sqlite3.Row | None:
+    """The active member with this number, or None. Looked up on every call and press."""
+    if not isinstance(number, str) or not number.strip():
         return None
-    return row, Role.PARENT if row["parent_number"] == number else Role.KID
+    return conn.execute(
+        "SELECT * FROM members WHERE number = ? AND active = 1", (number.strip(),)
+    ).fetchone()
+
+
+def approver_of(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM members WHERE household_id = ? AND role = ? AND active = 1",
+        (household_id, Role.KID.value),
+    ).fetchone()
 
 
 # ----- mandates ----------------------------------------------------------------------------
@@ -325,13 +501,15 @@ def create_mandate(
     conn: sqlite3.Connection,
     *,
     household_id: str,
+    asker_id: str,
     request_json: str,
     ttl: timedelta,
     now: datetime | None = None,
 ) -> str:
     """Reserve the mandate row in WAITING_FOR_CART, with no cart, hash, quote or totals.
 
-    `request_json` is the items the parent asked for. It is saved here and never changed.
+    `asker_id` must be an active asker of this household. It and `request_json` (the items they
+    asked for) are saved here and never changed.
     `ttl` sets the first expiry. The move to PREPARED may set a new one. Raises
     OrderAlreadyOpen if the account has an open mandate.
     """
@@ -342,15 +520,24 @@ def create_mandate(
     household = conn.execute("SELECT * FROM households WHERE id = ?", (household_id,)).fetchone()
     if household is None:
         raise ValueError("unknown household")
+    asker = get_member(conn, asker_id) if isinstance(asker_id, str) else None
+    if (
+        asker is None
+        or not asker["active"]
+        or asker["household_id"] != household_id
+        or asker["role"] != Role.PARENT.value
+    ):
+        raise ValueError("asker must be an active asker of this household")
     now = now or utc_now()
     mandate_id = uuid.uuid4().hex
     try:
         conn.execute(
-            "INSERT INTO mandates (id, household_id, store_account, state, request_json, nonce, "
-            "created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO mandates (id, household_id, asker_id, store_account, state, "
+            "request_json, nonce, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 mandate_id,
                 household_id,
+                asker_id,
                 household["store_account"],
                 state.value,
                 request_json,
