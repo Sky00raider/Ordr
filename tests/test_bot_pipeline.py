@@ -457,3 +457,61 @@ async def test_stale_pick_press_sends_button_stale_and_never_reaches_model(seen)
         Incoming(message_id="pk2", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
     )
     assert channel.texts(PARENT) == [texts.BUTTON_STALE["en"]]
+
+
+async def test_pipeline_ask_choice_routes_long_labels_or_four_options_to_send_list(seen):
+    from bot_fakes import FakeAnthropic, FakeTools, response, tool_use
+
+    from ordr.bot.llm import Llm
+    from ordr.bot.mcp_tools import ToolResult
+
+    async def create_choice(number: str, items: list[dict[str, str]]) -> dict:
+        return {
+            "ok": True,
+            "code": "created",
+            "prompt_id": "p" * 32,
+            "options": [
+                {
+                    "option": i,
+                    "label": f"Nandini Toned Milk {i} 500"[:24],
+                    "name": "M",
+                    "pack": "500ml",
+                }
+                for i in range(len(items))
+            ],
+        }
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c1",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "s1", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            )
+        ]
+    )
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: FakeTools(
+            {"search_products": ToolResult(True, data={"products": []})}
+        ),
+        lang="en",
+        create_choice=create_choice,
+    )
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=FakeGate(), channel=channel, llm=llm)
+    await pipeline.handle(text("milk", PARENT, "m_list"))
+    # 21-char label exceeds 20-char reply button limit -> auto-routed to send_list.
+    assert channel.sent[0][0] == "list"

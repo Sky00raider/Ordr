@@ -93,3 +93,8 @@ def check_list_buttons(
             raise ChannelError("a list row title is empty or over 24 characters", permanent=True)
         if len(encode_button(button).encode("utf-8")) > id_bytes:
             raise ChannelError("a list row id is too long", permanent=True)
+
+
+def needs_list(buttons: list[Button]) -> bool:
+    """True when buttons exceed reply-button count (3) or reply-button label limit (20)."""
+    return len(buttons) > MAX_BUTTONS or any(label_units(b.label) > MAX_LABEL for b in buttons)

@@ -24,7 +24,7 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import MAX_BUTTONS, ChannelError
+from ordr.bot.channel import ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.llm import Reply
 from ordr.bot.seen import SeenStore
@@ -219,7 +219,7 @@ class Pipeline:
         lang: str = "en",
     ) -> None:
         try:
-            if buttons and len(buttons) > MAX_BUTTONS:
+            if buttons and needs_list(buttons):
                 await self.channel.send_list(
                     number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
                 )

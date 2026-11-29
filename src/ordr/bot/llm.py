@@ -26,8 +26,9 @@ from typing import Any
 import anthropic
 
 from ordr.bot import texts
+from ordr.bot.channel import MAX_LIST_TITLE
 from ordr.bot.mcp_tools import ToolResult, Tools
-from ordr.contracts import Action, Button, button_label
+from ordr.contracts import Action, Button, button_label, label_units
 
 log = logging.getLogger("ordr.bot.llm")
 
@@ -197,8 +198,14 @@ class Llm:
             conv.question_rounds = 0
         elif outcome.commit is not None:
             # A cut could leave a tool result without its tool call, so a long one starts again.
-            conv.messages = outcome.commit if len(outcome.commit) <= MAX_HISTORY else []
-        if outcome.asked:
+            if len(outcome.commit) <= MAX_HISTORY:
+                conv.messages = outcome.commit
+                if outcome.asked:
+                    conv.question_rounds += 1
+            else:
+                conv.messages = []
+                conv.question_rounds = 0
+        elif outcome.asked:
             conv.question_rounds += 1
         conv.last_used = self.clock()
         return Reply(outcome.text, outcome.buttons)
@@ -212,11 +219,22 @@ class Llm:
             conv = self._conversations[number] = _Conversation(last_used=now)
         return conv
 
-    async def _turn(
-        self, number: str, conv: _Conversation, text: str, lang: str
-    ) -> _Outcome:
+    async def _turn(self, number: str, conv: _Conversation, text: str, lang: str) -> _Outcome:
         again = _Outcome(texts.pick(texts.TRY_AGAIN, lang), None)
-        messages = [*conv.messages, {"role": "user", "content": text}]
+        if (
+            conv.messages
+            and conv.messages[-1].get("role") == "user"
+            and isinstance(conv.messages[-1].get("content"), list)
+        ):
+            messages = [
+                *conv.messages[:-1],
+                {
+                    "role": "user",
+                    "content": [*conv.messages[-1]["content"], {"type": "text", "text": text}],
+                },
+            ]
+        else:
+            messages = [*conv.messages, {"role": "user", "content": text}]
         async with self.tools_for(number) as tools:
             definitions = await tools.list_tools()
             allowed = {tool["name"] for tool in definitions}
@@ -248,7 +266,9 @@ class Llm:
                     )
                     if choice_call is not None:
                         if conv.question_rounds >= MAX_QUESTION_ROUNDS:
-                            return _Outcome(texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True)
+                            return _Outcome(
+                                texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True
+                            )
                         choice_out, choice_err = await self._run_ask_choice(
                             number, lang, choice_call
                         )
@@ -334,9 +354,16 @@ class Llm:
             return None, str(res.get("code") if isinstance(res, dict) else "item_not_from_search")
         prompt_id = res.get("prompt_id")
         opts = res.get("options")
-        if not isinstance(prompt_id, str) or not prompt_id or not isinstance(opts, list) or not opts:
+        if (
+            not isinstance(prompt_id, str)
+            or not prompt_id
+            or not isinstance(opts, list)
+            or not (1 <= len(opts) <= MAX_CHOICE_OPTIONS)
+        ):
             return None, "bad_choice_response"
         buttons: list[Button] = []
+        seen_idx: set[int] = set()
+        seen_labels: set[str] = set()
         for opt in opts:
             if not isinstance(opt, dict):
                 return None, "bad_choice_response"
@@ -346,10 +373,17 @@ class Llm:
                 isinstance(idx, bool)
                 or not isinstance(idx, int)
                 or not (0 <= idx < MAX_CHOICE_OPTIONS)
+                or idx in seen_idx
                 or not isinstance(label, str)
                 or not label
             ):
                 return None, "bad_choice_response"
+            while label_units(label) > MAX_LIST_TITLE:
+                label = label[:-2] + "…"
+            if label in seen_labels:
+                return None, "bad_choice_response"
+            seen_idx.add(idx)
+            seen_labels.add(label)
             buttons.append(Button(Action.PICK, prompt_id, label, idx))
         buttons.append(Button(Action.SAY_AGAIN, prompt_id, button_label(Action.SAY_AGAIN, lang)))
         return (question, buttons), None

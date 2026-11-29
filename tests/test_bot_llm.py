@@ -322,3 +322,78 @@ async def test_ask_choice_builds_gate_buttons_and_enforces_two_round_limit():
     r3 = await llm.respond(PARENT, "maybe", "en")
     assert r3.text == texts.SAY_ORDER_AGAIN["en"]
     assert r3.buttons is None
+
+
+async def test_ask_choice_merges_next_turn_for_role_alternation_and_recovers_from_rejection():
+    async def create_choice(number: str, items: list[dict[str, str]]) -> dict:
+        if items[0]["sku_id"] == "bad":
+            return {"ok": False, "code": "item_not_from_search"}
+        return {
+            "ok": True,
+            "code": "created",
+            "prompt_id": "p" * 32,
+            "options": [
+                {"option": i, "label": f"Gate {it['sku_id']}", "name": "Milk", "pack": "500 ml"}
+                for i, it in enumerate(items)
+            ],
+        }
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c_bad",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "bad", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response(
+                [
+                    tool_use(
+                        "c_ok",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "s1", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response([tool_use("p1", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which size?")], "end_turn"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        create_choice=create_choice,
+    )
+
+    r1 = await llm.respond(PARENT, "milk", "en")
+    assert r1.text == "Which milk?" and r1.buttons is not None
+
+    # Turn 2 after ask_choice: roles must strictly alternate (no consecutive user messages).
+    r2 = await llm.respond(PARENT, "The asker chose: Milk, 500 ml, sku s1.", "en")
+    assert r2.text is None  # prepare_order succeeded
+    turn2_roles = [m["role"] for m in client.requests[2]["messages"]]
+    assert all(a != b for a, b in zip(turn2_roles, turn2_roles[1:], strict=False))
+
+    # question_rounds was reset by prepare_order, so a new question is allowed.
+    r3 = await llm.respond(PARENT, "curd", "en")
+    assert r3.text == "Which size?"
