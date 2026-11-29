@@ -142,7 +142,8 @@ class Pipeline:
                     reset = getattr(self.llm, "reset", None)
                     if callable(reset):
                         reset(number)
-                    await self._say(number, texts.pick(texts.SAY_ORDER_AGAIN, lang), lang=lang)
+                    if code == "say_again":
+                        await self._say(number, texts.pick(texts.SAY_ORDER_AGAIN, lang), lang=lang)
             return  # otherwise the gate writes what comes next into its outbox
         if code in STALE_CODES:
             await self._say(number, texts.pick(texts.BUTTON_STALE, lang))

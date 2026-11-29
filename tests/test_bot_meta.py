@@ -134,7 +134,8 @@ async def test_meta_parses_a_button_reply_as_a_press_and_never_as_text():
         **reply,
         "interactive": {"type": "list_reply", "list_reply": {"id": f"approve:{MANDATE}"}},
     }
-    assert await meta_client().parse(wa_payload([lst])) == []
+    (lst_got,) = await meta_client().parse(wa_payload([lst]))
+    assert (lst_got.action, lst_got.ref) == (Action.APPROVE, MANDATE)
 
 
 async def test_meta_parses_a_voice_note_and_drops_other_types():
