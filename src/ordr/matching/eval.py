@@ -6,7 +6,7 @@ Runs Farzin's `expected.json` dataset through `Llm` against a local catalogue ha
 - ask rate
 - wrong-without-asking rate
 
-Never imported or run by pytest (uses paid Anthropic/Sarvam APIs when invoked as CLI).
+The CLI is manual only and never run by pytest (live runs use paid APIs).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import re
 import sys
 import time
@@ -23,6 +24,7 @@ from typing import Any
 
 import anthropic
 
+from ordr.bot import texts
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import ToolResult
 from ordr.bot.settings import BotSettings
@@ -152,6 +154,7 @@ class CatalogueTools:
         self.defaults = defaults or {}
         self._seen: dict[tuple[str, str], tuple[dict[str, Any], dict[str, Any]]] = {}
         self.prepared: list[PreparedItem] | None = None
+        self.last_prepare_error: str | None = None
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def __aenter__(self) -> CatalogueTools:
@@ -212,12 +215,16 @@ class CatalogueTools:
         return ToolResult(True, data={"products": results})
 
     def _prepare(self, raw_items: Any) -> ToolResult:
+        def fail(code: str) -> ToolResult:
+            self.last_prepare_error = code
+            return ToolResult(False, code=code)
+
         if not isinstance(raw_items, list) or not raw_items:
-            return ToolResult(False, code="not_found")
+            return fail("not_found")
         resolved: list[PreparedItem] = []
         for item in raw_items:
             if not isinstance(item, dict):
-                return ToolResult(False, code="not_found")
+                return fail("not_found")
             sku_id = item.get("sku_id")
             spin_id = item.get("spin_id")
             qty = item.get("qty")
@@ -230,13 +237,13 @@ class CatalogueTools:
                 or qty < 1
                 or not isinstance(heard_as, str)
             ):
-                return ToolResult(False, code="not_found")
+                return fail("not_found")
             found = self._seen.get((sku_id, spin_id))
             if found is None:
-                return ToolResult(False, code="item_not_from_search")
+                return fail("item_not_from_search")
             product, v = found
             if not v.get("in_stock", True):
-                return ToolResult(False, code="not_available")
+                return fail("not_available")
             resolved.append(
                 PreparedItem(
                     sku_id=sku_id,
@@ -249,6 +256,7 @@ class CatalogueTools:
                     heard_as=heard_as,
                 )
             )
+        self.last_prepare_error = None
         self.prepared = resolved
         return ToolResult(True, data={"mandate_id": "eval-mandate", "status": "prepared"})
 
@@ -260,19 +268,28 @@ def normalize_size(text: str) -> str:
         return ""
     aliases = {
         "half kg": "500g",
+        "1/2 kg": "500g",
         "ardha kg": "500g",
         "quarter kg": "250g",
+        "1/4 kg": "250g",
         "kaal kg": "250g",
         "half l": "500ml",
+        "1/2 l": "500ml",
         "half litre": "500ml",
+        "1/2 litre": "500ml",
         "half liter": "500ml",
+        "1/2 liter": "500ml",
         "half dozen": "6pcs",
+        "1/2 dozen": "6pcs",
         "1 dozen": "12pcs",
         "one dozen": "12pcs",
     }
     if s in aliases:
         return aliases[s]
-    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml|pcs|pc|pack|packs)?", s)
+    m = re.fullmatch(
+        r"(\d+(?:\.\d+)?)\s*(kg|g|gm|gms|l|ltr|litre|liter|ml|pcs|pc|piece|pieces|pack|packs)?",
+        s,
+    )
     if not m:
         return s.replace(" ", "")
     num = float(m.group(1))
@@ -285,7 +302,7 @@ def normalize_size(text: str) -> str:
         return f"{int(round(num * 1000))}ml"
     if unit == "ml":
         return f"{int(round(num))}ml"
-    if unit in ("pcs", "pc", "pack", "packs"):
+    if unit in ("pcs", "pc", "piece", "pieces", "pack", "packs"):
         return f"{int(round(num))}pcs"
     return f"{num:g}{unit}"
 
@@ -297,7 +314,7 @@ def _item_fits(exp: ExpectedItem, prep: PreparedItem) -> bool:
         return exp.sku_id == prep.sku_id
     haystack = " ".join([prep.name, prep.brand, *prep.keywords]).lower()
     tokens = [t for t in exp.item.lower().split() if t]
-    if not all(t in haystack for t in tokens):
+    if not tokens or not all(t in haystack for t in tokens):
         return False
     if exp.size.strip():
         return normalize_size(exp.size) == normalize_size(prep.pack)
@@ -471,6 +488,13 @@ def format_report(results: list[CaseResult]) -> str:
     return "\n".join(lines)
 
 
+def _fixed_error_replies() -> frozenset[str]:
+    out = set(texts.TRY_AGAIN.values()) | set(texts.NOT_UNDERSTOOD.values())
+    for table in texts.PREPARE_FAILED.values():
+        out.update(table.values())
+    return frozenset(out)
+
+
 async def evaluate_dataset(
     cases: list[EvalCase],
     *,
@@ -481,15 +505,41 @@ async def evaluate_dataset(
     audio_dir: Path | None = None,
 ) -> list[CaseResult]:
     results: list[CaseResult] = []
+    fallback_replies = _fixed_error_replies()
     for case in cases:
         utterance = case.said
+        t0 = time.monotonic()
         if stt is not None and case.file and audio_dir is not None:
             audio_path = audio_dir / case.file
             if audio_path.is_file():
-                utterance = await stt.transcribe(audio_path.read_bytes(), "audio/ogg", case.lang)
+                try:
+                    utterance = (
+                        await stt.transcribe(audio_path.read_bytes(), "audio/ogg", case.lang)
+                    ).strip()
+                except Exception as exc:
+                    results.append(
+                        score_case(
+                            case,
+                            prepared=None,
+                            reply=None,
+                            elapsed_s=time.monotonic() - t0,
+                            error=f"stt:{type(exc).__name__}",
+                        )
+                    )
+                    continue
+                if not utterance:
+                    results.append(
+                        score_case(
+                            case,
+                            prepared=None,
+                            reply=None,
+                            elapsed_s=time.monotonic() - t0,
+                            error="stt:empty_transcript",
+                        )
+                    )
+                    continue
         tools = CatalogueTools(catalogue)
         llm = Llm(client=client, model=model, tools_for=lambda _n, t=tools: t, lang=case.lang)
-        t0 = time.monotonic()
         try:
             reply = await llm.reply("eval-asker", utterance, case.lang)
             err = None
@@ -497,6 +547,11 @@ async def evaluate_dataset(
             reply = None
             err = type(exc).__name__
         elapsed = time.monotonic() - t0
+        if tools.prepared is None and err is None:
+            if tools.last_prepare_error is not None:
+                err = f"prepare_failed:{tools.last_prepare_error}"
+            elif reply in fallback_replies:
+                err = "llm_fallback"
         results.append(
             score_case(
                 case,
@@ -535,14 +590,24 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or settings.llm_model
     audio_dir = args.audio_dir or args.dataset.parent
 
-    async def _run() -> list[CaseResult]:
-        stt = None
-        if args.use_stt:
-            if not settings.stt_api_key.strip():
-                raise RuntimeError("STT_API_KEY is empty in .env")
+    if args.use_stt:
+        stt_key = (
+            getattr(settings, "stt_api_key", "") or os.environ.get("STT_API_KEY", "")
+        ).strip()
+        if not stt_key:
+            print("STT_API_KEY is empty in .env", file=sys.stderr)
+            return 2
+        try:
             from ordr.bot.speech import SarvamStt
+        except ImportError:
+            print("STT support (ordr.bot.speech) is not available on this branch", file=sys.stderr)
+            return 2
+    else:
+        stt_key = ""
+        SarvamStt = None
 
-            stt = SarvamStt(api_key=settings.stt_api_key)
+    async def _run() -> list[CaseResult]:
+        stt = SarvamStt(api_key=stt_key) if SarvamStt is not None else None
         client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
         try:
             return await evaluate_dataset(

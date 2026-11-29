@@ -195,3 +195,119 @@ def test_system_prompt_keeps_rules_and_no_product_names():
     assert "haalu" in SYSTEM
     for brand in ("Nandini", "Greenmeadow", "Sunrise", "Brightfield", "Golden Fields"):
         assert brand not in SYSTEM
+
+
+def test_normalize_size_fractions_and_pieces_and_empty_item_rejected():
+    assert normalize_size("1/2 kg") == "500g"
+    assert normalize_size("1/4 kg") == "250g"
+    assert normalize_size("1/2 l") == "500ml"
+    assert normalize_size("6 pieces") == "6pcs"
+    assert normalize_size("12 pieces") == "12pcs"
+
+    from ordr.matching.eval import items_match
+
+    prep = [
+        PreparedItem(
+            sku_id="sku_1",
+            spin_id="spin_1",
+            name="Nandini Toned Milk",
+            brand="Nandini",
+            pack="500 ml",
+            keywords=("milk",),
+            qty=1,
+            heard_as="milk",
+        )
+    ]
+    assert not items_match((ExpectedItem(item="", size="", qty=1),), prep)
+
+
+async def test_evaluate_dataset_scores_fallbacks_refusals_and_prepare_errors_as_error():
+    import anthropic
+    import httpx
+
+    ambiguous = EvalCase(
+        id="vn_err.ogg",
+        lang="en",
+        speaker="cook",
+        said="haalu",
+        items=(ExpectedItem(item="milk", size="", qty=1),),
+        should_ask=True,
+    )
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    client = FakeAnthropic(
+        [
+            anthropic.APIConnectionError(request=req),
+            response([text_block("cannot help")], "refusal"),
+            response([text_block("no question mark here")], "end_turn"),
+            response(
+                [
+                    tool_use(
+                        "p1",
+                        "prepare_order",
+                        {
+                            "items": [
+                                {
+                                    "sku_id": "sku_unsearched",
+                                    "spin_id": "spin_unsearched",
+                                    "qty": 1,
+                                    "heard_as": "milk",
+                                }
+                            ]
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+        ]
+    )
+    results = await evaluate_dataset(
+        [ambiguous, ambiguous, ambiguous, ambiguous],
+        client=client,
+        model="claude-opus-5-5",
+        catalogue=load_catalogue(),
+    )
+    assert [r.outcome for r in results] == ["error", "error", "error", "error"]
+    assert all(not r.matched and not r.asked and not r.wrong_without_asking for r in results)
+
+
+async def test_evaluate_dataset_handles_stt_error_and_empty_transcript(tmp_path):
+    (tmp_path / "a.ogg").write_bytes(b"audio1")
+    (tmp_path / "b.ogg").write_bytes(b"audio2")
+    cases = [
+        EvalCase(
+            id="a.ogg",
+            lang="en",
+            speaker="elder",
+            said="milk",
+            items=(),
+            should_ask=True,
+            file="a.ogg",
+        ),
+        EvalCase(
+            id="b.ogg",
+            lang="en",
+            speaker="elder",
+            said="milk",
+            items=(),
+            should_ask=True,
+            file="b.ogg",
+        ),
+    ]
+
+    class StubStt:
+        async def transcribe(self, audio: bytes, audio_type: str, lang: str) -> str:
+            if audio == b"audio1":
+                raise RuntimeError("stt down")
+            return "   "
+
+    results = await evaluate_dataset(
+        cases,
+        client=FakeAnthropic([]),
+        model="claude-opus-5-5",
+        catalogue=load_catalogue(),
+        stt=StubStt(),
+        audio_dir=tmp_path,
+    )
+    assert [r.outcome for r in results] == ["error", "error"]
+    assert results[0].error == "stt:RuntimeError"
+    assert results[1].error == "stt:empty_transcript"
