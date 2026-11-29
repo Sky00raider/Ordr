@@ -247,14 +247,14 @@ async def test_parses_a_button_reply_as_a_press():
     )
     (got,) = await make()[0].parse(body)
     assert got.action is Action.APPROVE
-    assert (got.mandate_id, got.number, got.text) == (MANDATE, KID, None)
+    assert (got.ref, got.number, got.text) == (MANDATE, KID, None)
 
 
 async def test_typed_words_equal_to_a_label_or_an_id_are_text_not_a_press():
     vonage = make()[0]
     for typed in ("Approve and pay", "approve", f"approve:{MANDATE}", "Confirm"):
         (got,) = await vonage.parse(inbound(text=typed))
-        assert got.action is None and got.mandate_id is None and got.text == typed
+        assert got.action is None and got.ref is None and got.text == typed
 
 
 async def test_a_reply_that_is_not_ours_or_malformed_is_ignored():

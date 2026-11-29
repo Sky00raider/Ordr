@@ -16,15 +16,15 @@ def make():
 async def test_text_and_buttons_are_sent_exactly_as_given_and_then_acked():
     outbox, gate, channel = make()
     buttons = [
-        {"action": "confirm", "mandate_id": "m-1", "label": "Confirm"},
-        {"action": "stop", "mandate_id": "m-1", "label": "Stop"},
+        {"action": "confirm", "ref": "m-1", "label": "Confirm"},
+        {"action": "stop", "ref": "m-1", "label": "Stop"},
     ]
     text = "  Line one\n\nLine   two with  spaces, ಕನ್ನಡ  "
     gate.rows = [row(1, PARENT, text, buttons), row(2, KID, "plain")]
     assert await outbox.tick() is True
     kind, number, sent_text, sent_buttons = channel.sent[0]
     assert (kind, number, sent_text) == ("buttons", PARENT, text)
-    assert [(b.action, b.mandate_id, b.label) for b in sent_buttons] == [
+    assert [(b.action, b.ref, b.label) for b in sent_buttons] == [
         (Action.CONFIRM, "m-1", "Confirm"),
         (Action.STOP, "m-1", "Stop"),
     ]
@@ -68,7 +68,7 @@ async def test_a_permanent_failure_is_still_never_acked():
 
 async def test_a_malformed_row_blocks_only_its_own_number_and_is_not_acked():
     outbox, gate, channel = make()
-    bad = row(1, PARENT, "x", [{"action": "not-an-action", "mandate_id": "m", "label": "Hi"}])
+    bad = row(1, PARENT, "x", [{"action": "not-an-action", "ref": "m", "label": "Hi"}])
     gate.rows = [bad, row(2, KID, "fine")]
     assert await outbox.tick() is False
     assert gate.acked == [2]

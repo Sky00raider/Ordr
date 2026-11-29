@@ -23,12 +23,23 @@ import json
 import logging
 import sqlite3
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from ordr.contracts import ACTION_ROLES, TRANSITIONS, Action, Cart, CartLine, Role, State
+from ordr.contracts import (
+    ACTION_ROLES,
+    MAX_OPTIONS,
+    PROMPT_ACTIONS,
+    TRANSITIONS,
+    Action,
+    Cart,
+    CartLine,
+    PromptKind,
+    Role,
+    State,
+)
 from ordr.gate import db as gdb
 from ordr.gate.binding import (
     Approval,
@@ -97,6 +108,13 @@ class _Plan:
     known_orders: frozenset[str]
 
 
+# (conn, used prompt row, member_id, action, option) -> (code, extra fields for the reply).
+# Runs inside the transaction that used the prompt. No store calls, no awaits.
+PromptHandler = Callable[
+    [sqlite3.Connection, sqlite3.Row, str, Action, int | None], tuple[str, dict[str, Any]]
+]
+
+
 def _result(code: str) -> dict[str, Any]:
     return {"ok": code in OK_CODES, "code": code}
 
@@ -125,18 +143,91 @@ class Actions:
             Action.FILL_CART: self._not_built,
             Action.CANCEL_FILL: self._not_built,
         }
+        assert set(self._handlers) == set(ACTION_ROLES)
+        self._prompt_handlers: dict[PromptKind, PromptHandler] = {}
 
     # ----- entry -----------------------------------------------------------------------
 
     async def act(
-        self, number: str, message_id: str, action: str, mandate_id: str
+        self, number: str, message_id: str, action: str, ref: str, option: int | None = None
     ) -> dict[str, Any]:
-        """One button press. Never raises for a bad press. A repeat does nothing."""
+        """One button press. Never raises for a bad press. A repeat does nothing.
+
+        `ref` is a mandate_id for an order button and a prompt_id for any other button.
+        `option` is for Pick only.
+        """
         try:
-            return await self._act(number, message_id, action, mandate_id)
+            try:
+                wanted = Action(action)
+            except ValueError:
+                return _result("not_found")
+            if wanted in PROMPT_ACTIONS:
+                return await self._prompt_press(number, message_id, wanted, ref, option)
+            if option is not None:
+                return _result("not_found")
+            return await self._act(number, message_id, action, ref)
         except Exception as exc:  # no details: they could hold a number
             log.error("press failed: %s", type(exc).__name__)
             return _result("error")
+
+    # ----- prompt presses (language, voice, join, item choice) ---------------------------
+
+    def register_prompt(self, kind: PromptKind, handler: PromptHandler) -> None:
+        """What a press on this kind of prompt does. Rows 2, 3 and tap choices add theirs."""
+        self._prompt_handlers[kind] = handler
+
+    async def _prompt_press(
+        self, number: str, message_id: str, action: Action, prompt_id: str, option: int | None
+    ) -> dict[str, Any]:
+        """Rule 6 for every non-order button, in one place.
+
+        The number must be an active member and the prompt must be theirs, or it is
+        `not_found` and nothing is written. Then, in one transaction: the prompt is used
+        (`use_prompt` checks member, unused, unexpired, kind) and the handler makes its change.
+        A used or expired prompt is `not_current`.
+        """
+        if not all(isinstance(v, str) and v.strip() for v in (number, message_id, prompt_id)):
+            return _result("not_found")
+        if (action is Action.PICK) != (option is not None):
+            return _result("not_found")
+        if option is not None and not (
+            isinstance(option, int) and not isinstance(option, bool) and 0 <= option < MAX_OPTIONS
+        ):
+            return _result("not_found")
+        conn = self.db.conn()
+        member = gdb.member_for_number(conn, number)
+        prompt = conn.execute("SELECT * FROM prompts WHERE prompt_id = ?", (prompt_id,)).fetchone()
+        if member is None or prompt is None or prompt["member_id"] != member["member_id"]:
+            return _result("not_found")
+        kind = PROMPT_ACTIONS[action]
+        if prompt["kind"] != kind.value:
+            return _result("not_found")
+        handler = self._prompt_handlers.get(kind)
+        if handler is None:
+            return _result("not_built")  # the prompt stays unused
+        with self.db.tx() as conn:
+            first = gdb.claim_action(conn, message_id)
+            earlier = None if first else gdb.action_code(conn, message_id)
+        if not first:
+            return _result(earlier or "in_progress")
+        extra: dict[str, Any] = {}
+        code = "error"
+        try:
+            with self.db.tx() as conn:
+                used = gdb.use_prompt(conn, prompt_id, member["member_id"], action, self._now())
+                if used is None:
+                    code = "not_current"
+                else:
+                    code, extra = handler(conn, used, member["member_id"], action, option)
+        finally:
+            try:
+                with self.db.tx() as conn:
+                    gdb.set_action_code(conn, message_id, code)
+            except sqlite3.Error as exc:
+                log.error("could not save a press code: %s", type(exc).__name__)
+        return {**_result(code), **extra}
+
+    # ----- order presses ---------------------------------------------------------------
 
     async def _act(
         self, number: str, message_id: str, action: str, mandate_id: str

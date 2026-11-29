@@ -1,7 +1,7 @@
 """Telegram adapter: long polling with getUpdates. No public URL. For testing and as the backup.
 
 The chat id is the "number". Private chats only. Buttons are inline buttons whose callback_data
-is `action:mandate_id` (64 bytes at most). Every callback is answered.
+is `action:ref` or `pick:ref:n` (64 bytes at most). Every callback is answered.
 
 The bot token is part of every Telegram URL. So no URL, and no exception text from the HTTP
 library, is ever logged or put in an error message here.
@@ -208,13 +208,13 @@ def _callback(callback: dict[str, Any]) -> list[Incoming]:
     decoded = decode_button(data)
     if decoded is None:
         return []
-    action, mandate_id = decoded
     return [
         Incoming(
             message_id=f"tgcb:{callback_id}",
             number=number,
-            action=action,
-            mandate_id=mandate_id,
+            action=decoded.action,
+            ref=decoded.ref,
+            option=decoded.option,
         )
     ]
 

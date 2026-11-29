@@ -24,13 +24,34 @@ def buttons(*actions: Action) -> list[Button]:
 
 
 def test_button_ids_round_trip_and_fit_telegrams_limit_for_every_action():
+    prompt_id = "f" * 32  # a prompt_id is 32 hex characters, a mandate_id 32 too
     for action in Action:
-        data = encode_button(Button(action, MANDATE, "x"))
-        assert len(data.encode()) <= 64
-        assert decode_button(data) == (action, MANDATE)
+        for ref in (MANDATE, prompt_id):
+            option = 9 if action is Action.PICK else None
+            data = encode_button(Button(action, ref, "x", option))
+            assert len(data.encode()) <= 64
+            assert decode_button(data) == (action, ref, option)
 
 
-@pytest.mark.parametrize("bad", ["", "confirm", "confirm:", "nope:abc", ":abc", "a" * 300])
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "",
+        "confirm",
+        "confirm:",
+        "nope:abc",
+        ":abc",
+        "a" * 300,
+        "pick:abc",  # a pick needs its option
+        "pick:abc:10",
+        "pick:abc:-1",
+        "pick:abc:x",
+        "pick:abc:١",  # not an ASCII digit
+        "confirm:abc:1",  # only a pick has an option
+        "lang_en:abc:0",
+        "pick:abc:1:2",
+    ],
+)
 def test_foreign_button_ids_are_refused(bad):
     assert decode_button(bad) is None
 
@@ -86,10 +107,10 @@ def test_telegram_drops_groups_bots_and_odd_updates():
 def test_telegram_parses_a_button_press_and_a_typed_yes_is_just_text():
     channel = Telegram(TOKEN)
     (press,) = channel.parse_update(tg_callback(f"approve:{MANDATE}"))
-    assert (press.action, press.mandate_id, press.number) == (Action.APPROVE, MANDATE, KID)
+    assert (press.action, press.ref, press.number) == (Action.APPROVE, MANDATE, KID)
     assert press.message_id == "tgcb:cb1" and press.text is None
     (typed,) = channel.parse_update(tg_message(text="yes"))
-    assert typed.action is None and typed.mandate_id is None
+    assert typed.action is None and typed.ref is None
     assert channel.parse_update(tg_callback("approve")) == []
     assert channel.parse_update(tg_callback("hack:1")) == []
 

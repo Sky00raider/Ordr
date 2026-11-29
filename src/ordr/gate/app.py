@@ -29,7 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ordr.config import Settings
-from ordr.contracts import Role, State
+from ordr.contracts import MAX_OPTIONS, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
 from ordr.gate.binding import WeakServerKey
@@ -213,7 +213,7 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "speak": message.speak and bool(row["voice"]),
                     "lang": lang,
                     "buttons": [
-                        {"action": action.value, "mandate_id": mandate_id, "label": text}
+                        {"action": action.value, "ref": mandate_id, "label": text}
                         for action, text in message.buttons
                     ],
                 }
@@ -280,7 +280,9 @@ class ActionIn(BaseModel):
 
     message_id: Annotated[str, Field(min_length=1, max_length=200)]
     action: Annotated[str, Field(min_length=1, max_length=50)]
-    mandate_id: Annotated[str, Field(min_length=1, max_length=100)]
+    # A mandate_id for an order button, a prompt_id for any other. Opaque to the bot.
+    ref: Annotated[str, Field(min_length=1, max_length=100)]
+    option: Annotated[int, Field(ge=0, lt=MAX_OPTIONS)] | None = None  # Pick only
 
 
 class AckIn(BaseModel):
@@ -299,7 +301,9 @@ async def internal_action(
     x_ordr_number: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
     actions: Actions = request.app.state.actions
-    return await actions.act(x_ordr_number or "", body.message_id, body.action, body.mandate_id)
+    return await actions.act(
+        x_ordr_number or "", body.message_id, body.action, body.ref, body.option
+    )
 
 
 @router.get("/outbox")

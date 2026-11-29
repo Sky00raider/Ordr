@@ -152,6 +152,7 @@ flowchart LR
 | `mandates` | `id`, `household_id`, `store_account`, `state`, `cart_json`, `cart_hash`, `quote_json`, `total_paise`, `max_total_paise`, `nonce` unique, `approval_sig`, `is_duplicate`, `created_at`, `expires_at`, `order_id`, `paas_id`, `reason`, `reviewed_at` |
 | `search_results` | `household_id`, `sku_id`, `spin_id`, `payload_json`, `seen_at` |
 | `defaults` | `household_id`, `phrase`, `sku_id`, `spin_id`, `pack`, `qty`, `last_confirmed` |
+| `prompts` | `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`), `payload_json`, `created_at`, `expires_at`, `used_at`. Only `used_at` may change, once. `use_prompt` is the one check for a non-order press |
 | `actions_seen` | `message_id` primary key |
 | `outbox` | `id`, `to_role`, `household_id`, `member_id` (recipient: the approver, or the mandate's asker), `kind`, `payload_json`, `sent_at` |
 | `audit_log` | `seq`, `ts`, `household_id`, `mandate_id`, `event`, `data_json`, `prev_hash`, `row_hash` |
@@ -193,8 +194,8 @@ Errors are short codes: `item_not_from_search`, `order_already_open`, `over_cap`
 
 | Call | Body | Returns |
 |---|---|---|
-| `POST /internal/action` | `{message_id, action, mandate_id}` | `{ok, code}`. Repeats return the first result's code without acting again |
-| `GET /internal/outbox` | none | `[{id, number, kind, text, speak, lang, buttons}]`, unsent rows in id order, at most 50. `buttons` is `[{action, mandate_id, label}]`, 3 at most, labels 20 characters at most |
+| `POST /internal/action` | `{message_id, action, ref, option?}` | `{ok, code}`, plus fields a prompt handler adds (Pick: the chosen option). Repeats return the first result's code without acting again. `ref` is a `mandate_id` (order buttons) or a `prompt_id` (all others). `option` is 0 to 9, Pick only |
+| `GET /internal/outbox` | none | `[{id, number, kind, text, speak, lang, buttons}]`, unsent rows in id order, at most 50. `buttons` is `[{action, ref, label, option?}]`, 3 at most, labels 20 characters at most |
 | `POST /internal/outbox/ack` | `{ids}` | `{ok}` |
 | `GET /internal/log` | none | Plain text log, no numbers. The approver gets the household's, an asker their own orders only |
 | `GET /internal/member` | none | `{member_id, role, lang, voice, label}` for the active member with the `x-ordr-number` number, else 404. The bot calls it on every message |

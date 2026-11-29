@@ -28,7 +28,7 @@
 WhatsApp only lets us start a chat if the person messaged us in the last 24 h (no templates in the demo). So:
 1. The approver sends **"add"** and shares the asker's contact card. Ordr asks for a label (typed, or a voice note transcribed).
 2. Ordr replies: "Ask {label} to send 'hi' to this number." (Voice note too if the approver has voice on.)
-3. When that number sends anything, Ordr sends an invite: voice note plus "✅ Join" / "❌ No". The press counts only from the invited number, for the current `invite_id`, within 24 h (same rules as presses on a mandate).
+3. When that number sends anything, Ordr sends an invite: voice note plus "✅ Join" / "❌ No". The invite is a `join` prompt (section 5, "Presses"). The press counts only from the invited number, for that prompt, within 24 h.
 4. After Join: "English" / "ಕನ್ನಡ" buttons, then "🔊 Voice on" / "Text only".
 5. The approver gets "{label} joined." The approver can send **"remove"** to remove an asker.
 
@@ -53,11 +53,17 @@ No asker ever has to type a code.
 - The voice note says what each button does: "Tap the green tick to confirm. Tap the red cross to stop."
 - Saying or typing "yes" still never counts (rule 2). The voice note tells them to tap.
 
+**Presses: one mechanism for every button (P1).**
+- Every press carries an opaque `ref`. For an order button (Confirm, Approve, Pay, ...) `ref` is the `mandate_id`, as before.
+- Every other button (language, voice, join, item choice) carries a `prompt_id` from the gate's `prompts` table: `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`), `payload_json`, `created_at`, `expires_at`, `used_at`.
+- A prompt press counts only if it comes from that prompt's member (active), the prompt is not used and not expired, and the action fits the kind. Marking it used is part of the same atomic update as the change it makes. This check lives in one place in the gate (rule 6).
+- Expiry: `lang`, `voice` and `join` 24 h. `choice` 15 min, as long as the search results it came from.
+
 **Tap choices for unclear items (P1).**
 - When an item is unclear, the model asks with up to 3 options taken from its search results, plus "🎤 Say again". More than 3: a WhatsApp list (up to 10 rows). Telegram: inline buttons.
 - The model offers options through a bot-side `ask_choice` step. It only sends a question; it is not an Ordr MCP tool, so rule 4 still holds (five tools on the server).
-- Option labels are written by code from the store's product name and pack size, not by the model.
-- A choice press (`pick:{choice_id}:{n}`) goes to code, never the model, like every press (rule 2). Code checks it came from that asker and the current `choice_id`. It then tells the model a fixed sentence: "The asker chose: {store name, pack}, sku {sku_id}."
+- **The gate holds choice prompts.** The bot asks the gate to make one from the item IDs the model picked. The gate takes each option (`sku_id`, `spin_id`, label) from this household's search cache (last 15 minutes) and refuses any other. Labels are written by code from the store's product name and pack size, never by the model.
+- A choice press (`pick:{prompt_id}:{n}`) goes to code, never the model, like every press (rule 2). The gate resolves option `n` from the stored prompt, so the model never supplies the chosen ID. The bot then tells the model a fixed sentence: "The asker chose: {store name, pack}, sku {sku_id}."
 - A choice press can never Confirm, Approve or pay. `prepare_order` still refuses an item ID not seen in a search in the last 15 minutes (rule 5).
 - Two rounds of questions at most per order. After that: "Please say the order again."
 
@@ -92,11 +98,11 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | Rule | Change |
 |---|---|
 | 1. Model never supplies a checked fact | Unchanged. Household, member, address, cart come from the server |
-| 2. Presses never pass through the model | Extended: join, language and choice presses also go to code. A choice press only tells the model a fixed sentence and cannot approve anything |
+| 2. Presses never pass through the model | Extended: join, language and choice presses also go to code. A choice press only tells the model a fixed sentence, built by the gate from the stored option, and cannot approve anything |
 | 3. Code writes what people approve | Unchanged. Voice notes speak code-written text |
 | 4. Five assistant tools | Unchanged on the Ordr MCP server. `ask_choice` is a bot-side step, not a server tool |
 | 5. IDs from a search in the last 15 min | Unchanged. Queue, memory and reorder all search again |
-| 6. Presses from the right number, current ID | Extended to `invite_id` and `choice_id`. Checks use `member_id` and role |
+| 6. Presses from the right number, current ID | Extended to prompts (`join`, `lang`, `voice`, `choice`): the prompt's own active member, unused, unexpired, right kind, checked in one place. Checks use `member_id` and role |
 | 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
 | 8. Re-read and check after approval | Unchanged |
 | 9. Re-read the order, no blind retry | Unchanged |

@@ -87,7 +87,7 @@ def test_a_button_reply_is_handled_as_a_press():
     body = payload([reply])
     assert post(client, body, sign(body)).status_code == 200
     (got,) = pipeline.handled
-    assert got.action.value == "approve" and got.mandate_id == MANDATE and got.text is None
+    assert got.action.value == "approve" and got.ref == MANDATE and got.text is None
 
 
 def test_a_status_only_payload_gets_200_and_nothing_is_handled():

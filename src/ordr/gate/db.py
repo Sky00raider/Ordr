@@ -19,6 +19,10 @@ Rules kept here:
 - Each mandate belongs to the asker who made it (`asker_id`, fixed for life). Each outbox row
   names its recipient (`member_id`), worked out from the role when it is written.
 - Phase 2 agent keys will be one new table linked to `members(member_id)`. Nothing here changes.
+- Every button that is not about an order (language, voice, join, item choice) carries a
+  `prompt_id`. `use_prompt` is the one place such a press is checked: the prompt's own active
+  member, not used, not expired, an action that fits its kind. Marking it used is the same
+  atomic update, so a prompt counts once. Only `used_at` may ever change, and only once.
 """
 
 import hashlib
@@ -34,8 +38,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ordr.contracts import TRANSITIONS, Role, State
+from ordr.contracts import PROMPT_ACTIONS, TRANSITIONS, Action, PromptKind, Role, State
 
+# How long a prompt's buttons work. A choice lives as long as the search results it came from.
+PROMPT_TTL: dict[PromptKind, timedelta] = {
+    PromptKind.LANG: timedelta(hours=24),
+    PromptKind.VOICE: timedelta(hours=24),
+    PromptKind.JOIN: timedelta(hours=24),
+    PromptKind.CHOICE: timedelta(minutes=15),
+}
 MAX_ASKERS = 5
 MAX_LABEL = 40  # characters, after whitespace is collapsed
 MAX_NUMBER_DIGITS = 20
@@ -75,6 +86,10 @@ def iso(moment: datetime) -> str:
 
 def _open_list() -> str:
     return ", ".join(f"'{s.value}'" for s in sorted(OPEN_STATES))
+
+
+def _kind_list() -> str:
+    return ", ".join(f"'{k.value}'" for k in PromptKind)
 
 
 def _guard_trigger(name: str, columns: Sequence[str], move: tuple[State, State]) -> str:
@@ -124,6 +139,21 @@ WHEN NEW.role = '{Role.PARENT.value}' AND NEW.active = 1 AND OLD.active = 0 AND 
     SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
     AND role = '{Role.PARENT.value}' AND active = 1) >= {MAX_ASKERS}
 BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
+CREATE TABLE IF NOT EXISTS prompts (
+    prompt_id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(member_id),
+    kind TEXT NOT NULL CHECK (kind IN ({_kind_list()})),
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+);
+CREATE TRIGGER IF NOT EXISTS prompt_fixed BEFORE UPDATE ON prompts
+WHEN NEW.prompt_id IS NOT OLD.prompt_id OR NEW.member_id IS NOT OLD.member_id
+  OR NEW.kind IS NOT OLD.kind OR NEW.payload_json IS NOT OLD.payload_json
+  OR NEW.created_at IS NOT OLD.created_at OR NEW.expires_at IS NOT OLD.expires_at
+  OR (OLD.used_at IS NOT NULL AND NEW.used_at IS NOT OLD.used_at)
+BEGIN SELECT RAISE(ABORT, 'prompt_fixed: column is fixed'); END;
 CREATE TABLE IF NOT EXISTS mandates (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL REFERENCES households(id),
@@ -492,6 +522,93 @@ def approver_of(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | No
         "SELECT * FROM members WHERE household_id = ? AND role = ? AND active = 1",
         (household_id, Role.KID.value),
     ).fetchone()
+
+
+# ----- prompts -----------------------------------------------------------------------------
+
+
+def create_prompt(
+    conn: sqlite3.Connection,
+    member_id: str,
+    kind: PromptKind,
+    payload: Mapping[str, Any] | None = None,
+    now: datetime | None = None,
+) -> str:
+    """A prompt for one active member. Returns its random prompt_id, the ref of its buttons.
+
+    `payload` is written by code only (for a choice: the options taken from this household's
+    search cache). It is fixed once written.
+    """
+    assert conn.in_transaction, "prompts are written inside a transaction"
+    if not isinstance(kind, PromptKind):
+        raise ValueError("unknown prompt kind")
+    member = get_member(conn, member_id) if isinstance(member_id, str) else None
+    if member is None or not member["active"]:
+        raise ValueError("prompts are for active members only")
+    now = now or utc_now()
+    prompt_id = secrets.token_hex(16)
+    conn.execute(
+        "INSERT INTO prompts (prompt_id, member_id, kind, payload_json, created_at, expires_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            prompt_id,
+            member_id,
+            kind.value,
+            _json(payload or {}),
+            iso(now),
+            iso(now + PROMPT_TTL[kind]),
+        ),
+    )
+    append_audit(
+        conn,
+        member["household_id"],
+        None,
+        "prompt_created",
+        {"prompt_id": prompt_id, "kind": kind.value},
+        now,
+    )
+    return prompt_id
+
+
+def use_prompt(
+    conn: sqlite3.Connection,
+    prompt_id: str,
+    member_id: str,
+    action: Action,
+    now: datetime | None = None,
+) -> sqlite3.Row | None:
+    """The one check for a prompt press (rule 6). Returns the prompt row, now used, or None.
+
+    It counts only if the prompt belongs to this member, the member is active, the prompt is
+    not used and not expired, and the action fits its kind. Marking it used is this one
+    update, so two presses cannot both count. Call inside the transaction that also makes
+    the change the press asks for, so the change and the use stand or fall together.
+    """
+    assert conn.in_transaction, "a prompt is used inside the transaction of its change"
+    kind = PROMPT_ACTIONS.get(action) if isinstance(action, Action) else None
+    if kind is None or not isinstance(prompt_id, str) or not isinstance(member_id, str):
+        return None
+    now = now or utc_now()
+    stamp = iso(now)
+    cursor = conn.execute(
+        "UPDATE prompts SET used_at = ? WHERE prompt_id = ? AND member_id = ? AND kind = ? "
+        "AND used_at IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM members m "
+        "WHERE m.member_id = prompts.member_id AND m.active = 1)",
+        (stamp, prompt_id, member_id, kind.value, stamp),
+    )
+    if cursor.rowcount != 1:
+        return None
+    row = conn.execute("SELECT * FROM prompts WHERE prompt_id = ?", (prompt_id,)).fetchone()
+    member = get_member(conn, member_id)
+    append_audit(
+        conn,
+        member["household_id"],
+        None,
+        "prompt_used",
+        {"prompt_id": prompt_id, "kind": kind.value, "action": action.value, "by": member_id},
+        now,
+    )
+    return row
 
 
 # ----- mandates ----------------------------------------------------------------------------

@@ -15,7 +15,7 @@ MANDATE = "11111111-2222-3333-4444-555555555555"
 
 
 def press(action: Action, who: str = PARENT, mid: str = "m1", mandate: str = MANDATE) -> Incoming:
-    return Incoming(message_id=mid, number=who, action=action, mandate_id=mandate)
+    return Incoming(message_id=mid, number=who, action=action, ref=mandate)
 
 
 def text(body: str, who: str = PARENT, mid: str = "t1") -> Incoming:
@@ -63,6 +63,7 @@ class FakeGate:
 
     def __init__(self) -> None:
         self.acts: list[tuple[str, str, str, str]] = []
+        self.options: list[int | None] = []
         self.act_result: dict[str, Any] = {"ok": True, "code": "confirmed"}
         self.act_error: Exception | None = None
         self.rows: list[dict[str, Any]] = []
@@ -92,8 +93,11 @@ class FakeGate:
         self.member_error = False
         self.member_calls: list[str] = []
 
-    async def act(self, number: str, message_id: str, action: str, mandate_id: str) -> dict:
-        self.acts.append((number, message_id, action, mandate_id))
+    async def act(
+        self, number: str, message_id: str, action: str, ref: str, option: int | None = None
+    ) -> dict:
+        self.acts.append((number, message_id, action, ref))
+        self.options.append(option)
         if self.act_error is not None:
             raise self.act_error
         return self.act_result

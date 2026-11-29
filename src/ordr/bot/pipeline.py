@@ -100,10 +100,12 @@ class Pipeline:
     # ----- presses ----------------------------------------------------------------------
 
     async def _press(self, inc: Incoming, number: str) -> None:
-        if not inc.mandate_id:
+        if not inc.ref:
             return
         try:
-            result = await self.gate.act(number, inc.message_id, inc.action.value, inc.mandate_id)
+            result = await self.gate.act(
+                number, inc.message_id, inc.action.value, inc.ref, inc.option
+            )
         except GateUnavailable:
             await self._say(number, texts.GATE_DOWN)
             return
