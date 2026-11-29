@@ -500,9 +500,7 @@ async def test_kid_voice_note_never_downloads_or_reaches_stt(seen):
     pipeline = Pipeline(
         seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
     )
-    await pipeline.handle(
-        Incoming(message_id="v6", number=KID, audio=b"", audio_id="media_kid")
-    )
+    await pipeline.handle(Incoming(message_id="v6", number=KID, audio=b"", audio_id="media_kid"))
     assert channel.downloads == []
     assert stt.calls == []
     assert channel.texts(KID) == [texts.KID_TEXT["en"]]
@@ -527,9 +525,7 @@ async def test_parent_ogg_opus_over_60s_without_duration_is_refused_without_stt(
     pipeline = Pipeline(
         seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
     )
-    await pipeline.handle(
-        Incoming(message_id="v8", number=PARENT, audio=b"", audio_id="media_65s")
-    )
+    await pipeline.handle(Incoming(message_id="v8", number=PARENT, audio=b"", audio_id="media_65s"))
     assert stt.calls == []
     assert channel.texts(PARENT) == [texts.VOICE_TOO_LONG["en"]]
 
@@ -546,9 +542,7 @@ async def test_download_error_distinguishes_too_large_from_other_errors(seen):
     )
 
     channel.download_error = AudioTooLarge()
-    await pipeline.handle(
-        Incoming(message_id="v9", number=PARENT, audio=b"", audio_id="media_big")
-    )
+    await pipeline.handle(Incoming(message_id="v9", number=PARENT, audio=b"", audio_id="media_big"))
     assert channel.texts(PARENT)[-1] == texts.VOICE_TOO_LONG["en"]
 
     channel.download_error = ChannelError("meta media lookup answered 404", permanent=True)

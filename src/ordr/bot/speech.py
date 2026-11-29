@@ -152,9 +152,7 @@ def split_ogg_opus(data: bytes, chunk_seconds: int = MAX_CHUNK_SECONDS) -> list[
     for idx, page in enumerate(pages):
         if idx == 0:
             header_pages.append(page)
-        elif in_headers and (
-            page[5].startswith(b"OpusTags") or (page[0] & 0x01) or page[1] == 0
-        ):
+        elif in_headers and (page[5].startswith(b"OpusTags") or (page[0] & 0x01) or page[1] == 0):
             header_pages.append(page)
         else:
             in_headers = False
