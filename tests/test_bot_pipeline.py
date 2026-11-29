@@ -416,3 +416,44 @@ async def test_an_askers_contact_card_reaches_neither_the_model_nor_the_command_
     pipeline, gate, channel, _ = make(seen)
     await pipeline.handle(Incoming(message_id="a1", number=PARENT, contact="919800000077"))
     assert gate.commands == [] and gate.asks == [] and channel.sent == []
+
+
+async def test_pick_press_sends_fixed_sentence_to_model_and_say_again_resets(seen):
+    llm = FakeReplier(answer=None)
+    gate = FakeGate()
+    gate.act_result = {
+        "ok": True,
+        "code": "picked",
+        "name": "Nandini Toned Milk",
+        "pack": "500 ml",
+        "sku_id": "sku_nandini_toned_500ml",
+        "spin_id": "spin_nandini_toned_500ml",
+    }
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
+
+    await pipeline.handle(
+        Incoming(message_id="pk1", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
+    )
+    assert llm.calls == [
+        (PARENT, "The asker chose: Nandini Toned Milk, 500 ml, sku sku_nandini_toned_500ml.")
+    ]
+
+    gate.act_result = {"ok": True, "code": "say_again"}
+    await pipeline.handle(
+        Incoming(message_id="sa1", number=PARENT, action=Action.SAY_AGAIN, ref="c" * 32)
+    )
+    assert llm.reset_calls == [PARENT]
+    assert channel.texts(PARENT) == [texts.SAY_ORDER_AGAIN["en"]]
+
+
+async def test_stale_pick_press_sends_button_stale_and_never_reaches_model(seen):
+    gate = FakeGate()
+    gate.act_result = {"ok": False, "code": "not_current"}
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier())
+
+    await pipeline.handle(
+        Incoming(message_id="pk2", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
+    )
+    assert channel.texts(PARENT) == [texts.BUTTON_STALE["en"]]

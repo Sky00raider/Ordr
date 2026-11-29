@@ -252,3 +252,73 @@ def test_the_mcp_call_log_holds_only_name_time_and_result(tmp_path):
     assert set(entry) == {"ts", "tool", "ms", "ok"}
     assert entry["tool"] == "search_products" and entry["ok"] is True
     CallLog(None).write("x", 0.0, True)  # no path: does nothing
+
+
+async def test_ask_choice_builds_gate_buttons_and_enforces_two_round_limit():
+    from ordr.bot.llm import ASK_CHOICE_TOOL
+    from ordr.contracts import Action
+
+    choices_called: list[tuple[str, list[dict[str, str]]]] = []
+
+    async def create_choice(number: str, items: list[dict[str, str]]) -> dict:
+        choices_called.append((number, items))
+        return {
+            "ok": True,
+            "code": "created",
+            "prompt_id": "p" * 32,
+            "options": [
+                {"option": i, "label": f"Gate {it['sku_id']}", "name": "Milk", "pack": "500 ml"}
+                for i, it in enumerate(items)
+            ],
+        }
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c1",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "s1", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response([text_block("500 ml or 1 L?")], "end_turn"),
+            response([text_block("Which brand?")], "end_turn"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        create_choice=create_choice,
+    )
+
+    r1 = await llm.respond(PARENT, "milk", "en")
+    assert client.requests[0]["tools"][-1] == ASK_CHOICE_TOOL
+    assert r1.text == "Which milk?"
+    assert r1.buttons is not None
+    assert [(b.action, b.label, b.option) for b in r1.buttons] == [
+        (Action.PICK, "Gate s1", 0),
+        (Action.PICK, "Gate s2", 1),
+        (Action.SAY_AGAIN, "🎤 Say again", None),
+    ]
+    assert len(choices_called) == 1
+
+    # Round 2: plain question is still allowed
+    r2 = await llm.respond(PARENT, "Nandini", "en")
+    assert r2.text == "500 ml or 1 L?"
+
+    # Round 3: exceeds MAX_QUESTION_ROUNDS (2) -> reset + SAY_ORDER_AGAIN
+    r3 = await llm.respond(PARENT, "maybe", "en")
+    assert r3.text == texts.SAY_ORDER_AGAIN["en"]
+    assert r3.buttons is None

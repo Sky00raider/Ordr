@@ -119,3 +119,33 @@ async def test_an_unexpected_error_in_a_round_does_not_stop_the_loop():
         await asyncio.sleep(0.02)
     task.cancel()
     assert gate.acked == [1]
+
+
+async def test_outbox_routes_more_than_three_buttons_to_send_list():
+    from bot_fakes import FakeChannel, FakeGate, row
+
+    from ordr.bot.outbox import Outbox
+
+    gate = FakeGate()
+    channel = FakeChannel()
+    prompt_id = "r" * 32
+    gate.rows = [
+        row(
+            1,
+            KID,
+            "Choose who to remove:",
+            buttons=[
+                {
+                    "action": "remove_member",
+                    "ref": prompt_id,
+                    "label": f"❌ {i + 1}. A",
+                    "option": i,
+                }
+                for i in range(4)
+            ],
+            kind="remove_choose",
+        )
+    ]
+    assert await Outbox(gate, channel).tick() is True
+    assert channel.sent[0][0] == "list"
+    assert len(channel.sent[0][3]) == 4

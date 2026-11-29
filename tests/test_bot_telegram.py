@@ -252,3 +252,24 @@ def test_telegram_takes_the_user_id_from_a_shared_contact_never_the_phone_number
     ):
         (got,) = channel.parse_update(tg_contact(missing))
         assert got.contact == ""
+
+
+async def test_telegram_send_list_stacks_inline_buttons_one_per_row():
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"ok": True, "result": {}})
+
+    tg = tg_client(handler)
+    prompt_id = "p" * 32
+    rows = [Button(Action.PICK, prompt_id, f"Milk {i}", i) for i in range(4)]
+    await tg.send_list(PARENT, "Which milk?", rows)
+    keyboard = sent[0]["reply_markup"]["inline_keyboard"]
+    assert len(keyboard) == 4
+    assert all(len(row) == 1 for row in keyboard)
+
+    with pytest.raises(ChannelError):
+        await tg.send_list(
+            PARENT, "x", [Button(Action.PICK, prompt_id, f"M{i}", i) for i in range(11)]
+        )

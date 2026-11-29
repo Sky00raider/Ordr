@@ -48,6 +48,12 @@ class FakeChannel:
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         raise ChannelError("no voice", permanent=True)
 
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        self._maybe_fail(number)
+        self.sent.append(("list", number, text, list(buttons)))
+
     def verify(self, headers: dict[str, str], body: bytes) -> bool:
         return True
 
@@ -96,6 +102,8 @@ class FakeGate:
         self.ask_error = False
         self.commands: list[tuple[str, str | None, str | None]] = []
         self.command_code = "not_command"
+        self.choices: list[tuple[str, list[dict[str, str]]]] = []
+        self.choice_result: dict[str, Any] | None = None
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -139,6 +147,26 @@ class FakeGate:
         self.commands.append((number, text, contact))
         return {"ok": self.command_code != "not_command", "code": self.command_code}
 
+    async def create_choice(self, number: str, items: list[dict[str, str]]) -> dict[str, Any]:
+        self.choices.append((number, list(items)))
+        if self.choice_result is not None:
+            return self.choice_result
+        return {
+            "ok": True,
+            "code": "created",
+            "prompt_id": "c" * 32,
+            "options": [
+                {
+                    "option": i,
+                    "label": f"Item {i + 1}",
+                    "name": f"Item {i + 1}",
+                    "pack": "500 ml",
+                    "sku_id": it["sku_id"],
+                }
+                for i, it in enumerate(items)
+            ],
+        }
+
 
 class FakeReplier:
     """The model side of the pipeline. `gate` makes `reply` wait until set. `boom` raises."""
@@ -151,6 +179,10 @@ class FakeReplier:
         self.gate: asyncio.Event | None = None
         self.finished = 0
         self.boom = False
+        self.reset_calls: list[str] = []
+
+    def reset(self, number: str) -> None:
+        self.reset_calls.append(number)
 
     async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
         self.calls.append((number, text))
