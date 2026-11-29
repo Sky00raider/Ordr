@@ -3,11 +3,13 @@
 Order of work for every message, no exceptions:
 1. The gate says who the number is (`/internal/member`), on every message. Unknown or removed:
    dropped. Gate down: dropped and logged. A repeated message ID: dropped (the bot's own SQLite).
+   Invited (row 3): any message only asks the gate for the Join buttons. Never the model.
 2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
    checks the member, role and mandate again itself.
 3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone: the gate shows the buttons. Never
    the model, and the word itself changes nothing.
-4. Approver's text: "log" or a fixed reply. Never the model.
+4. Approver's text or contact card: "log", else the gate's command step ("add", a contact,
+   the label for a pending add, "remove"), else a fixed reply. Never the model.
 5. Asker's voice: a fixed reply for now.
 6. Asker's text: the model, in the asker's own language, one message at a time per person, in
    arrival order.
@@ -84,7 +86,9 @@ class Pipeline:
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
             kind = texts.ask_kind(inc.text)
-            if kind is not None:
+            if member.get("status") == "invited":  # only the Join buttons, whatever they sent
+                await self._ask(number, "join", _lang(member))
+            elif kind is not None:
                 await self._ask(number, kind, _lang(member))
             elif member["role"] == "kid":
                 await self._kid_message(inc, number, _lang(member))
@@ -100,6 +104,8 @@ class Pipeline:
             log.error("member lookup failed; message dropped")
             return None
         if member is None or member.get("role") not in ("parent", "kid"):
+            return None
+        if member.get("status", "active") not in ("active", "invited"):
             return None
         return member
 
@@ -136,6 +142,17 @@ class Pipeline:
     # ----- the kid ----------------------------------------------------------------------
 
     async def _kid_message(self, inc: Incoming, number: str, lang: str) -> None:
+        if inc.contact is not None or (
+            inc.text is not None and inc.text.strip() and inc.text.strip().lower() != "log"
+        ):
+            try:
+                result = await self.gate.command(number, text=inc.text, contact=inc.contact)
+            except GateUnavailable:
+                await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+                return
+            if not isinstance(result, dict) or result.get("code") == "not_command":
+                await self._say(number, texts.pick(texts.KID_TEXT, lang))
+            return  # anything else: the gate's outbox replies
         if inc.text is not None and inc.text.strip().lower() == "log":
             try:
                 text = await self.gate.log(number)

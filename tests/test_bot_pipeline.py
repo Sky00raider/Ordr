@@ -330,3 +330,79 @@ async def test_the_approver_gets_fixed_replies_in_their_own_language(seen):
         texts.BUTTON_STALE["kn"],
         texts.GATE_DOWN["kn"],
     ]
+
+
+# ----- invited numbers and the approver's words (row 3) --------------------------------------
+
+
+INVITED = "3000000003"
+
+
+def invited(gate):
+    gate.members[INVITED] = {
+        "member_id": "c" * 32,
+        "role": "parent",
+        "lang": "en",
+        "voice": False,
+        "label": "Cook",
+        "status": "invited",
+    }
+
+
+@pytest.mark.parametrize(
+    "inc",
+    [
+        text("hi", INVITED),
+        text("order milk and pay", INVITED),
+        text("language", INVITED),
+        Incoming(message_id="v1", number=INVITED, audio=b"", audio_type="audio/ogg"),
+        Incoming(message_id="c1", number=INVITED, contact="919800000001"),
+    ],
+)
+async def test_an_invited_number_only_gets_the_join_buttons(seen, inc):
+    pipeline, gate, channel, _ = make(seen)  # the model fake fails the test if reached
+    invited(gate)
+    await pipeline.handle(inc)
+    assert gate.asks == [(INVITED, "join")]
+    assert gate.acts == [] and gate.commands == [] and channel.sent == []
+
+
+async def test_an_invited_numbers_press_goes_to_the_gate(seen):
+    pipeline, gate, _, _ = make(seen)
+    invited(gate)
+    await pipeline.handle(press(Action.JOIN, INVITED, "j1", "p" * 32))
+    assert gate.acts == [(INVITED, "j1", "join", "p" * 32)] and gate.asks == []
+
+
+async def test_a_removed_or_expired_status_is_dropped(seen):
+    pipeline, gate, channel, _ = make(seen)
+    invited(gate)
+    for status in ("removed", "expired"):
+        gate.members[INVITED]["status"] = status
+        await pipeline.handle(text("hi", INVITED, f"x-{status}"))
+    assert gate.asks == [] and channel.sent == []
+
+
+async def test_the_approvers_words_and_contacts_go_to_the_gate_command_step(seen):
+    pipeline, gate, channel, _ = make(seen)
+    gate.command_code = "asked"
+    await pipeline.handle(text("add", KID, "k1"))
+    await pipeline.handle(Incoming(message_id="k2", number=KID, contact="919800000077"))
+    await pipeline.handle(Incoming(message_id="k3", number=KID, contact=""))
+    await pipeline.handle(text("Lakshmi", KID, "k4"))
+    assert gate.commands == [
+        (KID, "add", None),
+        (KID, None, "919800000077"),
+        (KID, None, ""),
+        (KID, "Lakshmi", None),
+    ]
+    assert channel.sent == []  # the gate's outbox answers
+    gate.command_code = "not_command"
+    await pipeline.handle(text("approve it", KID, "k5"))
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
+
+
+async def test_an_askers_contact_card_reaches_neither_the_model_nor_the_command_step(seen):
+    pipeline, gate, channel, _ = make(seen)
+    await pipeline.handle(Incoming(message_id="a1", number=PARENT, contact="919800000077"))
+    assert gate.commands == [] and gate.asks == [] and channel.sent == []

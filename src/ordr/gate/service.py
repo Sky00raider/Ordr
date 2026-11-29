@@ -97,7 +97,7 @@ class Caller:
 
 def caller_for(member: sqlite3.Row | None) -> Caller:
     """An active asker only. Approvers act by buttons, never through the tools."""
-    if member is None or not member["active"] or member["role"] != Role.PARENT.value:
+    if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
         raise AccessDenied
     return Caller(member["household_id"], member["member_id"], Role(member["role"]))
 

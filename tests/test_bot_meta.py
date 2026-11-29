@@ -226,3 +226,30 @@ async def test_meta_send_errors_say_the_status_and_nothing_secret():
     with pytest.raises(ChannelError) as info:
         await meta_client(broken).send_text(PARENT, "hello")
     assert "meta-token" not in str(info.value)
+
+
+# ----- shared contact cards (row 3) ------------------------------------------------------------
+
+
+def wa_contact(phones, mid="wamid.K", count=1):
+    card = {"name": {"formatted_name": "Amma"}, "phones": phones}
+    return {"from": KID, "id": mid, "type": "contacts", "contacts": [card] * count}
+
+
+async def test_meta_takes_the_wa_id_from_a_shared_contact_never_the_typed_number():
+    phone = {"phone": "+91 98000 00077", "wa_id": "919800000077", "type": "CELL"}
+    (got,) = await meta_client().parse(wa_payload([wa_contact([phone])]))
+    assert (got.number, got.contact, got.text, got.action) == (KID, "919800000077", None, None)
+    cases = [
+        wa_contact([{"phone": "+91 98000 00077", "type": "CELL"}], "wamid.L"),  # not on WhatsApp
+        wa_contact([], "wamid.M"),
+        wa_contact([phone], "wamid.N", count=2),  # two people: which one?
+        wa_contact([phone, {**phone, "wa_id": "919800000078"}], "wamid.O"),
+    ]
+    got = await meta_client().parse(wa_payload(cases))
+    assert [(i.message_id, i.contact) for i in got] == [
+        ("wamid.L", ""),
+        ("wamid.M", ""),
+        ("wamid.N", ""),
+        ("wamid.O", ""),
+    ]

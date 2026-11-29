@@ -30,6 +30,10 @@ class GateApi(Protocol):
 
     async def ask(self, number: str, kind: str) -> dict[str, Any]: ...
 
+    async def command(
+        self, number: str, *, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -96,6 +100,13 @@ class HttpGate:
     async def ask(self, number: str, kind: str) -> dict[str, Any]:
         """Ask the gate to show this member the language ("lang") or voice ("voice") buttons."""
         return _json(await self._request("POST", "/ask", number=number, json={"kind": kind}))
+
+    async def command(
+        self, number: str, *, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]:
+        """The approver's text or shared contact. The gate answers through its outbox."""
+        body = {"text": text} if contact is None else {"contact": contact}
+        return _json(await self._request("POST", "/command", number=number, json=body))
 
     async def close(self) -> None:
         await self._client.aclose()

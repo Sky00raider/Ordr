@@ -94,6 +94,8 @@ class FakeGate:
         self.member_calls: list[str] = []
         self.asks: list[tuple[str, str]] = []
         self.ask_error = False
+        self.commands: list[tuple[str, str | None, str | None]] = []
+        self.command_code = "not_command"
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -130,6 +132,12 @@ class FakeGate:
             raise GateUnavailable("down")
         self.asks.append((number, kind))
         return {"ok": True, "code": "asked"}
+
+    async def command(
+        self, number: str, *, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]:
+        self.commands.append((number, text, contact))
+        return {"ok": self.command_code != "not_command", "code": self.command_code}
 
 
 class FakeReplier:

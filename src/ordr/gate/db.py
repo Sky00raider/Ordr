@@ -13,17 +13,21 @@ Rules kept here:
 - Every move to NEEDS_REVIEW queues `needs_review` to both people, in the same transaction.
 - Transactions start with BEGIN IMMEDIATE and never stay open across a store call.
 - Money is whole paise. Times are UTC, fixed-width ISO text, so text order is time order.
-- People are `members`: one active approver (`kid`) per household, at most MAX_ASKERS active
-  askers (`parent`), and an active number in one household only. A member's id, household, role
-  and number never change. Removing someone sets `active` to 0; the row stays for the log.
+- People are `members`, each with one `status`: invited, active, removed or expired. One active
+  approver (`kid`) per household. At most MAX_ASKERS askers (`parent`) invited or active, and a
+  number invited or active in one household only, so an invite holds its place. Labels are
+  unique in a household (case blind). A member's id, household, role, number and created_at
+  never change; joined_at is set once, on joining. Status moves only invited to active, removed
+  or expired, and active to removed (trigger). Rows stay for the log.
 - Each mandate belongs to the asker who made it (`asker_id`, fixed for life). Each outbox row
   names its recipient (`member_id`), worked out from the role when it is written.
 - Phase 2 agent keys will be one new table linked to `members(member_id)`. Nothing here changes.
 - Every button that is not about an order (language, voice, join, item choice) carries a
-  `prompt_id`. `use_prompt` is the one place such a press is checked: the prompt's own active
-  member, not used, not expired, the newest of its kind for that member, an action that fits
-  its kind. Marking it used is the same atomic update, so a prompt counts once. Only `used_at`
-  may ever change, and only once.
+  `prompt_id`. `use_prompt` is the one place such a press is checked: the prompt's own member
+  (invited for a join prompt, active for every other kind), not used, not expired, the newest
+  of its kind for that member, an action that fits its kind. An add prompt is answered by the
+  approver's next text instead (`use_text_prompt`, the same checks). Marking it used is the
+  same atomic update, so a prompt counts once. Only `used_at` may ever change, and only once.
 - A member's own settings (`lang`, `voice`) change only through their own prompt press, in
   the same transaction as `use_prompt`, with an audit row.
 """
@@ -41,7 +45,15 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from ordr.contracts import PROMPT_ACTIONS, TRANSITIONS, Action, PromptKind, Role, State
+from ordr.contracts import (
+    PROMPT_ACTIONS,
+    TEXT_KINDS,
+    TRANSITIONS,
+    Action,
+    PromptKind,
+    Role,
+    State,
+)
 
 # How long a prompt's buttons work. A choice lives as long as the search results it came from.
 PROMPT_TTL: dict[PromptKind, timedelta] = {
@@ -49,6 +61,8 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.VOICE: timedelta(hours=24),
     PromptKind.JOIN: timedelta(hours=24),
     PromptKind.CHOICE: timedelta(minutes=15),
+    PromptKind.ADD: timedelta(minutes=15),
+    PromptKind.REMOVE: timedelta(minutes=15),
 }
 MAX_ASKERS = 5
 MAX_LABEL = 40  # characters, after whitespace is collapsed
@@ -121,26 +135,32 @@ CREATE TABLE IF NOT EXISTS members (
     number TEXT NOT NULL CHECK (length(number) BETWEEN 1 AND {MAX_NUMBER_DIGITS}),
     lang TEXT NOT NULL CHECK (lang IN ('en', 'kn')),
     voice INTEGER NOT NULL CHECK (voice IN (0, 1)),
-    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
-    joined_at TEXT NOT NULL
+    status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'removed', 'expired')),
+    created_at TEXT NOT NULL,
+    joined_at TEXT,
+    CHECK ((status = 'invited') = (joined_at IS NULL) OR status IN ('removed', 'expired'))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS one_approver ON members(household_id)
-    WHERE role = '{Role.KID.value}' AND active = 1;
-CREATE UNIQUE INDEX IF NOT EXISTS one_household_per_number ON members(number) WHERE active = 1;
+    WHERE role = '{Role.KID.value}' AND status = 'active';
+CREATE UNIQUE INDEX IF NOT EXISTS one_household_per_number ON members(number)
+    WHERE status IN ('invited', 'active');
+CREATE UNIQUE INDEX IF NOT EXISTS one_label ON members(household_id, lower(label))
+    WHERE status IN ('invited', 'active');
 CREATE TRIGGER IF NOT EXISTS member_fixed BEFORE UPDATE ON members
 WHEN NEW.member_id IS NOT OLD.member_id OR NEW.household_id IS NOT OLD.household_id
   OR NEW.role IS NOT OLD.role OR NEW.number IS NOT OLD.number
-  OR NEW.joined_at IS NOT OLD.joined_at
+  OR NEW.created_at IS NOT OLD.created_at
+  OR (OLD.joined_at IS NOT NULL AND NEW.joined_at IS NOT OLD.joined_at)
 BEGIN SELECT RAISE(ABORT, 'member_fixed: column is fixed'); END;
+CREATE TRIGGER IF NOT EXISTS member_status BEFORE UPDATE OF status ON members
+WHEN NEW.status IS NOT OLD.status AND NOT (
+    (OLD.status = 'invited' AND NEW.status IN ('active', 'removed', 'expired'))
+    OR (OLD.status = 'active' AND NEW.status = 'removed'))
+BEGIN SELECT RAISE(ABORT, 'member_status: not an allowed move'); END;
 CREATE TRIGGER IF NOT EXISTS max_askers_insert BEFORE INSERT ON members
-WHEN NEW.role = '{Role.PARENT.value}' AND NEW.active = 1 AND (
+WHEN NEW.role = '{Role.PARENT.value}' AND NEW.status IN ('invited', 'active') AND (
     SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
-    AND role = '{Role.PARENT.value}' AND active = 1) >= {MAX_ASKERS}
-BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
-CREATE TRIGGER IF NOT EXISTS max_askers_update BEFORE UPDATE OF active ON members
-WHEN NEW.role = '{Role.PARENT.value}' AND NEW.active = 1 AND OLD.active = 0 AND (
-    SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
-    AND role = '{Role.PARENT.value}' AND active = 1) >= {MAX_ASKERS}
+    AND role = '{Role.PARENT.value}' AND status IN ('invited', 'active')) >= {MAX_ASKERS}
 BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
 CREATE TABLE IF NOT EXISTS prompts (
     prompt_id TEXT PRIMARY KEY,
@@ -385,10 +405,13 @@ def recipient(
 def enqueue_to(
     conn: sqlite3.Connection, member_id: str, kind: str, payload: Mapping[str, Any]
 ) -> None:
-    """A message to one active member, not about an order (language, voice, join)."""
+    """A message to one member, not about an order (language, voice, join, add, remove).
+
+    Active members only, except `join_invite`, which goes to the invited member."""
     member = get_member(conn, member_id)
-    if member is None or not member["active"]:
-        raise RuntimeError("messages go to active members only")
+    wanted = "invited" if kind == "join_invite" else "active"
+    if member is None or member["status"] != wanted:
+        raise RuntimeError("this message cannot go to this member")
     conn.execute(
         "INSERT INTO outbox (to_role, household_id, member_id, kind, payload_json) "
         "VALUES (?, ?, ?, ?, ?)",
@@ -466,11 +489,13 @@ def add_member(
     lang: str,
     voice: bool,
     now: datetime | None = None,
+    invited: bool = False,
 ) -> str:
-    """Add one active member inside a transaction. Returns the new random `member_id`.
+    """Add one member inside a transaction. Returns the new random `member_id`.
 
+    Active at once (setup), or `invited`: an asker who becomes active only by tapping Join.
     Raises MemberError: bad_role, bad_lang, bad_number, bad_label, no_household,
-    approver_exists, too_many_askers, number_taken.
+    approver_exists, too_many_askers, number_taken, label_taken.
     """
     assert conn.in_transaction, "members are added inside a transaction"
     if not isinstance(role, Role):
@@ -480,16 +505,34 @@ def add_member(
     number, label = clean_number(number), clean_label(label)
     if get_household(conn, household_id) is None:
         raise MemberError("no_household")
+    if invited and role is not Role.PARENT:
+        raise MemberError("bad_role")
+    if member_for_number(conn, number, invited=True) is not None:
+        raise MemberError("number_taken")
     now = now or utc_now()
     member_id = secrets.token_hex(16)
+    status = "invited" if invited else "active"
     try:
         conn.execute(
             "INSERT INTO members (member_id, household_id, role, label, number, lang, voice, "
-            "active, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
-            (member_id, household_id, role.value, label, number, lang, int(bool(voice)), iso(now)),
+            "status, created_at, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                member_id,
+                household_id,
+                role.value,
+                label,
+                number,
+                lang,
+                int(bool(voice)),
+                status,
+                iso(now),
+                None if invited else iso(now),
+            ),
         )
     except sqlite3.IntegrityError as exc:
         text = str(exc)
+        if "one_label" in text:
+            raise MemberError("label_taken") from exc
         if "max_askers" in text:
             raise MemberError("too_many_askers") from exc
         if "members.household_id" in text:
@@ -498,27 +541,77 @@ def add_member(
             raise MemberError("number_taken") from exc
         raise
     append_audit(
-        conn, household_id, None, "member_added", {"member_id": member_id, "role": role.value}, now
+        conn,
+        household_id,
+        None,
+        "member_invited" if invited else "member_added",
+        {"member_id": member_id, "role": role.value},
+        now,
     )
     return member_id
 
 
-def deactivate_member(
-    conn: sqlite3.Connection, member_id: str, now: datetime | None = None
+def _move_member(
+    conn: sqlite3.Connection,
+    member_id: str,
+    old: tuple[str, ...],
+    new: str,
+    event: str,
+    now: datetime | None,
 ) -> bool:
-    """Mark a member removed. True if this call did it. Their presses stop counting at once.
-
-    Row 3 ("remove") must also abort the asker's open mandate, with the normal Stop messages.
-    """
+    """One atomic status move with its audit row. True if this call made it."""
+    now = now or utc_now()
+    marks = ", ".join("?" for _ in old)
+    joined = ", joined_at = ?" if new == "active" else ""
+    args: list[Any] = [new, *([iso(now)] if joined else []), member_id, *old]
     cursor = conn.execute(
-        "UPDATE members SET active = 0 WHERE member_id = ? AND active = 1", (member_id,)
+        f"UPDATE members SET status = ?{joined} WHERE member_id = ? AND status IN ({marks})",  # noqa: S608
+        args,
     )
     if cursor.rowcount != 1:
         return False
     row = get_member(conn, member_id)
-    assert row is not None
-    append_audit(conn, row["household_id"], None, "member_removed", {"member_id": member_id}, now)
+    append_audit(conn, row["household_id"], None, event, {"member_id": member_id}, now)
     return True
+
+
+def remove_member(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> bool:
+    """Active or invited to removed. Their presses stop counting at once. The caller also
+    aborts an asker's open mandate (`Actions.remove_member` does both in one transaction)."""
+    return _move_member(conn, member_id, ("active", "invited"), "removed", "member_removed", now)
+
+
+def join_member(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> bool:
+    return _move_member(conn, member_id, ("invited",), "active", "member_joined", now)
+
+
+def decline_member(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> bool:
+    return _move_member(conn, member_id, ("invited",), "removed", "member_declined", now)
+
+
+INVITE_TTL = timedelta(hours=24)
+
+
+def expire_invites(db: "Database", now: datetime | None = None) -> list[str]:
+    """Invites not accepted in INVITE_TTL become expired. The approver is told. The number is
+    free again. Returns the member ids expired by this call."""
+    now = now or utc_now()
+    done: list[str] = []
+    with db.tx() as conn:
+        rows = conn.execute(
+            "SELECT member_id, household_id, label FROM members "
+            "WHERE status = 'invited' AND created_at <= ?",
+            (iso(now - INVITE_TTL),),
+        ).fetchall()
+        for row in rows:
+            if _move_member(conn, row["member_id"], ("invited",), "expired", "invite_expired", now):
+                approver = approver_of(conn, row["household_id"])
+                if approver is not None:
+                    enqueue_to(
+                        conn, approver["member_id"], "invite_expired", {"label": row["label"]}
+                    )
+                done.append(row["member_id"])
+    return done
 
 
 def set_member_setting(
@@ -545,7 +638,7 @@ def set_member_setting(
             raise ValueError("voice must be true or false")
         column, value, data = "voice", int(voice), {"voice": voice}
     cursor = conn.execute(
-        f"UPDATE members SET {column} = ? WHERE member_id = ? AND active = 1",  # noqa: S608
+        f"UPDATE members SET {column} = ? WHERE member_id = ? AND status = 'active'",  # noqa: S608
         (value, member_id),
     )
     if cursor.rowcount != 1:
@@ -560,18 +653,37 @@ def get_member(conn: sqlite3.Connection, member_id: str) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM members WHERE member_id = ?", (member_id,)).fetchone()
 
 
-def member_for_number(conn: sqlite3.Connection, number: str | None) -> sqlite3.Row | None:
-    """The active member with this number, or None. Looked up on every call and press."""
+def member_for_number(
+    conn: sqlite3.Connection, number: str | None, *, invited: bool = False
+) -> sqlite3.Row | None:
+    """The active member with this number, or None. Looked up on every call and press.
+
+    `invited=True` also finds an invited one (only the join step and the lookup use it)."""
     if not isinstance(number, str) or not number.strip():
         return None
+    statuses = "('active', 'invited')" if invited else "('active')"
     return conn.execute(
-        "SELECT * FROM members WHERE number = ? AND active = 1", (number.strip(),)
+        f"SELECT * FROM members WHERE number = ? AND status IN {statuses}",  # noqa: S608
+        (number.strip(),),
     ).fetchone()
+
+
+def is_active(member: sqlite3.Row | None) -> bool:
+    return member is not None and member["status"] == "active"
+
+
+def askers_of(conn: sqlite3.Connection, household_id: str) -> list[sqlite3.Row]:
+    """Invited and active askers, oldest first."""
+    return conn.execute(
+        "SELECT * FROM members WHERE household_id = ? AND role = ? "
+        "AND status IN ('invited', 'active') ORDER BY created_at, rowid",
+        (household_id, Role.PARENT.value),
+    ).fetchall()
 
 
 def approver_of(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
     return conn.execute(
-        "SELECT * FROM members WHERE household_id = ? AND role = ? AND active = 1",
+        "SELECT * FROM members WHERE household_id = ? AND role = ? AND status = 'active'",
         (household_id, Role.KID.value),
     ).fetchone()
 
@@ -586,7 +698,9 @@ def create_prompt(
     payload: Mapping[str, Any] | None = None,
     now: datetime | None = None,
 ) -> str:
-    """A prompt for one active member. Returns its random prompt_id, the ref of its buttons.
+    """A prompt for one member. Returns its random prompt_id, the ref of its buttons.
+
+    A join prompt is for an invited member, every other kind for an active one.
 
     `payload` is written by code only (for a choice: the options taken from this household's
     search cache). It is fixed once written.
@@ -595,8 +709,9 @@ def create_prompt(
     if not isinstance(kind, PromptKind):
         raise ValueError("unknown prompt kind")
     member = get_member(conn, member_id) if isinstance(member_id, str) else None
-    if member is None or not member["active"]:
-        raise ValueError("prompts are for active members only")
+    wanted = "invited" if kind is PromptKind.JOIN else "active"
+    if member is None or member["status"] != wanted:
+        raise ValueError("this prompt cannot be for this member")
     now = now or utc_now()
     prompt_id = secrets.token_hex(16)
     conn.execute(
@@ -631,7 +746,8 @@ def use_prompt(
 ) -> sqlite3.Row | None:
     """The one check for a prompt press (rule 6). Returns the prompt row, now used, or None.
 
-    It counts only if the prompt belongs to this member, the member is active, the prompt is
+    It counts only if the prompt belongs to this member, the member is invited (a join
+    prompt) or active (every other kind), the prompt is
     not used and not expired, no newer prompt of the same kind was made for this member (an
     old button is not current), and the action fits its kind. Marking it used is this one
     update, so two presses cannot both count. Call inside the transaction that also makes
@@ -641,18 +757,54 @@ def use_prompt(
     kind = PROMPT_ACTIONS.get(action) if isinstance(action, Action) else None
     if kind is None or not isinstance(prompt_id, str) or not isinstance(member_id, str):
         return None
+    return _use(conn, member_id, kind, action.value, now, prompt_id=prompt_id)
+
+
+def use_text_prompt(
+    conn: sqlite3.Connection, member_id: str, kind: PromptKind, now: datetime | None = None
+) -> sqlite3.Row | None:
+    """The same check for a prompt answered by text (an add prompt: the label). The member's
+    newest prompt of this kind is used, if it is unused and unexpired. Returns it or None."""
+    assert conn.in_transaction, "a prompt is used inside the transaction of its change"
+    if kind not in TEXT_KINDS or not isinstance(member_id, str):
+        return None
+    return _use(conn, member_id, kind, "text", now)
+
+
+def _use(
+    conn: sqlite3.Connection,
+    member_id: str,
+    kind: PromptKind,
+    how: str,
+    now: datetime | None,
+    *,
+    prompt_id: str | None = None,
+) -> sqlite3.Row | None:
+    """Rule 6 for prompts, in one statement. `prompt_id` None: the newest of this kind."""
     now = now or utc_now()
     stamp = iso(now)
+    status = "invited" if kind is PromptKind.JOIN else "active"
+    which = "prompt_id = ?" if prompt_id is not None else "1 = 1"
     cursor = conn.execute(
-        "UPDATE prompts SET used_at = ? WHERE prompt_id = ? AND member_id = ? AND kind = ? "
+        f"UPDATE prompts SET used_at = ? WHERE {which} AND member_id = ? AND kind = ? "  # noqa: S608
         "AND used_at IS NULL AND expires_at > ? AND EXISTS (SELECT 1 FROM members m "
-        "WHERE m.member_id = prompts.member_id AND m.active = 1) AND NOT EXISTS (SELECT 1 "
+        "WHERE m.member_id = prompts.member_id AND m.status = ?) AND NOT EXISTS (SELECT 1 "
         "FROM prompts newer WHERE newer.member_id = prompts.member_id "
-        "AND newer.kind = prompts.kind AND newer.rowid > prompts.rowid)",
-        (stamp, prompt_id, member_id, kind.value, stamp),
+        "AND newer.kind = prompts.kind AND newer.rowid > prompts.rowid) "
+        "RETURNING prompt_id",
+        (
+            stamp,
+            *([prompt_id] if prompt_id is not None else []),
+            member_id,
+            kind.value,
+            stamp,
+            status,
+        ),
     )
-    if cursor.rowcount != 1:
+    used = cursor.fetchall()
+    if len(used) != 1:
         return None
+    prompt_id = used[0]["prompt_id"]
     row = conn.execute("SELECT * FROM prompts WHERE prompt_id = ?", (prompt_id,)).fetchone()
     member = get_member(conn, member_id)
     append_audit(
@@ -660,7 +812,7 @@ def use_prompt(
         member["household_id"],
         None,
         "prompt_used",
-        {"prompt_id": prompt_id, "kind": kind.value, "action": action.value, "by": member_id},
+        {"prompt_id": prompt_id, "kind": kind.value, "action": how, "by": member_id},
         now,
     )
     return row
@@ -695,7 +847,7 @@ def create_mandate(
     asker = get_member(conn, asker_id) if isinstance(asker_id, str) else None
     if (
         asker is None
-        or not asker["active"]
+        or asker["status"] != "active"
         or asker["household_id"] != household_id
         or asker["role"] != Role.PARENT.value
     ):

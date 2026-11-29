@@ -11,7 +11,9 @@ from ordr.contracts import (
     ACTION_ROLES,
     DUPLICATE_LABELS,
     LABELS,
+    OPTION_ACTIONS,
     PROMPT_ACTIONS,
+    TEXT_KINDS,
     TRANSITIONS,
     Action,
     PromptKind,
@@ -63,11 +65,12 @@ async def test_store_checkout_takes_no_items_and_there_is_no_cancel():
 def test_every_action_is_an_order_button_or_a_prompt_button_never_both():
     assert set(ACTION_ROLES) | set(PROMPT_ACTIONS) == set(Action)
     assert not set(ACTION_ROLES) & set(PROMPT_ACTIONS)
-    assert set(PROMPT_ACTIONS.values()) == set(PromptKind)
+    assert set(PROMPT_ACTIONS.values()) | TEXT_KINDS == set(PromptKind)
+    assert not set(PROMPT_ACTIONS.values()) & TEXT_KINDS
 
 
 def test_every_fixed_label_fits_and_only_pick_is_written_from_store_data():
-    assert set(LABELS) == set(Action) - {Action.PICK}
+    assert set(LABELS) == set(Action) - OPTION_ACTIONS
     for label in [*LABELS.values(), *DUPLICATE_LABELS.values()]:
         assert label_units(label) <= 20
 

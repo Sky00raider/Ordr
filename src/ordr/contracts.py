@@ -88,6 +88,7 @@ class Action(StrEnum):
     DECLINE_JOIN = "decline_join"
     PICK = "pick"  # carries `option`, the index of the option in the choice prompt
     SAY_AGAIN = "say_again"
+    REMOVE_MEMBER = "remove_member"  # carries `option`, the index of the asker in the prompt
 
 
 class PromptKind(StrEnum):
@@ -97,6 +98,8 @@ class PromptKind(StrEnum):
     VOICE = "voice"
     JOIN = "join"
     CHOICE = "choice"
+    ADD = "add"  # answered by the approver's next text (the label), not a button
+    REMOVE = "remove"
 
 
 _ORDER_ACTIONS = (
@@ -130,7 +133,13 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.DECLINE_JOIN: PromptKind.JOIN,
     Action.PICK: PromptKind.CHOICE,
     Action.SAY_AGAIN: PromptKind.CHOICE,
+    Action.REMOVE_MEMBER: PromptKind.REMOVE,
 }
+# Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
+TEXT_KINDS = frozenset({PromptKind.ADD})
+# Buttons that carry an `option`: the index into the prompt's stored options. Labels for these
+# are written by code from stored data (a product, an asker's label), never fixed.
+OPTION_ACTIONS = frozenset({Action.PICK, Action.REMOVE_MEMBER})
 
 MAX_OPTIONS = 10  # a choice prompt holds at most this many options (a WhatsApp list)
 
@@ -165,8 +174,8 @@ LABELS: dict[Action, str] = {
     Action.LANG_KN: "ಕನ್ನಡ",
     Action.VOICE_ON: "🔊 Voice on",
     Action.VOICE_OFF: "📝 Text only",
-    Action.JOIN: "✅ Join",
-    Action.DECLINE_JOIN: "❌ No",
+    Action.JOIN: "✅ Join / ಸೇರಿ",  # an invitee's language is not known yet
+    Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 Say again",
 }
 LABELS_KN: dict[Action, str] = {
@@ -186,8 +195,8 @@ LABELS_KN: dict[Action, str] = {
     Action.LANG_KN: "ಕನ್ನಡ",
     Action.VOICE_ON: "🔊 ಧ್ವನಿ ಬೇಕು",
     Action.VOICE_OFF: "📝 ಬರಹ ಮಾತ್ರ",
-    Action.JOIN: "✅ ಸೇರಿ",
-    Action.DECLINE_JOIN: "❌ ಬೇಡ",
+    Action.JOIN: "✅ Join / ಸೇರಿ",
+    Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
@@ -256,7 +265,11 @@ class Button:
 
 @dataclass(frozen=True)
 class Incoming:
-    """One verified message from the channel. `number` comes from the provider."""
+    """One verified message from the channel. `number` comes from the provider.
+
+    `contact` is a shared contact card: the person's WhatsApp id (Meta `wa_id`) or Telegram user
+    id, as the provider gives it. "" means a card was shared but it has no usable id.
+    """
 
     message_id: str
     number: str
@@ -266,6 +279,7 @@ class Incoming:
     action: Action | None = None
     ref: str | None = None
     option: int | None = None
+    contact: str | None = None
 
 
 class Channel(Protocol):

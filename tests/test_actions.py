@@ -370,7 +370,7 @@ async def test_a_different_approver_does_not_verify(w):
 
     async def swap():  # the approver is removed and a new one added, mid-approval
         with w.db.tx() as conn:
-            conn.execute("UPDATE members SET active = 0 WHERE role = 'kid'")
+            conn.execute("UPDATE members SET status = 'removed' WHERE role = 'kid'")
             gdb.add_member(
                 conn,
                 household_id=w.hid,
@@ -1348,7 +1348,7 @@ async def test_an_approver_removed_after_the_card_was_sent_cannot_approve(w):
     mandate_id = await w.confirmed()
     with w.db.tx() as conn:
         approver = gdb.approver_of(conn, w.hid)["member_id"]
-        assert gdb.deactivate_member(conn, approver)
+        assert gdb.remove_member(conn, approver)
     assert await w.code("approve", mandate_id) == "not_found"
     assert w.state(mandate_id) is State.PARENT_CONFIRMED
     assert (w.attempts, w.placed) == (0, [])
@@ -1357,7 +1357,7 @@ async def test_an_approver_removed_after_the_card_was_sent_cannot_approve(w):
 async def test_an_asker_removed_after_the_readback_cannot_confirm(w):
     mandate_id = await w.prepared()
     with w.db.tx() as conn:
-        gdb.deactivate_member(conn, w.asker_id)
+        gdb.remove_member(conn, w.asker_id)
     assert await w.code("confirm", mandate_id, PARENT) == "not_found"
     assert w.state(mandate_id) is State.PREPARED
     assert w.outbox("kid_card") == []

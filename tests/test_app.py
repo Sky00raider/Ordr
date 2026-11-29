@@ -124,12 +124,14 @@ class Live:
         async with self.http() as client:
             return await client.request(method, path, headers=headers, **kwargs)
 
-    async def press(self, action, mandate_id, number=KID, mid=None, **kwargs) -> dict:
+    async def press(self, action, mandate_id, number=KID, mid=None, option=None, **kwargs) -> dict:
         body = {
             "message_id": mid or f"wamid.{time.monotonic_ns()}",
             "action": action,
             "ref": mandate_id,
         }
+        if option is not None:
+            body["option"] = option
         response = await self.call("POST", "/internal/action", number=number, json=body, **kwargs)
         assert response.status_code == 200, response.text
         return response.json()
@@ -600,7 +602,8 @@ async def test_member_lookup_is_by_header_only_and_says_who_it_is(live):
     asker = await live.call("GET", "/internal/member", number=PARENT)
     assert asker.status_code == 200
     found = asker.json()
-    assert set(found) == {"member_id", "role", "lang", "voice", "label"}
+    assert set(found) == {"member_id", "role", "lang", "voice", "label", "status"}
+    assert found["status"] == "active"
     assert (found["role"], found["lang"], found["voice"], found["label"]) == (
         "parent",
         "en",
@@ -624,7 +627,7 @@ async def test_a_removed_member_is_not_found_and_their_waiting_messages_are_drop
     mandate_id = await live.prepared()
     with live.db.tx() as conn:
         member = gdb.member_for_number(conn, PARENT)
-        gdb.deactivate_member(conn, member["member_id"])
+        gdb.remove_member(conn, member["member_id"])
     assert (await live.call("GET", "/internal/member", number=PARENT)).status_code == 404
     assert await live.outbox() == []  # the read-back is not sent to a removed asker
     dropped = (

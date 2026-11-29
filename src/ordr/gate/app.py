@@ -104,6 +104,7 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             log.error("payment sweep failed: %s", type(exc).__name__)
         try:
             gdb.expire_due(actions.db, actions.gate.clock())
+            gdb.expire_invites(actions.db, actions.gate.clock())
         except Exception as exc:
             log.error("expiry sweep failed: %s", type(exc).__name__)
         await asyncio.sleep(seconds)
@@ -175,7 +176,7 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
     with db.tx() as conn:
         rows = conn.execute(
             "SELECT o.id, o.to_role, o.household_id, o.kind, o.payload_json, "
-            "m.number, m.lang, m.voice, m.active, m.household_id AS member_household "
+            "m.number, m.lang, m.voice, m.status, m.household_id AS member_household "
             "FROM outbox o JOIN members m ON m.member_id = o.member_id "
             "WHERE o.sent_at IS NULL ORDER BY o.id LIMIT ?",
             (OUTBOX_SCAN,),
@@ -193,7 +194,8 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
             if why is None and row["kind"] not in MEMBER_KINDS and not isinstance(ref, str):
                 why = "no_mandate"  # buttons need it
             if why is None and (
-                not row["active"] or row["member_household"] != row["household_id"]
+                row["status"] != ("invited" if row["kind"] == "join_invite" else "active")
+                or row["member_household"] != row["household_id"]
             ):
                 why = "no_member"  # removed since the row was written
             message = None
@@ -234,7 +236,12 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "lang": lang,
                     "buttons": [
                         {"action": action.value, "ref": ref, "label": text}
-                        for action, text in message.buttons
+                        | ({} if option is None else {"option": option})
+                        for (action, text), option in zip(
+                            message.buttons,
+                            message.options or [None] * len(message.buttons),
+                            strict=True,
+                        )
                     ],
                 }
             )
@@ -357,7 +364,16 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice"]
+    kind: Literal["lang", "voice", "join"]
+
+
+class CommandIn(BaseModel):
+    """The approver's text, or a shared contact's id ("" when the card had none). One of them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    text: Annotated[str, Field(max_length=4096)] | None = None
+    contact: Annotated[str, Field(max_length=64)] | None = None
 
 
 @router.post("/ask")
@@ -366,18 +382,35 @@ async def internal_ask(
     request: Request,
     x_ordr_number: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
-    """Show the language or voice buttons to this number's member. Changes nothing itself."""
+    """Show the language or voice buttons to this number's member, or the Join buttons to an
+    invited one. Changes nothing itself."""
     actions: Actions = request.app.state.actions
     return actions.ask(x_ordr_number or "", body.kind)
+
+
+@router.post("/command")
+async def internal_command(
+    body: CommandIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> Any:
+    """The approver's words: add, a contact card, a label, remove. See Actions.command."""
+    if (body.text is None) == (body.contact is None):
+        return JSONResponse({"detail": "text or contact"}, status_code=422)
+    actions: Actions = request.app.state.actions
+    return actions.command(x_ordr_number or "", text=body.text, contact=body.contact)
 
 
 @router.get("/member")
 async def internal_member(
     request: Request, x_ordr_number: Annotated[str | None, Header()] = None
 ) -> Any:
-    """Who is this number, right now. Only from the header. Unknown or removed: 404."""
+    """Who is this number, right now. Only from the header. Unknown, removed or expired: 404.
+
+    An invited number is found with status "invited": its messages only bring the Join buttons.
+    """
     actions: Actions = request.app.state.actions
-    member = gdb.member_for_number(actions.db.conn(), x_ordr_number)
+    member = gdb.member_for_number(actions.db.conn(), x_ordr_number, invited=True)
     if member is None:
         return JSONResponse({"detail": "not_found"}, status_code=404)
     return {
@@ -386,6 +419,7 @@ async def internal_member(
         "lang": member["lang"],
         "voice": bool(member["voice"]),
         "label": member["label"],
+        "status": member["status"],
     }
 
 

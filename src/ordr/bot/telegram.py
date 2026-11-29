@@ -190,6 +190,13 @@ def _message(message: dict[str, Any]) -> list[Incoming]:
     text = message.get("text")
     if isinstance(text, str):
         return [Incoming(message_id=message_id, number=number, text=text)]
+    contact = message.get("contact")
+    if isinstance(contact, dict):
+        # Telegram knows people by user id, not phone number. No user_id: not a Telegram user,
+        # or not one Telegram will name. The phone number in the card is never used.
+        user_id = contact.get("user_id")
+        found = str(user_id) if isinstance(user_id, int) and not isinstance(user_id, bool) else ""
+        return [Incoming(message_id=message_id, number=number, contact=found)]
     voice = message.get("voice") or message.get("audio")
     if isinstance(voice, dict):
         # The audio itself is fetched in the voice step. Here it only marks "a voice note".

@@ -9,7 +9,7 @@ from bot_fakes import KID, MANDATE, PARENT
 
 from ordr.bot.channel import ChannelError, decode_button, encode_button
 from ordr.bot.telegram import Telegram
-from ordr.contracts import LABELS, Action, Button
+from ordr.contracts import LABELS, OPTION_ACTIONS, Action, Button
 
 TOKEN = "123456789:AAH-secret_token_value_that_must_not_leak"
 SECRET = "app-secret-for-tests"
@@ -27,7 +27,7 @@ def test_button_ids_round_trip_and_fit_telegrams_limit_for_every_action():
     prompt_id = "f" * 32  # a prompt_id is 32 hex characters, a mandate_id 32 too
     for action in Action:
         for ref in (MANDATE, prompt_id):
-            option = 9 if action is Action.PICK else None
+            option = 9 if action in OPTION_ACTIONS else None
             data = encode_button(Button(action, ref, "x", option))
             assert len(data.encode()) <= 64
             assert decode_button(data) == (action, ref, option)
@@ -228,3 +228,27 @@ async def test_polling_answers_every_callback_and_hands_messages_on_in_order():
 
 def test_telegram_never_accepts_a_webhook_post():
     assert Telegram(TOKEN).verify({"x-telegram-bot-api-secret-token": "x"}, b"{}") is False
+
+
+# ----- shared contact cards (row 3) ------------------------------------------------------------
+
+
+def tg_contact(contact, user=int(KID)):
+    update = tg_message(chat_id=user)
+    del update["message"]["text"]
+    update["message"]["contact"] = contact
+    return update
+
+
+def test_telegram_takes_the_user_id_from_a_shared_contact_never_the_phone_number():
+    channel = Telegram(TOKEN)
+    card = {"phone_number": "+919800000077", "first_name": "Amma", "user_id": 5550001}
+    (got,) = channel.parse_update(tg_contact(card))
+    assert (got.number, got.contact, got.text) == (KID, "5550001", None)
+    for missing in (
+        {"phone_number": "+919800000077", "first_name": "Amma"},  # not a Telegram user
+        {"phone_number": "+919800000077", "user_id": "5550001"},
+        {"phone_number": "+919800000077", "user_id": True},
+    ):
+        (got,) = channel.parse_update(tg_contact(missing))
+        assert got.contact == ""

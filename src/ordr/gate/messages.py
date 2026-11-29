@@ -26,6 +26,7 @@ from typing import Any
 from ordr.contracts import (
     ACTION_ROLES,
     MAX_LABEL_UNITS,
+    MAX_OPTIONS,
     PROMPT_ACTIONS,
     Action,
     PromptKind,
@@ -57,6 +58,7 @@ class Rendered:
     text: str
     buttons: tuple[tuple[Action, str], ...]  # (action, label)
     speak: bool
+    options: tuple[int | None, ...] = ()  # per button: the option an option button carries
 
 
 # ----- fixed wording -----------------------------------------------------------------------
@@ -124,6 +126,28 @@ T: dict[str, dict[str, str]] = {
         "choose_voice": "Do you also want each message as a voice note? Tap {on} or {off}.",
         "voice_on": "Voice notes are on. Each message also comes as a voice note.",
         "voice_off": "Text only. No voice notes.",
+        "add_ask_contact": "To add someone, share their contact here: tap the clip icon, then "
+        "Contact.",
+        "add_ask_label": "What should Ordr call them? Send a short name, like Amma or Cook, "
+        "within 15 minutes.",
+        "add_bad_label": "Please send a name of 1 to 40 characters.",
+        "add_label_taken": "Someone in your family already has that name. Please send another.",
+        "add_number_taken": "This person is already in a family on Ordr, so I cannot add them.",
+        "add_full": "Your family already has 5 askers. Send remove to remove someone first.",
+        "add_no_id": "I could not read an account from this contact. Ask them to send hi to Ordr "
+        "first, then share their contact again.",
+        "invited": "Invited {label}. Ask them to send hi to Ordr within 24 hours. They then get "
+        "a Join button. Nothing changes until they tap it.",
+        "joined": "{label} joined Ordr.",
+        "declined": "{label} said no, so they were not added.",
+        "invite_expired": "The invite to {label} was not accepted in 24 hours, so it has ended. "
+        "To try again, share their contact again.",
+        "remove_choose": "Who should be removed? Tap their name. If they have an order open, it "
+        "is stopped.",
+        "remove_none": "There is no one to remove.",
+        "removed": "Removed {label}. Their messages and taps no longer count.",
+        "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
+        "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
     },
     "kn": {
         "deliver": "ತಲುಪಿಸುವ ವಿಳಾಸ: {address}",
@@ -179,6 +203,27 @@ T: dict[str, dict[str, str]] = {
         "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬೇಕೇ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
         "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
         "voice_off": "ಬರಹ ಮಾತ್ರ. ಧ್ವನಿ ಸಂದೇಶ ಇಲ್ಲ.",
+        "add_ask_contact": "ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು, ಅವರ ಸಂಪರ್ಕವನ್ನು ಇಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ: ಕ್ಲಿಪ್ ಚಿಹ್ನೆ ಒತ್ತಿ, "
+        "ನಂತರ Contact ಆಯ್ಕೆಮಾಡಿ.",
+        "add_ask_label": "Ordr ಅವರನ್ನು ಏನೆಂದು ಕರೆಯಬೇಕು? 15 ನಿಮಿಷದೊಳಗೆ Amma ಅಥವಾ Cook ನಂತಹ ಚಿಕ್ಕ ಹೆಸರು ಕಳುಹಿಸಿ.",
+        "add_bad_label": "ದಯವಿಟ್ಟು 1 ರಿಂದ 40 ಅಕ್ಷರಗಳ ಹೆಸರು ಕಳುಹಿಸಿ.",
+        "add_label_taken": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಈಗಾಗಲೇ ಒಬ್ಬರಿಗೆ ಆ ಹೆಸರಿದೆ. ದಯವಿಟ್ಟು ಬೇರೆ ಹೆಸರು ಕಳುಹಿಸಿ.",
+        "add_number_taken": "ಇವರು ಈಗಾಗಲೇ Ordr ನಲ್ಲಿ ಒಂದು ಮನೆಯಲ್ಲಿದ್ದಾರೆ, ಆದ್ದರಿಂದ ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ.",
+        "add_full": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಈಗಾಗಲೇ 5 ಜನ ಕೇಳುವವರಿದ್ದಾರೆ. ಮೊದಲು ಯಾರನ್ನಾದರೂ ತೆಗೆಯಲು remove ಎಂದು ಕಳುಹಿಸಿ.",
+        "add_no_id": "ಈ ಸಂಪರ್ಕದಿಂದ ಖಾತೆ ಓದಲು ಆಗಲಿಲ್ಲ. ಮೊದಲು Ordr ಗೆ hi ಕಳುಹಿಸಲು ಅವರಿಗೆ ಹೇಳಿ, ನಂತರ "
+        "ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
+        "invited": "{label} ಅವರನ್ನು ಆಹ್ವಾನಿಸಲಾಗಿದೆ. 24 ಗಂಟೆಯೊಳಗೆ Ordr ಗೆ hi ಕಳುಹಿಸಲು ಅವರಿಗೆ ಹೇಳಿ. "
+        "ಆಗ ಅವರಿಗೆ Join ಬಟನ್ ಬರುತ್ತದೆ. ಅವರು ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
+        "joined": "{label} ಅವರು Ordr ಗೆ ಸೇರಿದ್ದಾರೆ.",
+        "declined": "{label} ಅವರು ಬೇಡ ಎಂದರು, ಆದ್ದರಿಂದ ಸೇರಿಸಿಲ್ಲ.",
+        "invite_expired": "{label} ಅವರಿಗೆ ಕಳುಹಿಸಿದ ಆಹ್ವಾನವನ್ನು 24 ಗಂಟೆಯಲ್ಲಿ ಒಪ್ಪಲಿಲ್ಲ, ಆದ್ದರಿಂದ ಅದು "
+        "ಮುಗಿದಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
+        "remove_choose": "ಯಾರನ್ನು ತೆಗೆಯಬೇಕು? ಅವರ ಹೆಸರು ಒತ್ತಿ. ಅವರ ಆರ್ಡರ್ ತೆರೆದಿದ್ದರೆ, ಅದನ್ನು ನಿಲ್ಲಿಸಲಾಗುತ್ತದೆ.",
+        "remove_none": "ತೆಗೆಯಲು ಯಾರೂ ಇಲ್ಲ.",
+        "removed": "{label} ಅವರನ್ನು ತೆಗೆಯಲಾಗಿದೆ. ಅವರ ಸಂದೇಶ ಮತ್ತು ಬಟನ್ ಒತ್ತುವಿಕೆ ಇನ್ನು ಲೆಕ್ಕಕ್ಕಿಲ್ಲ.",
+        "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
+        "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
+        "ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
     },
 }
 
@@ -273,6 +318,10 @@ BLOCKED: dict[str, dict[str, str]] = {
         "en": "The approval record did not check out.",
         "kn": "ಒಪ್ಪಿಗೆಯ ದಾಖಲೆ ಸರಿಯಾಗಿ ಹೊಂದಲಿಲ್ಲ.",
     },
+    "asker_removed": {
+        "en": "The person who asked for it was removed from your family.",
+        "kn": "ಇದನ್ನು ಕೇಳಿದವರನ್ನು ನಿಮ್ಮ ಮನೆಯಿಂದ ತೆಗೆಯಲಾಗಿದೆ.",
+    },
     "cart_changed": {
         "en": "The store cart is not the one on the card, so nothing was ordered.",
         "kn": "ಅಂಗಡಿ ಕಾರ್ಟ್ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಇದ್ದದ್ದಲ್ಲ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
@@ -315,6 +364,23 @@ CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕ�
 SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
 
 BOTH = frozenset({Role.PARENT, Role.KID})
+# The kinds about an order. Each payload has the mandate_id, and order buttons carry it.
+FRESH_ORDER_KINDS = (
+    "readback",
+    "waiting_for_kid",
+    "replace_cart",
+    "order_failed",
+    "kid_card",
+    "sent_to_kid",
+    "rejected",
+    "stopped",
+    "blocked",
+    "expired",
+    "payment",
+    "receipt",
+    "unpaid",
+    "needs_review",
+)
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
     "readback": frozenset({Role.PARENT}),
@@ -335,15 +401,39 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "lang_set": BOTH,
     "choose_voice": BOTH,
     "voice_set": BOTH,
+    "join_invite": frozenset({Role.PARENT}),
+    **{
+        kind: frozenset({Role.KID})
+        for kind in (
+            "add_ask_contact",
+            "add_ask_label",
+            "add_bad_label",
+            "add_label_taken",
+            "add_number_taken",
+            "add_full",
+            "add_no_id",
+            "invited",
+            "joined",
+            "declined",
+            "invite_expired",
+            "remove_choose",
+            "remove_none",
+            "removed",
+        )
+    },
 }
 # Kinds about the member, not an order: no mandate_id in the payload.
-MEMBER_KINDS = frozenset({"choose_lang", "lang_set", "choose_voice", "voice_set"})
+MEMBER_KINDS = frozenset(set(KIND_ROLES) - set(FRESH_ORDER_KINDS))
 # Kinds whose buttons carry a prompt_id (payload "prompt_id"), and the prompt kind they fit.
 # Every other kind's buttons carry the mandate_id.
 PROMPT_KINDS: dict[str, PromptKind] = {
     "choose_lang": PromptKind.LANG,
     "choose_voice": PromptKind.VOICE,
+    "join_invite": PromptKind.JOIN,
+    "remove_choose": PromptKind.REMOVE,
 }
+# Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
+OPTION_KINDS = frozenset({"remove_choose"})
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -656,6 +746,54 @@ def _voice_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
     return _plain(_t(lang, "voice_on" if voice else "voice_off")), []
 
 
+def _name(payload: Mapping[str, Any], key: str = "label") -> str:
+    """A member's label from the payload. One line, at most MAX_ASKER_LABEL characters."""
+    text = _clean(payload[key], key)
+    if not text or len(text) > MAX_ASKER_LABEL:
+        raise ValueError(f"{key} is empty or too long")
+    return text
+
+
+def _fixed(key: str):
+    """A kind that is one fixed sentence, maybe with the member's label."""
+
+    def build(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+        values = {"label": _name(p)} if "{label}" in T["en"][key] else {}
+        return _plain(_t(lang, key, **values)), []
+
+    return build
+
+
+def _join_invite(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """In both languages: the invitee's language is not known yet."""
+    values = {"label": _name(p), "approver": _name(p, "approver_label")}
+    text = "\n\n".join(_t(code, "join_invite", **values) for code in ("en", "kn"))
+    return _plain(text), [Action.JOIN, Action.DECLINE_JOIN]
+
+
+def _option_label(n: int, name: str) -> str:
+    """ "❌ 2. Amma", cut to fit a button. The number keeps cut labels apart."""
+    text = f"❌ {n + 1}. {name}"
+    while label_units(text) > MAX_LABEL_UNITS:
+        text = text[:-2] + "…"
+    return text
+
+
+def _remove_choose(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """Up to 3 option buttons. The full list of names is in the text, numbered."""
+    labels = p["labels"]
+    first = p["first"]
+    if not isinstance(labels, list) or not labels or len(labels) > MAX_OPTIONS:
+        raise ValueError("labels must be a list of 1 to 10")
+    if not isinstance(first, int) or isinstance(first, bool) or not 0 <= first < len(labels):
+        raise ValueError("first is out of range")
+    names = [_name({"label": raw}) for raw in labels]
+    listed = "\n".join(f"{i + 1}. {name}" for i, name in enumerate(names))
+    shown = range(first, min(first + MAX_BUTTONS, len(names)))
+    buttons = [(Action.REMOVE_MEMBER, _option_label(i, names[i]), i) for i in shown]
+    return _plain(_t(lang, "remove_choose"), listed), buttons
+
+
 BUILDERS = {
     "readback": _readback,
     "waiting_for_kid": _waiting,
@@ -675,6 +813,26 @@ BUILDERS = {
     "lang_set": _lang_set,
     "choose_voice": _choose_voice,
     "voice_set": _voice_set,
+    "join_invite": _join_invite,
+    "remove_choose": _remove_choose,
+    **{
+        kind: _fixed(kind)
+        for kind in (
+            "add_ask_contact",
+            "add_ask_label",
+            "add_bad_label",
+            "add_label_taken",
+            "add_number_taken",
+            "add_full",
+            "add_no_id",
+            "invited",
+            "joined",
+            "declined",
+            "invite_expired",
+            "remove_none",
+            "removed",
+        )
+    },
 }
 assert set(BUILDERS) == set(KIND_ROLES)
 
@@ -706,13 +864,23 @@ def render(
         footer = _t(lang, "phrase", phrase=phrase)
     duplicate = payload.get("is_duplicate") is True
     draft, default = BUILDERS[kind](payload, role, lang, duplicate)
-    actions = _buttons(payload, role, default, kind)
-    buttons = tuple((action, label(action, lang, duplicate)) for action in actions)
+    if kind in OPTION_KINDS:
+        buttons = tuple((action, text) for action, text, _ in default)
+        options: tuple[int | None, ...] = tuple(option for _, _, option in default)
+    else:
+        actions = _buttons(payload, role, default, kind)
+        buttons = tuple((action, label(action, lang, duplicate)) for action in actions)
+        options = tuple(None for _ in buttons)
     if len(buttons) > MAX_BUTTONS or any(
         label_units(text) > MAX_LABEL_UNITS for _, text in buttons
     ):
         raise ValueError("too many buttons or a label is too long")
-    return Rendered(_assemble(draft, lang, footer), buttons, speak=role is Role.PARENT)
+    for action, _ in buttons:
+        if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
+            raise ValueError(f"{action} does not fit {kind}")
+    return Rendered(
+        _assemble(draft, lang, footer), buttons, speak=role is Role.PARENT, options=options
+    )
 
 
 def check_fits(

@@ -17,20 +17,24 @@
 - Behaviour comes from each member's own settings: `lang` (`en` or `kn`) and `voice` (on or off). No special code per type of person.
 - In code the roles stay `parent` (asker) and `kid` (approver) for now. New docs say asker and approver.
 
-**Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `active`, `joined_at`.
-- One approver per household. Up to 5 askers.
-- One number belongs to one household only.
+**Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `status`, `created_at`, `joined_at`.
+- `status` is one of `invited`, `active`, `removed`, `expired`. Moves: invited to active (Join), removed (No, or the approver removes the invite) or expired (24 h), and active to removed. Nothing else (database trigger).
+- One approver per household. Up to 5 askers, counting invited and active.
+- One number belongs to one household only, counting invited and active. Labels are unique in a household (case blind).
+- Removed and expired rows stay for the log. Their number and label are free again.
 - Every check uses `member_id` and role, looked up from the number on each call. Never from a tool argument (rule 6).
 - Phase 2 must be able to add agent keys as one new table linked to `member_id`, with no change to existing tables.
 - `.env` no longer holds `PARENT_NUMBER` and `KID_NUMBER`. A setup command creates the household and the approver: `python -m ordr.setup`. Store account and address are set there too (for the demo, the dummy store's).
 
 ## 3. Joining over WhatsApp (P2)
 WhatsApp only lets us start a chat if the person messaged us in the last 24 h (no templates in the demo). So:
-1. The approver sends **"add"** and shares the asker's contact card. Ordr asks for a label (typed, or a voice note transcribed).
-2. Ordr replies: "Ask {label} to send 'hi' to this number." (Voice note too if the approver has voice on.)
-3. When that number sends anything, Ordr sends an invite: voice note plus "✅ Join" / "❌ No". The invite is a `join` prompt (section 5, "Presses"). The press counts only from the invited number, for that prompt, within 24 h.
-4. After Join: "English" / "ಕನ್ನಡ" buttons, then "🔊 Voice on" / "Text only".
-5. The approver gets "{label} joined." The approver can send **"remove"** to remove an asker.
+1. The approver sends **"add"** and Ordr says how to share a contact card. The card gives the person's id: Meta's `wa_id`, or Telegram's `user_id`. The phone number typed in the card is never used. No id (not on WhatsApp, or not a Telegram user): Ordr asks the approver to have them message Ordr first and share the card again.
+2. The card opens an `add` prompt for the approver (15 min), after checking the number is in no household and there is room. The approver's next text is taken as the label: cleaned, 1 to 40 characters, unique in the household. A bad or taken label is refused and the prompt stays open. Text with no open add prompt is never read as a name. Only then is the member written, as `invited`.
+3. Ordr replies: "Ask {label} to send hi to Ordr within 24 hours." (Voice note too if the approver has voice on.)
+4. When that number sends anything, Ordr sends an invite (both languages) with "✅ Join / ಸೇರಿ" / "❌ No / ಬೇಡ". Never the model. The invite is a `join` prompt (section 5, "Presses"). The press counts only from the invited number, on the newest invite, within 24 h of the add.
+5. Join moves them to active in the same step as using the prompt. Then "English" / "ಕನ್ನಡ" buttons, then "🔊 Voice on" / "📝 Text only". No: removed. Not accepted in 24 h: expired, and the approver is told.
+6. The approver gets "{label} joined."
+7. The approver sends **"remove"** and gets a `remove` prompt: every invited or active asker, numbered, one button each (three per message). The tap does the removal. Removing an asker and stopping their open order are one step, with the normal Stop messages. A removed asker's order that was already approved is blocked at the final check, with zero checkout calls. No name is ever matched from free text.
 
 No asker ever has to type a code.
 
@@ -58,7 +62,7 @@ No asker ever has to type a code.
 **Presses: one mechanism for every button (P1).**
 - Every press carries an opaque `ref`. For an order button (Confirm, Approve, Pay, ...) `ref` is the `mandate_id`, as before.
 - Every other button (language, voice, join, item choice) carries a `prompt_id` from the gate's `prompts` table: `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`), `payload_json`, `created_at`, `expires_at`, `used_at`.
-- A prompt press counts only if it comes from that prompt's member (active), the prompt is not used and not expired, and the action fits the kind. Marking it used is part of the same atomic update as the change it makes. This check lives in one place in the gate (rule 6).
+- A prompt press counts only if it comes from that prompt's member (invited for `join`, active for every other kind), the prompt is not used, not expired and the newest of its kind for that member, and the action fits the kind. An `add` prompt is answered by the approver's next text (the label) with the same checks. `remove` buttons carry an option, like `pick`. A handler that refuses rolls back, so the prompt stays unused. Marking it used is part of the same atomic update as the change it makes. This check lives in one place in the gate (rule 6).
 - Expiry: `lang`, `voice` and `join` 24 h. `choice` 15 min, as long as the search results it came from.
 
 **Tap choices for unclear items (P1).**
@@ -104,7 +108,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | 3. Code writes what people approve | Unchanged. Voice notes speak code-written text |
 | 4. Five assistant tools | Unchanged on the Ordr MCP server. `ask_choice` is a bot-side step, not a server tool |
 | 5. IDs from a search in the last 15 min | Unchanged. Queue, memory and reorder all search again |
-| 6. Presses from the right number, current ID | Extended to prompts (`join`, `lang`, `voice`, `choice`): the prompt's own active member, unused, unexpired, right kind, checked in one place. Checks use `member_id` and role |
+| 6. Presses from the right number, current ID | Extended to prompts (`join`, `lang`, `voice`, `choice`, `add`, `remove`): the prompt's own member (invited for join, else active), unused, unexpired, newest, right kind, checked in one place. Checks use `member_id` and role |
 | 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
 | 8. Re-read and check after approval | Unchanged |
 | 9. Re-read the order, no blind retry | Unchanged |

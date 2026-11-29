@@ -178,6 +178,21 @@ def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
 
 
+def _contact_id(message: dict[str, Any]) -> str:
+    """The shared person's WhatsApp id (`wa_id`). "" unless exactly one contact with exactly one
+    WhatsApp id: a phone number typed into the card is never used, it may not be on WhatsApp."""
+    contacts = _list(message.get("contacts"))
+    if len(contacts) != 1 or not isinstance(contacts[0], dict):
+        return ""
+    ids = {
+        phone.get("wa_id")
+        for phone in _list(contacts[0].get("phones"))
+        if isinstance(phone, dict) and isinstance(phone.get("wa_id"), str)
+    }
+    ids.discard("")
+    return ids.pop() if len(ids) == 1 else ""
+
+
 def _incoming(message: Any) -> Incoming | None:
     if not isinstance(message, dict):
         return None
@@ -189,6 +204,8 @@ def _incoming(message: Any) -> Incoming | None:
         text = (message.get("text") or {}).get("body")
         if isinstance(text, str):
             return Incoming(message_id=message_id, number=sender, text=text)
+    elif kind == "contacts":
+        return Incoming(message_id=message_id, number=sender, contact=_contact_id(message))
     elif kind == "audio":
         audio = message.get("audio") or {}
         mime = audio.get("mime_type") if isinstance(audio.get("mime_type"), str) else "audio/ogg"
