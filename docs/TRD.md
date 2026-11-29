@@ -1,5 +1,7 @@
 # Ordr TRD (technical requirements)
 
+> **29 Nov:** sections 1 (tasks) and 10 (today) are replaced by `docs/plan-phase1.md`. Spec changes: `docs/PRD-v1.5-changes.md`.
+
 **Version:** 1.0, 24 Nov 2026. **Product spec:** `Ordr-PRD-v1.4.md` (v1.4.2). The PRD says what and why. This says how and who. If they differ, follow the PRD and flag it.
 
 ## 1. Roles
