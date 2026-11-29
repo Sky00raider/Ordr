@@ -28,6 +28,9 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   account (`gdb.RELEASE_PAUSE`) in the same transaction, so the approver gets at most one
   Replace prompt per pause. The approver's card says how many orders are waiting.
 
+- Approver reminder (PRD v1.5 s. 8): `sweep_reminders` sends one reminder per card, at most,
+  and changes no state. Reorder: `reorder` is the bot's entry for "same as last time".
+
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
 """
@@ -63,7 +66,7 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
-from ordr.gate.service import Gate, GateError, asker_label
+from ordr.gate.service import Gate, GateError, asker_label, caller_for
 from ordr.gate.store_client import (
     PENDING_PAYMENT,
     UPI,
@@ -233,6 +236,11 @@ class PromptRefused(Exception):
 
 def _result(code: str) -> dict[str, Any]:
     return {"ok": code in OK_CODES, "code": code}
+
+
+def _reorder_answer(code: str, **extra: Any) -> dict[str, Any]:
+    """A reorder that worked: the gate speaks next, or the model gets the items. Not a press."""
+    return {"ok": True, "code": code, **extra}
 
 
 class Actions:
@@ -1194,6 +1202,82 @@ class Actions:
             async with self.gate.account_lock(entry["store_account"]):
                 await self._sweep_one(entry["id"])
         return [entry["id"] for entry in due]
+
+    # ----- approver reminder (PRD v1.5 s. 8) -------------------------------------------
+
+    def sweep_reminders(self) -> list[str]:
+        """One reminder per card the approver has left `approver_reminder_minutes`: the same
+        card again, headed "Reminder", with the same Approve / Reject (same mandate_id, so only
+        one press can count), and "Still waiting for {approver}" to the asker.
+
+        Never a second reminder (`gdb.mark_reminded`), never a state change, never an approval.
+        Each mandate in its own transaction, so one failure does not stop the rest."""
+        now = self._now()
+        after = timedelta(minutes=self.gate.policy.approver_reminder_minutes)
+        due = gdb.reminders_due(self.db.conn(), now, after)
+        sent: list[str] = []
+        for entry in due:
+            try:
+                if self._remind(entry["id"], now):
+                    sent.append(entry["id"])
+            except Exception as exc:  # no details: they could hold a label
+                log.error("reminder failed: %s", type(exc).__name__)
+        return sent
+
+    def _remind(self, mandate_id: str, now: datetime) -> bool:
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if (
+                row["state"] != State.PARENT_CONFIRMED.value
+                or row["stop_requested_at"] is not None
+                or row["expires_at"] <= gdb.iso(now)
+            ):
+                return False
+            approver = gdb.approver_of(conn, row["household_id"])
+            if approver is None or not gdb.mark_reminded(conn, mandate_id, now):
+                return False
+            card = {
+                **_card(row),
+                "mandate_id": mandate_id,
+                "asker_label": asker_label(conn, row["asker_id"]),
+                "buttons": [Action.APPROVE.value, Action.REJECT.value],
+                "reminder": True,
+            }
+            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
+            enqueue(
+                conn,
+                row["household_id"],
+                OutboxMsg(
+                    Role.PARENT,
+                    "still_waiting",
+                    {"mandate_id": mandate_id, "approver_label": approver["label"]},
+                ),
+            )
+            append_audit(conn, row["household_id"], mandate_id, "approver_reminded", {}, now)
+        return True
+
+    # ----- reorder (PRD v1.5 s. 7) -----------------------------------------------------
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time" from an asker. The bot calls this for the reorder words, never
+        the model. See `Gate.reorder`.
+
+        Answers: {"ok": true, "code": prepared | held | waiting_for_kid, "mandate_id"}: the gate
+        speaks next. {"ok": true, "code": "none"}: no paid order, the asker is told here.
+        {"ok": true, "code": "ask", "items", "missing"}: for the model. {"ok": false, "code"}:
+        a prepare_order error code, for the bot's fixed text."""
+        try:
+            caller = caller_for(gdb.member_for_number(self.db.conn(), number))
+            out = await self.gate.reorder(caller, prepare=prepare)
+        except GateError as exc:
+            return {"ok": False, "code": exc.code}
+        if out["status"] == "none":
+            with self.db.tx() as conn:
+                gdb.enqueue_to(conn, caller.member_id, "reorder_none", {})
+            return _reorder_answer("none")
+        if out["status"] == "ask":
+            return _reorder_answer("ask", items=out["items"], missing=out["missing"])
+        return _reorder_answer(out["status"], mandate_id=out["mandate_id"])
 
     async def _sweep_one(self, mandate_id: str) -> None:
         row = self._row(mandate_id)

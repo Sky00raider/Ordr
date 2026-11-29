@@ -15,6 +15,9 @@ by code:
   replaced by a fixed "please tell me the items again". A blocked question is reported to the
   gate's audit log as `question_blocked`, with the kind of problem and never the text.
 - API error, refusal, timeout, too many rounds: fixed "please try again". Nothing is ordered.
+- "Same as last time" (PRD v1.5 s. 7): the gate searches the asker's last paid order again. If
+  the model is needed (an item is missing, or the asker said more), it gets the gate's answer
+  as a second note (`reorder_note`). An order the gate made itself is followed by `track`.
 
 Product names are untrusted text. They reach the model only inside tool results, never in the
 system prompt.
@@ -70,6 +73,12 @@ can_change, and items. It is written by Ordr, not by the parent. If the parent w
 that order and can_change is true, call prepare_order again with the complete new list: every \
 item that stays, as it is in the note, plus the change. It replaces the old order. Search first \
 for anything new or different. If can_change is false, do not call prepare_order for it.
+- A message may start with an Ordr note same_as_last_time: the parent's last paid order, \
+searched again by Ordr just now. Items in found are in the store now: use their sku_id, spin_id \
+and qty exactly as given, unless the parent's message changes them. Items in missing are not in \
+the store now (why says out_of_stock, changed or not_found). Never pick another product for a \
+missing item on your own. If the parent's message does not already say what to do about them, \
+ask ONE short question about them. Then call prepare_order once with the complete list.
 - You cannot buy anything and you cannot confirm anything. Never say an order is placed, \
 confirmed, paid or on its way. Never state a price or a total.
 - Groceries and household essentials only. If asked for medicines or anything else, say in one \
@@ -81,6 +90,27 @@ short question-free line that you cannot help with it, and ask what else they ne
 # Orders the asker can still change by calling prepare_order again (the gate replaces them).
 CHANGEABLE = frozenset({State.WAITING_FOR_CART, State.PREPARED})
 NOTE_HEAD = "Ordr note (written by Ordr, not by the parent): "
+# The fields of a reorder note. Anything else in the gate's answer is left out.
+FOUND_KEYS = ("sku_id", "spin_id", "qty", "heard_as", "name", "pack")
+MISSING_KEYS = ("qty", "heard_as", "name", "pack", "why")
+MAX_NOTE_ITEMS = 50
+
+
+def reorder_note(items: Any, missing: Any) -> str:
+    """The gate's answer to "same as last time", as a note for the model. Only known fields,
+    only from lists of objects. The names were cleaned by the gate like search results."""
+
+    def pick(rows: Any, keys: tuple[str, ...]) -> list[dict[str, Any]]:
+        if not isinstance(rows, list):
+            return []
+        return [
+            {key: row[key] for key in keys if key in row}
+            for row in rows[:MAX_NOTE_ITEMS]
+            if isinstance(row, dict)
+        ]
+
+    body = {"found": pick(items, FOUND_KEYS), "missing": pick(missing, MISSING_KEYS)}
+    return NOTE_HEAD + json.dumps({"same_as_last_time": body}, ensure_ascii=False)
 
 
 @dataclass
@@ -139,16 +169,19 @@ class Llm:
 
     # ----- public -----------------------------------------------------------------------
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None:
         """What to send the asker, or None if the gate sends it. Never raises.
 
         `lang` is the asker's own, from the gate's member lookup. The fixed replies use it.
+        `note` is an extra Ordr note written by code (a reorder), put before the asker's text.
         """
         lang = lang if lang in texts.LANGS else self.lang
         conv = self._conversation(number)
         try:
             async with asyncio.timeout(TOTAL_SECONDS):
-                outcome = await self._turn(number, conv, text, lang)
+                outcome = await self._turn(number, conv, text, lang, note)
         except TimeoutError:
             log.warning("model turn timed out")
             return texts.pick(texts.TRY_AGAIN, lang)
@@ -170,6 +203,11 @@ class Llm:
                 log.warning("blocked question not reported: %s", type(exc).__name__)
         return outcome.text
 
+    def track(self, number: str, mandate_id: str) -> None:
+        """An order the gate made without the model (a reorder). Later messages change it, as
+        if the model had prepared it. The old conversation is dropped."""
+        self._conversations[number] = _Conversation(last_used=self.clock(), mandate_id=mandate_id)
+
     # ----- one turn ---------------------------------------------------------------------
 
     def _conversation(self, number: str) -> _Conversation:
@@ -180,11 +218,14 @@ class Llm:
             conv = self._conversations[number] = _Conversation(last_used=now, mandate_id=kept)
         return conv
 
-    async def _turn(self, number: str, conv: _Conversation, text: str, lang: str) -> _Outcome:
+    async def _turn(
+        self, number: str, conv: _Conversation, text: str, lang: str, extra: str | None = None
+    ) -> _Outcome:
         again = _Outcome(texts.pick(texts.TRY_AGAIN, lang), None)
         async with self.tools_for(number) as tools:
             note = await self._current_order(tools, conv)
-            messages = _with_user(conv.messages, text, note)
+            notes = [n for n in (note, extra) if n]
+            messages = _with_user(conv.messages, text, notes)
             definitions = await tools.list_tools()
             allowed = {tool["name"] for tool in definitions}
             model_tools = [_strict(tool) for tool in definitions]
@@ -280,11 +321,11 @@ class Llm:
         return results, prepared, None if prepared is not None else failure
 
 
-def _with_user(history: list[Any], text: str, note: str | None) -> list[Any]:
-    """The history plus the asker's new message, and the order note before it if there is one.
+def _with_user(history: list[Any], text: str, notes: list[str]) -> list[Any]:
+    """The history plus the asker's new message, and the Ordr notes before it if there are any.
     After a prepared order the history ends with a user turn (the tool results): the new text
     joins that turn, so two user turns never follow each other."""
-    blocks = [{"type": "text", "text": note}] if note else []
+    blocks = [{"type": "text", "text": note} for note in notes]
     if history and history[-1].get("role") == "user":
         last = history[-1]["content"]
         before = last if isinstance(last, list) else [{"type": "text", "text": last}]

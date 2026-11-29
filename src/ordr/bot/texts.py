@@ -61,6 +61,58 @@ ASK_WORDS = {
 }
 
 
+# "Same as last time" (PRD v1.5 s. 7), askers only. Matched after `_reorder_words`: lower
+# case, punctuation to spaces, one space between words. Add variants heard in real voice notes.
+REORDER_PHRASES = frozenset(
+    {
+        "same as last time",
+        "same as the last time",
+        "same as last order",
+        "same as my last order",
+        "same order again",
+        "repeat last order",
+        "repeat my last order",
+        "ಹಿಂದಿನ ಸಲದ ಹಾಗೆ",
+        "ಹಿಂದಿನ ಸಲದ ಹಾಗೇ",
+        "ಹಿಂದಿನ ಸಲದಂತೆ",
+        "ಹಿಂದಿನ ಸಲದ ತರಹ",
+        "ಕಳೆದ ಸಲದ ಹಾಗೆ",
+        "ಕಳೆದ ಸಲದ ಹಾಗೇ",
+        "ಕಳೆದ ಸಲದಂತೆ",
+        "ಕಳೆದ ಸಲದ ತರಹ",
+    }
+)
+# Polite words that may stand around the phrase and still make it the whole message.
+REORDER_POLITE = frozenset({"please", "pls", "ದಯವಿಟ್ಟು"})
+# Only these become spaces. Not a regex class: Kannada vowel signs are not "word" characters.
+# Code points: en and em dash, ellipsis, Devanagari danda, full-width ? ! and comma.
+_WIDE_PUNCT = "".join(map(chr, (0x2013, 0x2014, 0x2026, 0x0964, 0xFF1F, 0xFF01, 0xFF0C)))
+_REORDER_PUNCT = str.maketrans({ch: " " for ch in ".,!?;:'\"()[]-|" + _WIDE_PUNCT})
+
+
+def _reorder_words(text: str) -> str:
+    return " ".join(text.lower().translate(_REORDER_PUNCT).split())
+
+
+def reorder_kind(text: str | None) -> str | None:
+    """ "exact" if the message is only a reorder phrase (polite words allowed), "contains" if a
+    phrase is in it with other words ("same as last time but no sugar"), else None.
+
+    Whole words only: the phrase must stand between spaces or the ends of the message."""
+    if text is None:
+        return None
+    words = _reorder_words(text)
+    if not words:
+        return None
+    core = [w for w in words.split() if w not in REORDER_POLITE]
+    if " ".join(core) in REORDER_PHRASES:
+        return "exact"
+    padded = f" {words} "
+    if any(f" {phrase} " in padded for phrase in REORDER_PHRASES):
+        return "contains"
+    return None
+
+
 def ask_kind(text: str | None) -> str | None:
     """`lang`, `voice` or `forget` if the text is one of the ask words, else None."""
     if text is None:

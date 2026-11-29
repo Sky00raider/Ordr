@@ -38,6 +38,9 @@ Rules kept here:
   (member_id, phrase). Written only in the transaction of the asker's Confirm, from the sealed
   request and quote, never from the model. Cleared by the asker's Forget tap or their removal.
   It never adds an item to an order: rule 5 still needs a fresh search.
+- Approver reminder (PRD v1.5 s. 8): `reminders`, one row per mandate, written in the same
+  transaction as the reminder messages. The primary key makes a second reminder impossible, and
+  a row never changes or goes. A reminder changes no mandate state.
 """
 
 import hashlib
@@ -266,6 +269,14 @@ CREATE TABLE IF NOT EXISTS item_memory (
     last_confirmed TEXT NOT NULL,
     PRIMARY KEY (member_id, phrase)
 );
+CREATE TABLE IF NOT EXISTS reminders (
+    mandate_id TEXT PRIMARY KEY REFERENCES mandates(id),
+    sent_at TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS reminder_fixed BEFORE UPDATE ON reminders
+BEGIN SELECT RAISE(ABORT, 'reminder_fixed: rows are fixed'); END;
+CREATE TRIGGER IF NOT EXISTS reminder_kept BEFORE DELETE ON reminders
+BEGIN SELECT RAISE(ABORT, 'reminder_kept: rows are kept'); END;
 CREATE TABLE IF NOT EXISTS release_pauses (
     store_account TEXT PRIMARY KEY,
     until TEXT NOT NULL,
@@ -1307,3 +1318,32 @@ def end_pause(
     if on:
         append_audit(conn, household_id, None, "releases_resumed", {"why": "cart_empty"}, now)
     return on
+
+
+# ----- approver reminder (PRD v1.5 s. 8) ---------------------------------------------------
+
+
+def reminders_due(conn: sqlite3.Connection, now: datetime, after: timedelta) -> list[sqlite3.Row]:
+    """Cards still waiting for the approver `after` since the asker's first Confirm, with no
+    Stop request and no reminder yet. Oldest first."""
+    return conn.execute(
+        "SELECT m.* FROM mandates m JOIN (SELECT mandate_id, MIN(ts) AS ts FROM audit_log "
+        "WHERE event = 'parent_confirmed' GROUP BY mandate_id) c ON c.mandate_id = m.id "
+        "WHERE m.state = ? AND m.stop_requested_at IS NULL AND c.ts <= ? "
+        "AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.mandate_id = m.id) "
+        "ORDER BY c.ts, m.rowid",
+        (State.PARENT_CONFIRMED.value, iso(now - after)),
+    ).fetchall()
+
+
+def mark_reminded(conn: sqlite3.Connection, mandate_id: str, now: datetime) -> bool:
+    """True only the first time for this mandate. Call in the transaction that queues the
+    reminder, so the row and the messages go together or not at all."""
+    assert conn.in_transaction, "a reminder is marked in the transaction that sends it"
+    return (
+        conn.execute(
+            "INSERT OR IGNORE INTO reminders (mandate_id, sent_at) VALUES (?, ?)",
+            (mandate_id, iso(now)),
+        ).rowcount
+        == 1
+    )

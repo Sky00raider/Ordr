@@ -59,6 +59,7 @@ FRESH_STATE: dict[str, State] = {
     "held": State.HELD,
     "readback": State.PREPARED,
     "kid_card": State.PARENT_CONFIRMED,
+    "still_waiting": State.PARENT_CONFIRMED,
     "replace_cart": State.WAITING_FOR_CART,
     "payment": State.PLACED_PENDING_PAYMENT,
 }
@@ -97,8 +98,9 @@ def warn_if_no_household(db: gdb.Database) -> None:
 
 
 async def sweep_forever(actions: Actions, seconds: float) -> None:
-    """Close late payments, expire old mandates, release the queue. One failure never stops
-    the timer. The first run is at start, so held orders left from before a restart move on."""
+    """Close late payments, expire old mandates, remind the approver once, release the queue.
+    One failure never stops the timer. The first run is at start, so held orders left from
+    before a restart move on."""
     while True:
         try:
             await actions.sweep_payments()
@@ -109,6 +111,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             gdb.expire_invites(actions.db, actions.gate.clock())
         except Exception as exc:
             log.error("expiry sweep failed: %s", type(exc).__name__)
+        try:
+            actions.sweep_reminders()
+        except Exception as exc:
+            log.error("reminder sweep failed: %s", type(exc).__name__)
         try:
             await actions.gate.sweep_queue()
         except Exception as exc:
@@ -373,6 +379,15 @@ class AskIn(BaseModel):
     kind: Literal["lang", "voice", "join", "forget"]
 
 
+class ReorderIn(BaseModel):
+    """`prepare`: the asker's whole message was a reorder phrase, so order at once if every
+    item is back. False: the phrase came with other words, which the model applies."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    prepare: bool
+
+
 class CommandIn(BaseModel):
     """The approver's text, or a shared contact's id ("" when the card had none). One of them."""
 
@@ -392,6 +407,17 @@ async def internal_ask(
     asker, or the Join buttons to an invited one. Changes nothing itself."""
     actions: Actions = request.app.state.actions
     return actions.ask(x_ordr_number or "", body.kind)
+
+
+@router.post("/reorder")
+async def internal_reorder(
+    body: ReorderIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """ "Same as last time" from an asker. See Actions.reorder."""
+    actions: Actions = request.app.state.actions
+    return await actions.reorder(x_ordr_number or "", prepare=body.prepare)
 
 
 @router.post("/command")

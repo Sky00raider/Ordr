@@ -92,6 +92,8 @@ T: dict[str, dict[str, str]] = {
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
         "card_head": "Order from {label}:",
+        "card_head_reminder": "Reminder: order from {label}:",
+        "still_waiting": "Still waiting for {approver}. To cancel, tap {stop}.",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
         # A duplicate's card ends with this line instead of card_close (shorter).
@@ -158,6 +160,8 @@ T: dict[str, dict[str, str]] = {
         "forget_none": "Ordr has nothing saved for you.",
         "forgotten": "Done. Ordr has forgotten your usual items. It will ask again next time.",
         "kept": "Kept. Nothing changed.",
+        "reorder_none": "I have no paid order from you yet, so there is nothing to repeat. "
+        "Tell me what you need.",
         "removed": "Removed {label}. Their messages and taps no longer count.",
         "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
         "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
@@ -187,6 +191,8 @@ T: dict[str, dict[str, str]] = {
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
         "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head_reminder": "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "still_waiting": "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
@@ -244,6 +250,8 @@ T: dict[str, dict[str, str]] = {
         "forget_none": "Ordr ನಿಮಗಾಗಿ ಏನನ್ನೂ ನೆನಪಿಟ್ಟುಕೊಂಡಿಲ್ಲ.",
         "forgotten": "ಆಯಿತು. ನಿಮ್ಮ ಎಂದಿನ ವಸ್ತುಗಳನ್ನು Ordr ಮರೆತಿದೆ. ಮುಂದಿನ ಸಲ ಮತ್ತೆ ಕೇಳುತ್ತದೆ.",
         "kept": "ಹಾಗೆಯೇ ಇದೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "reorder_none": "ನಿಮ್ಮಿಂದ ಇನ್ನೂ ಯಾವುದೇ ಪಾವತಿಯಾದ ಆರ್ಡರ್ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಮತ್ತೆ ಮಾಡಲು ಏನೂ ಇಲ್ಲ. "
+        "ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
         "removed": "{label} ಅವರನ್ನು ತೆಗೆಯಲಾಗಿದೆ. ಅವರ ಸಂದೇಶ ಮತ್ತು ಬಟನ್ ಒತ್ತುವಿಕೆ ಇನ್ನು ಲೆಕ್ಕಕ್ಕಿಲ್ಲ.",
         "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
         "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
@@ -397,6 +405,7 @@ FRESH_ORDER_KINDS = (
     "order_failed",
     "kid_card",
     "sent_to_kid",
+    "still_waiting",
     "rejected",
     "stopped",
     "blocked",
@@ -415,6 +424,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "order_failed": BOTH,
     "kid_card": frozenset({Role.KID}),
     "sent_to_kid": frozenset({Role.PARENT}),
+    "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
     "blocked": BOTH,
@@ -432,6 +442,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": frozenset({Role.PARENT}),
+    "reorder_none": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -643,10 +654,14 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    head = _t(lang, "card_head", label=_asker(p))
+    # The one reminder (PRD v1.5 s. 8) is this same card, same buttons, with its own head. It
+    # leaves out the queue line (already on the first card), so it is never longer than it.
+    reminder = p.get("reminder") is True
+    head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
     labels = {"approve": label(Action.APPROVE, lang, dup), "reject": label(Action.REJECT, lang)}
-    waiting = _whole(p.get("waiting", 0), "waiting")  # held orders in the queue (v1.5 s. 6)
+    # Held orders in the queue (v1.5 s. 6).
+    waiting = 0 if reminder else _whole(p.get("waiting", 0), "waiting")
     if waiting:
         key = "card_waiting_one" if waiting == 1 else "card_waiting_many"
         draft.mid.append(_t(lang, key, n=waiting))
@@ -696,6 +711,14 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     return _plain(_t(lang, "held", stop=label(Action.STOP, lang))), [Action.STOP]
+
+
+def _still_waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The asker's side of the one reminder (PRD v1.5 s. 8)."""
+    text = _t(
+        lang, "still_waiting", approver=_name(p, "approver_label"), stop=label(Action.STOP, lang)
+    )
+    return _plain(text), [Action.STOP]
 
 
 def _waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -849,6 +872,7 @@ BUILDERS = {
     "order_failed": _order_failed,
     "kid_card": _kid_card,
     "sent_to_kid": _sent_to_kid,
+    "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,
     "blocked": _blocked,
@@ -867,6 +891,7 @@ BUILDERS = {
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
+    "reorder_none": _fixed("reorder_none"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -946,8 +971,8 @@ def check_fits(
 
     Worst case: every line marked usual, duplicate warning on, longest safe-phrase, asker label
     and order ID allowed, and the paid total at the ceiling. Read-back, sent-to-kid, kid card
-    and payment, each in both languages. Call before the cart is accepted, so no card is ever
-    shortened.
+    (and its reminder) and payment, each in both languages. Call before the cart is accepted,
+    so no card is ever shortened.
     """
     card = {
         "mandate_id": "0" * 32,
@@ -970,6 +995,7 @@ def check_fits(
     }
     for lang in LANGS:
         render("kid_card", Role.KID, kid, lang=lang, phrase=phrase)
+        render("kid_card", Role.KID, {**kid, "reminder": True}, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
         "order_id": "9" * MAX_ORDER_ID,
