@@ -17,6 +17,18 @@ VOICE_SOON = {
     "en": "Voice notes are coming next. For now, please type your order.",
     "kn": "ಧ್ವನಿ ಸಂದೇಶ ಮುಂದಿನ ಹಂತದಲ್ಲಿ ಬರುತ್ತದೆ. ಈಗ ದಯವಿಟ್ಟು ಆರ್ಡರ್ ಟೈಪ್ ಮಾಡಿ.",
 }
+I_HEARD = {
+    "en": "I heard: {transcript}",
+    "kn": "ನಾನು ಕೇಳಿಸಿಕೊಂಡದ್ದು: {transcript}",
+}
+VOICE_TOO_LONG = {
+    "en": "Please send shorter voice notes.",
+    "kn": "ದಯವಿಟ್ಟು ಚಿಕ್ಕ ಧ್ವನಿ ಸಂದೇಶ ಕಳುಹಿಸಿ.",
+}
+VOICE_FAILED = {
+    "en": "I could not hear that clearly. Please try again.",
+    "kn": "ಅದು ಸರಿಯಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+}
 KID_TEXT = {
     "en": "I only act on the buttons on your cards. Send the word log to see what happened. "
     "Typing yes or no does not approve anything.",
