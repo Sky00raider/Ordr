@@ -5,6 +5,7 @@ Used by `__main__` (Telegram) and `app` (Meta, Vonage).
 
 import asyncio
 import contextlib
+import os
 from dataclasses import dataclass
 
 import anthropic
@@ -16,6 +17,7 @@ from ordr.bot.outbox import Outbox
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
 from ordr.bot.settings import BotSettings
+from ordr.bot.tts import SarvamTts, Speaker
 from ordr.contracts import Channel
 
 
@@ -25,6 +27,7 @@ class Runtime:
     outbox: Outbox
     gate: HttpGate
     seen: SeenStore
+    tts: Speaker | None = None
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -37,6 +40,8 @@ class Runtime:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self.gate.close()
+        if self.tts is not None:
+            await self.tts.close()
         self.seen.close()
 
 
@@ -54,13 +59,18 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         lang="en",  # only a fallback: each asker's language comes from the gate per message
     )
     seen = SeenStore(settings.bot_db_path)
+    tts_key = (settings.tts_api_key or os.environ.get("STT_API_KEY", "")).strip()
+    tts = SarvamTts(api_key=tts_key) if tts_key else None
     pipeline = Pipeline(
         seen=seen,
         gate=gate,
         channel=channel,
         llm=llm,
+        tts=tts,
     )
-    return Runtime(pipeline=pipeline, outbox=Outbox(gate, channel), gate=gate, seen=seen)
+    return Runtime(
+        pipeline=pipeline, outbox=Outbox(gate, channel, tts=tts), gate=gate, seen=seen, tts=tts
+    )
 
 
 def secrets_of(settings: BotSettings) -> list[str]:
@@ -75,4 +85,5 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_api_secret,
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
+        settings.tts_api_key,
     ]

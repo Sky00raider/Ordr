@@ -41,6 +41,7 @@ class BotSettings(BaseSettings):
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
+    tts_api_key: str = ""
 
 
 def _digits_only(value: str) -> bool:
