@@ -118,9 +118,38 @@ def test_telegram_parses_a_button_press_and_a_typed_yes_is_just_text():
 def test_telegram_marks_a_voice_note():
     update = tg_message()
     del update["message"]["text"]
-    update["message"]["voice"] = {"mime_type": "audio/ogg", "file_id": "f"}
+    update["message"]["voice"] = {"file_id": "tg_file_1", "duration": 14, "mime_type": "audio/ogg"}
     (got,) = Telegram(TOKEN).parse_update(update)
-    assert got.audio == b"" and got.audio_type == "audio/ogg" and got.text is None
+    assert got.audio == b""
+    assert got.audio_id == "tg_file_1"
+    assert got.audio_duration == 14
+    assert got.audio_type == "audio/ogg"
+
+
+async def test_telegram_downloads_audio_without_leaking_token():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/getFile"):
+            return httpx.Response(200, json={"ok": True, "result": {"file_path": "voice/v1.ogg"}})
+        if request.url.path.endswith("/voice/v1.ogg"):
+            return httpx.Response(200, content=b"tg-ogg-bytes")
+        return httpx.Response(500)
+
+    tg = tg_client(handler)
+    data, mime = await tg.download_audio("tg_file_1")
+    assert data == b"tg-ogg-bytes"
+    assert mime == "audio/ogg"
+
+    with pytest.raises(ChannelError) as info:
+        await tg.download_audio("tg_file_1", max_bytes=3)
+    assert TOKEN not in str(info.value)
+
+    def fail_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    tg_fail = tg_client(fail_handler)
+    with pytest.raises(ChannelError) as fail_info:
+        await tg_fail.download_audio("tg_file_1")
+    assert TOKEN not in str(fail_info.value)
 
 
 async def test_telegram_parse_reads_a_get_updates_answer():

@@ -107,6 +107,43 @@ async def test_meta_parses_text_and_two_messages_in_one_payload_in_order():
     ]
 
 
+async def test_meta_marks_audio_with_media_id_and_downloads_it():
+    body = wa_payload(
+        [
+            {
+                "from": PARENT,
+                "id": "wamid.V1",
+                "type": "audio",
+                "audio": {"id": "media_123", "mime_type": "audio/ogg; codecs=opus"},
+            }
+        ]
+    )
+    (got,) = await meta_client().parse(body)
+    assert got.audio == b""
+    assert got.audio_id == "media_123"
+    assert got.audio_type == "audio/ogg; codecs=opus"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/media_123"):
+            return httpx.Response(
+                200,
+                json={"url": "https://cdn.example/voice.ogg", "mime_type": "audio/ogg"},
+            )
+        if str(request.url) == "https://cdn.example/voice.ogg":
+            return httpx.Response(200, content=b"ogg-bytes")
+        return httpx.Response(404)
+
+    meta = meta_client(handler)
+    data, mime = await meta.download_audio("media_123")
+    assert data == b"ogg-bytes"
+    assert mime == "audio/ogg"
+
+    with pytest.raises(ChannelError):
+        await meta.download_audio("media_123", max_bytes=4)
+    with pytest.raises(ChannelError):
+        await meta.download_audio("../bad")
+
+
 async def test_meta_parses_a_button_reply_as_a_press_and_never_as_text():
     reply = {
         "from": KID,

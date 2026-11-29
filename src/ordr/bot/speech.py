@@ -41,7 +41,10 @@ def _make_crc_table() -> tuple[int, ...]:
     for i in range(256):
         r = i << 24
         for _ in range(8):
-            r = ((r << 1) ^ _OGG_CRC_POLY) & 0xFFFFFFFF if (r & 0x80000000) else (r << 1) & 0xFFFFFFFF
+            if r & 0x80000000:
+                r = ((r << 1) ^ _OGG_CRC_POLY) & 0xFFFFFFFF
+            else:
+                r = (r << 1) & 0xFFFFFFFF
         table.append(r)
     return tuple(table)
 
