@@ -74,10 +74,11 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} item",
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
-        "usual": "(your usual)",
+        "usual": "(usual)",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
+        # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
-        "want it again.",
+        "want it again. To cancel, tap {stop}.",
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
         "approve. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
@@ -90,11 +91,12 @@ T: dict[str, dict[str, str]] = {
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
-        "card_head": "Order from {label}. Please check it:",
+        "card_head": "Order from {label}:",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
+        # A duplicate's card ends with this line instead of card_close (shorter).
         "dup_kid": "Warning: this matches an order placed recently. Tap {approve} only if you "
-        "want two.",
+        "want two. {reject} cancels it.",
         "card_close": "{approve} places the order at the store. You then pay by UPI. {reject} "
         "cancels it.",
         "rejected_parent": "Your family rejected this order. Nothing was ordered.",
@@ -169,9 +171,10 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
-        "usual": "(ನಿಮ್ಮ ಎಂದಿನದು)",
+        "usual": "(ಎಂದಿನದು)",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
-        "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ.",
+        "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
+        "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
@@ -183,9 +186,10 @@ T: dict[str, dict[str, str]] = {
         "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
-        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್. ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ:",
-        "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಪಾವತಿಸಬೇಕಾಗಬಹುದು.",
-        "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚೆಗೆ ಮಾಡಿದ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ.",
+        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಆಗಬಹುದು.",
+        "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
+        "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
         "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ. "
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
         "rejected_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
@@ -622,9 +626,7 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
         if raw.get("usual") is True:
             draft.items[i] = f"{draft.items[i]} {_t(lang, 'usual')}"
     labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
-    if dup:
-        draft.end.append(_t(lang, "dup_parent", **labels))
-    draft.end.append(_t(lang, "readback_close", **labels))
+    draft.end.append(_t(lang, "dup_parent" if dup else "readback_close", **labels))
     return draft, [Action.CONFIRM, Action.STOP]
 
 
@@ -648,9 +650,7 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     if waiting:
         key = "card_waiting_one" if waiting == 1 else "card_waiting_many"
         draft.mid.append(_t(lang, key, n=waiting))
-    if dup:
-        draft.end.append(_t(lang, "dup_kid", **labels))
-    draft.end.append(_t(lang, "card_close", **labels))
+    draft.end.append(_t(lang, "dup_kid" if dup else "card_close", **labels))
     return draft, [Action.APPROVE, Action.REJECT]
 
 

@@ -541,7 +541,7 @@ def test_the_card_and_the_replace_question_name_the_asker():
         kn = show(kind, Role.KID, "kn", asker_label="Lakshmi,  cook").text
         assert "Lakshmi, cook" in en and "Lakshmi, cook" in kn
         assert "parent" not in en.lower() and "ಪೋಷಕ" not in kn
-    assert show("kid_card", Role.KID).text.startswith("Order from Amma. Please check it:")
+    assert show("kid_card", Role.KID).text.startswith("Order from Amma:")
 
 
 @pytest.mark.parametrize("bad", ["", "   ", None, "x" * 41])
@@ -561,3 +561,54 @@ def test_check_fits_allows_for_the_longest_asker_label(monkeypatch):
     monkeypatch.setattr(messages, "render", spy)
     messages.check_fits(LINES, CARD["fees_paise"], 34500, 37500, ADDRESS)
     assert ("kid_card", "w" * messages.MAX_ASKER_LABEL) in seen
+
+
+# ----- 12 realistic items (hardening PR) -------------------------------------------------------
+
+TWELVE = [
+    ("Nandini Toned Milk", "1 L", 2, 5500),
+    ("Greenmeadow Full Cream Milk", "500 ml", 2, 3400),
+    ("Nandini Good Life Curd", "1 kg", 1, 7800),
+    ("Sunrise Whole Wheat Atta", "5 kg", 1, 24500),
+    ("Golden Fields Sona Masoori Rice", "1 kg", 1, 7900),
+    ("Fresh Farm Toor Dal", "1 kg", 1, 16500),
+    ("Brightfield Refined Sunflower Oil", "1 L", 1, 14900),
+    ("Seaside Iodised Salt", "1 kg", 1, 2800),
+    ("Hillside Red Leaf Tea", "250 g", 1, 14500),
+    ("Coconut Grove Pure Coconut Oil", "500 ml", 1, 11900),
+    ("Fresh Onion", "1 kg", 2, 4500),
+    ("Fresh Tomato Hybrid", "500 g", 2, 2400),
+]
+REAL_ADDRESS = (
+    "Flat 402, Sri Lakshmi Residency, 4th Cross, 8th Main Road, Malleshwaram, "
+    "Bengaluru, Karnataka 560003"
+)
+MARGIN = 30  # one longer product name must not break a 12-item order
+
+
+def test_twelve_realistic_items_fit_every_card_with_room_to_spare(monkeypatch):
+    lines = [
+        {"name": name, "pack": pack, "qty": qty, "unit_price_paise": price}
+        for name, pack, qty, price in TWELVE
+    ]
+    fees = {"Delivery fee": 3000, "Handling fee": 1500, "Small cart fee": 0}
+    total = sum(ln["qty"] * ln["unit_price_paise"] for ln in lines) + 4500
+    assert total <= 150000  # under the demo per-order cap
+    # Worst case on every card (every line usual, duplicate, longest label, phrase, order ID),
+    # both languages, with MARGIN characters less than WhatsApp allows.
+    monkeypatch.setattr(messages, "BODY_LIMIT", BODY_LIMIT - MARGIN)
+    messages.check_fits(lines, fees, total, min(total + 3000, 150000), REAL_ADDRESS)
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_a_duplicate_read_back_still_says_how_to_stop(lang):
+    text = show("readback", Role.PARENT, lang, is_duplicate=True).text
+    assert button_label(Action.CONFIRM, lang, duplicate=True) in text
+    assert button_label(Action.STOP, lang) in text
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_a_duplicate_card_still_says_how_to_reject(lang):
+    text = show("kid_card", Role.KID, lang, is_duplicate=True).text
+    assert button_label(Action.APPROVE, lang, duplicate=True) in text
+    assert button_label(Action.REJECT, lang) in text
