@@ -34,6 +34,10 @@ Rules kept here:
   same atomic update, so a prompt counts once. Only `used_at` may ever change, and only once.
 - A member's own settings (`lang`, `voice`) change only through their own prompt press, in
   the same transaction as `use_prompt`, with an audit row.
+- Item memory (PRD v1.5 s. 7, v1.4.2 s. 6A) is per asker: `item_memory`, one row per
+  (member_id, phrase). Written only in the transaction of the asker's Confirm, from the sealed
+  request and quote, never from the model. Cleared by the asker's Forget tap or their removal.
+  It never adds an item to an order: rule 5 still needs a fresh search.
 """
 
 import hashlib
@@ -67,8 +71,10 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.CHOICE: timedelta(minutes=15),
     PromptKind.ADD: timedelta(minutes=15),
     PromptKind.REMOVE: timedelta(minutes=15),
+    PromptKind.FORGET: timedelta(minutes=15),
 }
 MAX_ASKERS = 5
+MAX_PHRASE = 100  # characters of a remembered phrase
 MAX_LABEL = 40  # characters, after whitespace is collapsed
 MAX_NUMBER_DIGITS = 20
 MEMBER_LANGS = ("en", "kn")
@@ -247,15 +253,18 @@ CREATE TABLE IF NOT EXISTS search_results (
     seen_at TEXT NOT NULL,
     PRIMARY KEY (household_id, sku_id, spin_id)
 );
-CREATE TABLE IF NOT EXISTS defaults (
+DROP TABLE IF EXISTS defaults;
+CREATE TABLE IF NOT EXISTS item_memory (
+    member_id TEXT NOT NULL REFERENCES members(member_id),
     household_id TEXT NOT NULL REFERENCES households(id),
     phrase TEXT NOT NULL,
     sku_id TEXT NOT NULL,
     spin_id TEXT NOT NULL,
+    name TEXT NOT NULL,
     pack TEXT NOT NULL,
-    qty INTEGER NOT NULL,
+    qty INTEGER NOT NULL CHECK (qty > 0),
     last_confirmed TEXT NOT NULL,
-    PRIMARY KEY (household_id, phrase)
+    PRIMARY KEY (member_id, phrase)
 );
 CREATE TABLE IF NOT EXISTS release_pauses (
     store_account TEXT PRIMARY KEY,
@@ -615,7 +624,10 @@ def _move_member(
 def remove_member(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> bool:
     """Active or invited to removed. Their presses stop counting at once. The caller also
     aborts an asker's open mandate (`Actions.remove_member` does both in one transaction)."""
-    return _move_member(conn, member_id, ("active", "invited"), "removed", "member_removed", now)
+    if not _move_member(conn, member_id, ("active", "invited"), "removed", "member_removed", now):
+        return False
+    forget_items(conn, member_id, now)
+    return True
 
 
 def join_member(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> bool:
@@ -853,6 +865,99 @@ def _use(
         now,
     )
     return row
+
+
+# ----- item memory -------------------------------------------------------------------------
+
+
+def memory_phrase(heard_as: Any) -> str:
+    """The key for what the asker said: whitespace collapsed, lower case. "" if unusable."""
+    if not isinstance(heard_as, str):
+        return ""
+    return " ".join(heard_as.split()).lower()[:MAX_PHRASE]
+
+
+def remember_items(
+    conn: sqlite3.Connection, mandate: sqlite3.Row, now: datetime | None = None
+) -> int:
+    """Save the asker's items from a mandate they just confirmed. Returns rows written.
+
+    Items and phrases come from `request_json` (fixed for life), name and pack from
+    `quote_json` (read from the store at PREPARED). A line heard as "haalu; milk" is saved under
+    both phrases. A newer Confirm of the same phrase replaces the old choice.
+    """
+    assert conn.in_transaction, "memory is written in the transaction of the Confirm"
+    now = now or utc_now()
+    request = json.loads(mandate["request_json"])["items"]
+    quoted = {
+        (ln["sku_id"], ln["spin_id"]): ln for ln in json.loads(mandate["quote_json"])["lines"]
+    }
+    written = 0
+    for item in request:
+        line = quoted.get((item["sku_id"], item["spin_id"]))
+        if line is None:
+            continue
+        for part in str(item.get("heard_as", "")).split(";"):
+            phrase = memory_phrase(part)
+            if not phrase:
+                continue
+            conn.execute(
+                "INSERT INTO item_memory (member_id, household_id, phrase, sku_id, spin_id, "
+                "name, pack, qty, last_confirmed) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (member_id, phrase) DO UPDATE SET sku_id = excluded.sku_id, "
+                "spin_id = excluded.spin_id, name = excluded.name, pack = excluded.pack, "
+                "qty = excluded.qty, last_confirmed = excluded.last_confirmed",
+                (
+                    mandate["asker_id"],
+                    mandate["household_id"],
+                    phrase,
+                    item["sku_id"],
+                    item["spin_id"],
+                    line["name"],
+                    line["pack"],
+                    item["qty"],
+                    iso(now),
+                ),
+            )
+            written += 1
+    if written:
+        append_audit(
+            conn,
+            mandate["household_id"],
+            mandate["id"],
+            "items_remembered",
+            {"member_id": mandate["asker_id"], "rows": written},
+            now,
+        )
+    return written
+
+
+def usuals_for(conn: sqlite3.Connection, member_id: str) -> dict[tuple[str, str], int]:
+    """This asker's remembered products: (sku_id, spin_id) -> usual quantity (the newest)."""
+    rows = conn.execute(
+        "SELECT sku_id, spin_id, qty FROM item_memory WHERE member_id = ? "
+        "ORDER BY last_confirmed, rowid",
+        (member_id,),
+    ).fetchall()
+    return {(r["sku_id"], r["spin_id"]): r["qty"] for r in rows}
+
+
+def memory_count(conn: sqlite3.Connection, member_id: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM item_memory WHERE member_id = ?", (member_id,)
+    ).fetchone()[0]
+
+
+def forget_items(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> int:
+    """Delete everything remembered for this asker. Returns rows deleted."""
+    assert conn.in_transaction, "memory is cleared inside a transaction"
+    gone = conn.execute("DELETE FROM item_memory WHERE member_id = ?", (member_id,)).rowcount
+    if gone:
+        member = get_member(conn, member_id)
+        append_audit(
+            conn, member["household_id"], None, "items_forgotten", {"member_id": member_id}, now
+        )
+    return gone
 
 
 # ----- mandates ----------------------------------------------------------------------------

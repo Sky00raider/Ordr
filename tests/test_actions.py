@@ -194,6 +194,7 @@ async def test_happy_path_to_paid(w):
         "mandate_created",
         "prepared",
         "parent_confirmed",
+        "items_remembered",
         "approved",
         "committing",
         "checkout_returned",

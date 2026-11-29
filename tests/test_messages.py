@@ -69,6 +69,7 @@ def payload(kind: str, **more) -> dict:
         "voice_set": {"voice": True},
         "join_invite": {"prompt_id": "p1", "label": "Amma", "approver_label": "Ravi"},
         "remove_choose": {"prompt_id": "p1", "labels": ["Amma", "Cook"], "first": 0},
+        "forget_ask": {"prompt_id": "p1", "n": 3},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 

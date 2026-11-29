@@ -74,6 +74,7 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} item",
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
+        "usual": "(your usual)",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again.",
@@ -150,6 +151,11 @@ T: dict[str, dict[str, str]] = {
         "remove_choose": "Who should be removed? Tap their name. If they have an order open, it "
         "is stopped.",
         "remove_none": "There is no one to remove.",
+        "forget_ask": "Ordr remembers {n} things you ordered before, so it can pick them again. "
+        "Tap {forget} to clear them all, or {keep}.",
+        "forget_none": "Ordr has nothing saved for you.",
+        "forgotten": "Done. Ordr has forgotten your usual items. It will ask again next time.",
+        "kept": "Kept. Nothing changed.",
         "removed": "Removed {label}. Their messages and taps no longer count.",
         "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
         "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
@@ -163,6 +169,7 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
+        "usual": "(ನಿಮ್ಮ ಎಂದಿನದು)",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ.",
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
@@ -228,6 +235,11 @@ T: dict[str, dict[str, str]] = {
         "ಮುಗಿದಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
         "remove_choose": "ಯಾರನ್ನು ತೆಗೆಯಬೇಕು? ಅವರ ಹೆಸರು ಒತ್ತಿ. ಅವರ ಆರ್ಡರ್ ತೆರೆದಿದ್ದರೆ, ಅದನ್ನು ನಿಲ್ಲಿಸಲಾಗುತ್ತದೆ.",
         "remove_none": "ತೆಗೆಯಲು ಯಾರೂ ಇಲ್ಲ.",
+        "forget_ask": "ನೀವು ಹಿಂದೆ ಆರ್ಡರ್ ಮಾಡಿದ {n} ವಸ್ತುಗಳನ್ನು Ordr ನೆನಪಿಟ್ಟುಕೊಂಡಿದೆ. ಎಲ್ಲವನ್ನೂ ಅಳಿಸಲು "
+        "{forget} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {keep} ಒತ್ತಿ.",
+        "forget_none": "Ordr ನಿಮಗಾಗಿ ಏನನ್ನೂ ನೆನಪಿಟ್ಟುಕೊಂಡಿಲ್ಲ.",
+        "forgotten": "ಆಯಿತು. ನಿಮ್ಮ ಎಂದಿನ ವಸ್ತುಗಳನ್ನು Ordr ಮರೆತಿದೆ. ಮುಂದಿನ ಸಲ ಮತ್ತೆ ಕೇಳುತ್ತದೆ.",
+        "kept": "ಹಾಗೆಯೇ ಇದೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
         "removed": "{label} ಅವರನ್ನು ತೆಗೆಯಲಾಗಿದೆ. ಅವರ ಸಂದೇಶ ಮತ್ತು ಬಟನ್ ಒತ್ತುವಿಕೆ ಇನ್ನು ಲೆಕ್ಕಕ್ಕಿಲ್ಲ.",
         "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
         "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
@@ -412,6 +424,10 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "choose_voice": BOTH,
     "voice_set": BOTH,
     "join_invite": frozenset({Role.PARENT}),
+    "forget_ask": frozenset({Role.PARENT}),
+    "forget_none": frozenset({Role.PARENT}),
+    "forgotten": frozenset({Role.PARENT}),
+    "kept": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -441,6 +457,7 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "choose_voice": PromptKind.VOICE,
     "join_invite": PromptKind.JOIN,
     "remove_choose": PromptKind.REMOVE,
+    "forget_ask": PromptKind.FORGET,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
 OPTION_KINDS = frozenset({"remove_choose"})
@@ -600,6 +617,10 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     draft = _card(
         p, lang, _t(lang, "readback_head"), _t(lang, "total_parent", total=total, max=ceiling)
     )
+    # A product this asker confirmed before is always marked, so a remembered choice is seen.
+    for i, raw in enumerate(p["lines"]):
+        if raw.get("usual") is True:
+            draft.items[i] = f"{draft.items[i]} {_t(lang, 'usual')}"
     labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
     if dup:
         draft.end.append(_t(lang, "dup_parent", **labels))
@@ -764,6 +785,14 @@ def _voice_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
     return _plain(_t(lang, "voice_on" if voice else "voice_off")), []
 
 
+def _forget_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    n = _whole(p["n"], "n", minimum=1)
+    text = _t(
+        lang, "forget_ask", n=n, forget=label(Action.FORGET, lang), keep=label(Action.KEEP, lang)
+    )
+    return _plain(text), [Action.FORGET, Action.KEEP]
+
+
 def _name(payload: Mapping[str, Any], key: str = "label") -> str:
     """A member's label from the payload. One line, at most MAX_ASKER_LABEL characters."""
     text = _clean(payload[key], key)
@@ -834,6 +863,10 @@ BUILDERS = {
     "voice_set": _voice_set,
     "join_invite": _join_invite,
     "remove_choose": _remove_choose,
+    "forget_ask": _forget_ask,
+    "forget_none": _fixed("forget_none"),
+    "forgotten": _fixed("forgotten"),
+    "kept": _fixed("kept"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -911,13 +944,14 @@ def check_fits(
 ) -> None:
     """Raise MessageTooLong unless every message that shows this cart fits, worst case.
 
-    Worst case: duplicate warning on, longest safe-phrase, asker label and order ID allowed, and
-    the paid total at the ceiling. Read-back, sent-to-kid, kid card and payment, each in both
-    languages. Call before the cart is accepted, so no card is ever shortened.
+    Worst case: every line marked usual, duplicate warning on, longest safe-phrase, asker label
+    and order ID allowed, and the paid total at the ceiling. Read-back, sent-to-kid, kid card
+    and payment, each in both languages. Call before the cart is accepted, so no card is ever
+    shortened.
     """
     card = {
         "mandate_id": "0" * 32,
-        "lines": list(lines),
+        "lines": [{**line, "usual": True} for line in lines],
         "fees_paise": dict(fees_paise),
         "total_paise": total_paise,
         "max_total_paise": max_total_paise,

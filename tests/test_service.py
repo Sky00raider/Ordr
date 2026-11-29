@@ -216,20 +216,24 @@ async def test_search_returns_the_contract_shape_and_remembers_what_it_showed(w)
         "price_paise": 5500,
         "in_stock": True,
         "max_qty": 10,
-        "household_default": False,
+        "usual": False,
     }
     assert w.db.conn().execute("SELECT COUNT(*) FROM search_results").fetchone()[0] == len(
         out["products"]
     )
 
 
-async def test_search_marks_the_households_usual_item(w):
+async def test_search_marks_the_askers_usual_item(w):
     with w.db.tx() as conn:
-        conn.execute("INSERT INTO defaults VALUES (?, 'milk', ?, ?, '1 L', 2, 't')", (w.hid, *MILK))
+        conn.execute(
+            "INSERT INTO item_memory VALUES (?, ?, 'milk', ?, ?, 'Milk', '1 L', 2, 't')",
+            (w.parent.member_id, w.hid, *MILK),
+        )
     out = await w.gate.search_products(w.parent, "milk")
-    flags = {p["sku_id"]: p["household_default"] for p in out["products"]}
+    flags = {p["sku_id"]: p["usual"] for p in out["products"]}
     assert flags[MILK[0]] is True
     assert sum(flags.values()) == 1
+    assert next(p for p in out["products"] if p["sku_id"] == MILK[0])["usual_qty"] == 2
 
 
 async def test_search_refuses_empty_and_giant_queries_and_reports_store_errors(w):

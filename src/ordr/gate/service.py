@@ -195,12 +195,11 @@ class Gate:
         out = []
         with self.db.tx() as conn:
             _record_search(conn, household["id"], products, self.clock())
-            for p in products:
-                usual = conn.execute(
-                    "SELECT 1 FROM defaults WHERE household_id = ? AND sku_id = ? AND spin_id = ?",
-                    (household["id"], p.sku_id, p.spin_id),
-                ).fetchone()
-                out.append({**_product_dict(p), "household_default": usual is not None})
+            usuals = gdb.usuals_for(conn, caller.member_id)  # this asker's, not the household's
+        for p in products:
+            qty = usuals.get((p.sku_id, p.spin_id)) if p.in_stock else None
+            marks = {"usual": True, "usual_qty": qty} if qty else {"usual": False}
+            out.append({**_product_dict(p), **marks})
         return {"products": out}
 
     # ----- prepare_order ---------------------------------------------------------------
@@ -449,6 +448,7 @@ class Gate:
                     "max_total_paise": max_total,
                 }
             ).decode("utf-8")
+            usuals = gdb.usuals_for(conn, row["asker_id"])
             readback = {
                 "lines": [
                     {
@@ -456,6 +456,7 @@ class Gate:
                         "pack": ln.pack,
                         "qty": ln.qty,
                         "unit_price_paise": ln.unit_price_paise,
+                        "usual": (ln.sku_id, ln.spin_id) in usuals,
                     }
                     for ln in cart.lines
                 ],
