@@ -34,6 +34,10 @@ class GateApi(Protocol):
         self, number: str, *, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]: ...
 
+    async def create_choice(
+        self, number: str, items: list[dict[str, str]]
+    ) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -108,6 +112,12 @@ class HttpGate:
         """The approver's text or shared contact. The gate answers through its outbox."""
         body = {"text": text} if contact is None else {"contact": contact}
         return _json(await self._request("POST", "/command", number=number, json=body))
+
+    async def create_choice(self, number: str, items: list[dict[str, str]]) -> dict[str, Any]:
+        """Ask the gate to create a choice prompt from search result item IDs."""
+        return _json(
+            await self._request("POST", "/choice", number=number, json={"items": items})
+        )
 
     async def close(self) -> None:
         await self._client.aclose()

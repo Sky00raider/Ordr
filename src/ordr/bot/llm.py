@@ -19,7 +19,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,6 +27,7 @@ import anthropic
 
 from ordr.bot import texts
 from ordr.bot.mcp_tools import ToolResult, Tools
+from ordr.contracts import Action, Button, button_label
 
 log = logging.getLogger("ordr.bot.llm")
 
@@ -38,7 +39,42 @@ MAX_REPLY_CHARS = 300
 MAX_TOKENS = 16000
 IDLE_SECONDS = 30 * 60  # a conversation untouched this long starts again
 MAX_HISTORY = 80
+MAX_QUESTION_ROUNDS = 2
+MIN_CHOICE_OPTIONS = 2
+MAX_CHOICE_OPTIONS = 9
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+ChoiceCreator = Callable[[str, list[dict[str, str]]], Awaitable[dict[str, Any]]]
+
+ASK_CHOICE_TOOL: dict[str, Any] = {
+    "name": "ask_choice",
+    "description": (
+        "Ask the parent to tap one of 2 to 9 products from search_products results. "
+        "Labels are written by Ordr from store data."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string"},
+            "options": {
+                "type": "array",
+                "minItems": MIN_CHOICE_OPTIONS,
+                "maxItems": MAX_CHOICE_OPTIONS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "sku_id": {"type": "string"},
+                        "spin_id": {"type": "string"},
+                    },
+                    "required": ["sku_id", "spin_id"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["question", "options"],
+        "additionalProperties": False,
+    },
+}
 
 SYSTEM = """\
 You help one parent order groceries and household essentials from a store, through Ordr. \
@@ -54,6 +90,8 @@ many). If exactly one result fits the item and it is marked usual, use it withou
 - If the request is unclear (more than one sensible product, size or brand, and no \
 usual mark settles it), do not guess. Ask the parent ONE short question, in the \
 language the parent wrote, at most 300 characters. Use words the parent used for the products.
+- If the ask_choice tool is available and 2 to 9 search results fit an unclear item, call \
+ask_choice with their exact sku_id and spin_id values instead of listing options in text.
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
@@ -65,10 +103,19 @@ short question-free line that you cannot help with it, and ask what else they ne
 """
 
 
+@dataclass(frozen=True)
+class Reply:
+    """What one model turn produced: text, optional tap-choice buttons."""
+
+    text: str | None
+    buttons: list[Button] | None = None
+
+
 @dataclass
 class _Conversation:
     messages: list[Any] = field(default_factory=list)
     last_used: float = 0.0
+    question_rounds: int = 0
 
 
 @dataclass
@@ -78,6 +125,8 @@ class _Outcome:
     text: str | None
     commit: list[Any] | None  # history to keep, or None to keep the old one
     reset: bool = False
+    buttons: list[Button] | None = None
+    asked: bool = False
 
 
 def clip_question(text: str) -> str | None:
@@ -104,18 +153,28 @@ class Llm:
         tools_for: Callable[[str], Tools],
         lang: str,
         clock: Callable[[], float] = time.monotonic,
+        create_choice: ChoiceCreator | None = None,
     ) -> None:
         self.client = client
         self.model = model
         self.tools_for = tools_for
         self.lang = lang
         self.clock = clock
+        self.create_choice = create_choice
         self._conversations: dict[str, _Conversation] = {}
 
     # ----- public -----------------------------------------------------------------------
 
+    def reset(self, number: str) -> None:
+        """Clear a member's conversation (e.g. when they tap Say again)."""
+        self._conversations.pop(number, None)
+
     async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
-        """What to send the asker, or None if the gate sends it. Never raises.
+        """What to send the asker, or None if the gate sends it. Never raises."""
+        return (await self.respond(number, text, lang)).text
+
+    async def respond(self, number: str, text: str, lang: str | None = None) -> Reply:
+        """What to send the asker (text + optional choice buttons), or Reply(None). Never raises.
 
         `lang` is the asker's own, from the gate's member lookup. The fixed replies use it.
         """
@@ -123,23 +182,26 @@ class Llm:
         conv = self._conversation(number)
         try:
             async with asyncio.timeout(TOTAL_SECONDS):
-                outcome = await self._turn(number, conv.messages, text, lang)
+                outcome = await self._turn(number, conv, text, lang)
         except TimeoutError:
             log.warning("model turn timed out")
-            return texts.pick(texts.TRY_AGAIN, lang)
+            return Reply(texts.pick(texts.TRY_AGAIN, lang))
         except anthropic.APIError as exc:
             log.warning("model call failed: %s", type(exc).__name__)
-            return texts.pick(texts.TRY_AGAIN, lang)
+            return Reply(texts.pick(texts.TRY_AGAIN, lang))
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
-            return texts.pick(texts.TRY_AGAIN, lang)
+            return Reply(texts.pick(texts.TRY_AGAIN, lang))
         if outcome.reset:
             conv.messages = []
+            conv.question_rounds = 0
         elif outcome.commit is not None:
             # A cut could leave a tool result without its tool call, so a long one starts again.
             conv.messages = outcome.commit if len(outcome.commit) <= MAX_HISTORY else []
+        if outcome.asked:
+            conv.question_rounds += 1
         conv.last_used = self.clock()
-        return outcome.text
+        return Reply(outcome.text, outcome.buttons)
 
     # ----- one turn ---------------------------------------------------------------------
 
@@ -150,13 +212,17 @@ class Llm:
             conv = self._conversations[number] = _Conversation(last_used=now)
         return conv
 
-    async def _turn(self, number: str, history: list[Any], text: str, lang: str) -> _Outcome:
+    async def _turn(
+        self, number: str, conv: _Conversation, text: str, lang: str
+    ) -> _Outcome:
         again = _Outcome(texts.pick(texts.TRY_AGAIN, lang), None)
-        messages = [*history, {"role": "user", "content": text}]
+        messages = [*conv.messages, {"role": "user", "content": text}]
         async with self.tools_for(number) as tools:
             definitions = await tools.list_tools()
             allowed = {tool["name"] for tool in definitions}
             model_tools = [_strict(tool) for tool in definitions]
+            if self.create_choice is not None:
+                model_tools.append(ASK_CHOICE_TOOL)
             for _ in range(MAX_ROUNDS):
                 response = await self.client.beta.messages.create(
                     model=self.model,
@@ -175,6 +241,45 @@ class Llm:
                 if response.stop_reason == "tool_use" and calls:
                     # Keep the model's turn exactly as it came, thinking blocks included.
                     messages.append({"role": "assistant", "content": response.content})
+                    choice_call = (
+                        next((c for c in calls if c.name == "ask_choice"), None)
+                        if self.create_choice is not None
+                        else None
+                    )
+                    if choice_call is not None:
+                        if conv.question_rounds >= MAX_QUESTION_ROUNDS:
+                            return _Outcome(texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True)
+                        choice_out, choice_err = await self._run_ask_choice(
+                            number, lang, choice_call
+                        )
+                        if choice_out is not None:
+                            # Close every tool_use in this turn so history stays valid.
+                            results = [
+                                {
+                                    "type": "tool_result",
+                                    "tool_use_id": c.id,
+                                    "content": json.dumps({"status": "choice_shown"})
+                                    if c.id == choice_call.id
+                                    else json.dumps({"error": "ask_choice ended this turn"}),
+                                    "is_error": c.id != choice_call.id,
+                                }
+                                for c in calls
+                            ]
+                            messages.append({"role": "user", "content": results})
+                            return _Outcome(
+                                choice_out[0], messages, buttons=choice_out[1], asked=True
+                            )
+                        results = [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": c.id,
+                                "content": json.dumps({"error": choice_err or "bad_choice"}),
+                                "is_error": True,
+                            }
+                            for c in calls
+                        ]
+                        messages.append({"role": "user", "content": results})
+                        continue
                     results, prepared, failure = await self._run_tools(tools, allowed, calls)
                     if prepared:
                         # The gate sends the read-back. The model's words are dropped, and the
@@ -192,8 +297,62 @@ class Llm:
                 )
                 if reply is None:
                     return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), messages)
-                return _Outcome(reply, messages)
+                if conv.question_rounds >= MAX_QUESTION_ROUNDS:
+                    return _Outcome(texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True)
+                return _Outcome(reply, messages, asked=True)
         return again  # too many rounds
+
+    async def _run_ask_choice(
+        self, number: str, lang: str, call: Any
+    ) -> tuple[tuple[str, list[Button]] | None, str | None]:
+        assert self.create_choice is not None
+        args = _arguments(call.input)
+        question = clip_question(str(args.get("question") or ""))
+        if not question:
+            return None, "question must be a short question ending with ?"
+        raw_options = args.get("options")
+        if not isinstance(raw_options, list) or not (
+            MIN_CHOICE_OPTIONS <= len(raw_options) <= MAX_CHOICE_OPTIONS
+        ):
+            return None, "options must have 2 to 9 items"
+        clean: list[dict[str, str]] = []
+        seen_ids: set[tuple[str, str]] = set()
+        for opt in raw_options:
+            if not isinstance(opt, dict):
+                return None, "each option must be an object"
+            sku = opt.get("sku_id")
+            spin = opt.get("spin_id")
+            if not isinstance(sku, str) or not sku or not isinstance(spin, str) or not spin:
+                return None, "each option needs sku_id and spin_id"
+            pair = (sku, spin)
+            if pair in seen_ids:
+                return None, "duplicate option"
+            seen_ids.add(pair)
+            clean.append({"sku_id": sku, "spin_id": spin})
+        res = await self.create_choice(number, clean)
+        if not isinstance(res, dict) or not res.get("ok"):
+            return None, str(res.get("code") if isinstance(res, dict) else "item_not_from_search")
+        prompt_id = res.get("prompt_id")
+        opts = res.get("options")
+        if not isinstance(prompt_id, str) or not prompt_id or not isinstance(opts, list) or not opts:
+            return None, "bad_choice_response"
+        buttons: list[Button] = []
+        for opt in opts:
+            if not isinstance(opt, dict):
+                return None, "bad_choice_response"
+            idx = opt.get("option")
+            label = opt.get("label")
+            if (
+                isinstance(idx, bool)
+                or not isinstance(idx, int)
+                or not (0 <= idx < MAX_CHOICE_OPTIONS)
+                or not isinstance(label, str)
+                or not label
+            ):
+                return None, "bad_choice_response"
+            buttons.append(Button(Action.PICK, prompt_id, label, idx))
+        buttons.append(Button(Action.SAY_AGAIN, prompt_id, button_label(Action.SAY_AGAIN, lang)))
+        return (question, buttons), None
 
     async def _run_tools(
         self, tools: Tools, allowed: set[str], calls: list[Any]
