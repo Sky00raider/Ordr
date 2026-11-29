@@ -82,22 +82,25 @@ def test_a_prompt_has_a_random_id_and_only_used_at_may_change_once(w):
 
 def test_prompts_are_for_active_members_only(w):
     with w.db.tx() as conn:
-        gdb.deactivate_member(conn, w.asker_id)
+        gdb.remove_member(conn, w.asker_id)
     for who in (w.asker_id, "nobody"):
         with pytest.raises(ValueError), w.db.tx() as conn:
             gdb.create_prompt(conn, who, PromptKind.LANG)
 
 
 def test_each_kind_expires_on_its_own_clock(w):
+    kinds = [k for k in PromptKind if k is not PromptKind.JOIN]  # join: an invitee's (row 3)
     with w.db.tx() as conn:
-        ids = {k: gdb.create_prompt(conn, w.asker_id, k, now=T0) for k in PromptKind}
+        ids = {k: gdb.create_prompt(conn, w.asker_id, k, now=T0) for k in kinds}
     rows = {
         r["kind"]: r["expires_at"]
         for r in w.db.conn().execute("SELECT kind, expires_at FROM prompts")
     }
-    for kind in PromptKind:
+    for kind in kinds:
         assert rows[kind.value] == gdb.iso(T0 + gdb.PROMPT_TTL[kind]), ids[kind]
     assert gdb.PROMPT_TTL[PromptKind.CHOICE] == timedelta(minutes=15)
+    assert gdb.PROMPT_TTL[PromptKind.ADD] == timedelta(minutes=15)
+    assert gdb.PROMPT_TTL[PromptKind.JOIN] == gdb.INVITE_TTL == timedelta(hours=24)
 
 
 def test_use_prompt_checks_member_kind_use_and_expiry_in_one_update(w):
@@ -154,7 +157,7 @@ async def test_only_the_prompts_own_active_member_may_press(w):
     for number in (COOK, KID, "919800000099", "", None):
         assert (await press(w, Action.VOICE_OFF, p, number=number))["code"] == "not_found"
     with w.db.tx() as conn:
-        gdb.deactivate_member(conn, w.asker_id)
+        gdb.remove_member(conn, w.asker_id)
     assert (await press(w, Action.VOICE_OFF, p))["code"] == "not_found"
     assert w.handled == [] and used(w, p) is None
 
@@ -200,8 +203,8 @@ async def test_a_kind_with_no_handler_yet_says_not_built_and_keeps_the_prompt(
     world = ActWorld(tmp_path, monkeypatch)
     try:
         bare = Actions(world.gate, world.upi, KEY)
-        p = prompt(world, PromptKind.JOIN)  # row 3 adds it
-        out = await bare.act(PARENT, "x1", Action.JOIN.value, p)
+        p = prompt(world, PromptKind.CHOICE)  # tap choices add it
+        out = await bare.act(PARENT, "x1", Action.SAY_AGAIN.value, p)
         assert out == {"ok": False, "code": "not_built"}
         assert used(world, p) is None
     finally:

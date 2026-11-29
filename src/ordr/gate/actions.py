@@ -13,7 +13,12 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
 - No await inside a transaction. Approve, Replace, Pay, Don't pay and the sweep take the account
   lock. Stop and Reject do not wait for it: the atomic state moves decide who wins.
 - The approver's and the asker's member ids are bound into the approval. No number is ever
-  written to the log.
+  written to the log. A removed asker's approved order is blocked at the final check.
+- Joining and removing (row 3): an invited asker becomes active only by their own Join tap.
+  Removing is the approver's tap on a remove prompt; the removal and the stop of that asker's
+  open order are one transaction (closing an unpaid store order follows, as for Stop). The
+  approver's free text is never matched to a person: only "add", "remove", a contact card,
+  and the label answering a pending add prompt are read.
 
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
@@ -31,6 +36,7 @@ from typing import Any
 from ordr.contracts import (
     ACTION_ROLES,
     MAX_OPTIONS,
+    OPTION_ACTIONS,
     PROMPT_ACTIONS,
     TRANSITIONS,
     Action,
@@ -73,6 +79,10 @@ OK_CODES = frozenset(
         "lang_set",
         "voice_set",
         "asked",
+        "joined",
+        "declined",
+        "removed",
+        "invited",
         "rejected",
         "not_now",
         "prepared",
@@ -112,7 +122,8 @@ class _Plan:
 
 
 # (conn, used prompt row, member_id, action, option) -> (code, extra fields for the reply).
-# Runs inside the transaction that used the prompt. No store calls, no awaits.
+# Runs inside the transaction that used the prompt. No store calls, no awaits. To refuse,
+# raise PromptRefused: the transaction rolls back, so the prompt stays unused.
 PromptHandler = Callable[
     [sqlite3.Connection, sqlite3.Row, str, Action, int | None], tuple[str, dict[str, Any]]
 ]
@@ -122,6 +133,7 @@ PromptHandler = Callable[
 ASK_KINDS: dict[PromptKind, str] = {
     PromptKind.LANG: "choose_lang",
     PromptKind.VOICE: "choose_voice",
+    PromptKind.JOIN: "join_invite",
 }
 PRESS_LANG = {Action.LANG_EN: "en", Action.LANG_KN: "kn"}
 PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
@@ -130,9 +142,13 @@ PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
 def _set_lang(
     conn: sqlite3.Connection, prompt: sqlite3.Row, member_id: str, action: Action, option: Any
 ) -> tuple[str, dict[str, Any]]:
-    """English or Kannada tapped. The reply comes in the new language."""
+    """English or Kannada tapped. The reply comes in the new language. Right after joining,
+    the voice question follows."""
     gdb.set_member_setting(conn, member_id, lang=PRESS_LANG[action])
     gdb.enqueue_to(conn, member_id, "lang_set", {})
+    if json.loads(prompt["payload_json"]).get("then") == "voice":
+        voice = gdb.create_prompt(conn, member_id, PromptKind.VOICE)
+        gdb.enqueue_to(conn, member_id, "choose_voice", {"prompt_id": voice})
     return "lang_set", {}
 
 
@@ -143,6 +159,47 @@ def _set_voice(
     gdb.set_member_setting(conn, member_id, voice=voice)
     gdb.enqueue_to(conn, member_id, "voice_set", {"voice": voice})
     return "voice_set", {}
+
+
+def _join(
+    conn: sqlite3.Connection, prompt: sqlite3.Row, member_id: str, action: Action, option: Any
+) -> tuple[str, dict[str, Any]]:
+    """The invitee's own tap. Join: active, then the language and voice questions. No: removed.
+    An invite older than INVITE_TTL no longer counts (the sweep marks it expired)."""
+    member = gdb.get_member(conn, member_id)
+    pressed = datetime.fromisoformat(prompt["used_at"])  # the press time, from the gate clock
+    if datetime.fromisoformat(member["created_at"]) + gdb.INVITE_TTL <= pressed:
+        raise PromptRefused("not_current")
+    approver = gdb.approver_of(conn, member["household_id"])
+    body = {"label": member["label"]}
+    if action is Action.DECLINE_JOIN:
+        if not gdb.decline_member(conn, member_id):
+            raise PromptRefused("not_current")
+        if approver is not None:
+            gdb.enqueue_to(conn, approver["member_id"], "declined", body)
+        return "declined", {}
+    if not gdb.join_member(conn, member_id):
+        raise PromptRefused("not_current")
+    lang = gdb.create_prompt(conn, member_id, PromptKind.LANG, {"then": "voice"})
+    gdb.enqueue_to(conn, member_id, "choose_lang", {"prompt_id": lang})
+    if approver is not None:
+        gdb.enqueue_to(conn, approver["member_id"], "joined", body)
+    return "joined", {}
+
+
+def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]:
+    return conn.execute(
+        f"SELECT * FROM mandates WHERE asker_id = ? AND state IN ({gdb._open_list()})",  # noqa: S608
+        (asker_id,),
+    ).fetchall()
+
+
+class PromptRefused(Exception):
+    """A prompt handler refuses the press. Nothing it or use_prompt wrote is kept."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 def _result(code: str) -> dict[str, Any]:
@@ -177,6 +234,8 @@ class Actions:
         self._prompt_handlers: dict[PromptKind, PromptHandler] = {}
         self.register_prompt(PromptKind.LANG, _set_lang)
         self.register_prompt(PromptKind.VOICE, _set_voice)
+        self.register_prompt(PromptKind.JOIN, _join)
+        self.register_prompt(PromptKind.REMOVE, self._remove)
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -186,7 +245,7 @@ class Actions:
         """One button press. Never raises for a bad press. A repeat does nothing.
 
         `ref` is a mandate_id for an order button and a prompt_id for any other button.
-        `option` is for Pick only.
+        `option` is for option buttons only (Pick, remove).
         """
         try:
             try:
@@ -216,13 +275,160 @@ class Actions:
         except ValueError:
             return _result("not_found")
         message = ASK_KINDS.get(wanted)
-        member = gdb.member_for_number(self.db.conn(), number)
+        member = gdb.member_for_number(self.db.conn(), number, invited=True)
         if message is None or member is None:
             return _result("not_found")
+        if (member["status"] == "invited") != (wanted is PromptKind.JOIN):
+            return _result("not_found")  # join is for invitees, settings for members
+        payload: dict[str, Any] = {}
         with self.db.tx() as conn:
+            if wanted is PromptKind.JOIN:
+                approver = gdb.approver_of(conn, member["household_id"])
+                payload = {
+                    "label": member["label"],
+                    "approver_label": approver["label"] if approver is not None else "",
+                }
             prompt_id = gdb.create_prompt(conn, member["member_id"], wanted, now=self._now())
-            gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id})
+            gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id, **payload})
         return _result("asked")
+
+    # ----- the approver's words: add, a contact card, a label, remove -------------------
+
+    def command(
+        self, number: str, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]:
+        """The approver's text or shared contact. Code reads only fixed words, never names.
+
+        - "add": how to share a contact.
+        - A contact card: checks the number is free and there is room, then an add prompt
+          (15 min) holding the number. "" (no usable id): how to fix that.
+        - The next text while an add prompt is open: the label. The invite is made only if
+          the label is good and free; otherwise the prompt stays open for another try.
+        - "remove": a remove prompt listing the askers, one button each.
+        Anything else is `not_command`, and the bot gives its fixed reply.
+        """
+        conn = self.db.conn()
+        member = gdb.member_for_number(conn, number)
+        if member is None or member["role"] != Role.KID.value:
+            return _result("not_found")
+        me, hid = member["member_id"], member["household_id"]
+        if contact is not None:
+            return self._contact(me, hid, contact)
+        word = " ".join((text or "").split()).strip(".!?").lower()
+        if word in ("add", "ಸೇರಿಸಿ"):
+            full = len(gdb.askers_of(conn, hid)) >= gdb.MAX_ASKERS
+            self._tell(me, "add_full" if full else "add_ask_contact")
+            return _result("asked")
+        if word in ("remove", "ತೆಗೆದುಹಾಕಿ"):
+            return self._ask_remove(me, hid)
+        if text is not None and text.strip():
+            return self._label(me, hid, text)
+        return _result("not_command")
+
+    def _tell(self, member_id: str, kind: str, payload: Mapping[str, Any] | None = None) -> None:
+        with self.db.tx() as conn:
+            gdb.enqueue_to(conn, member_id, kind, dict(payload or {}))
+
+    def _contact(self, me: str, hid: str, contact: str) -> dict[str, Any]:
+        try:
+            number = gdb.clean_number(contact)
+        except gdb.MemberError:
+            self._tell(me, "add_no_id")
+            return _result("add_no_id")
+        with self.db.tx() as conn:
+            if gdb.member_for_number(conn, number, invited=True) is not None:
+                code = "add_number_taken"
+            elif len(gdb.askers_of(conn, hid)) >= gdb.MAX_ASKERS:
+                code = "add_full"
+            else:
+                gdb.create_prompt(conn, me, PromptKind.ADD, {"number": number}, self._now())
+                code = "add_ask_label"
+            gdb.enqueue_to(conn, me, code, {})
+        return _result(code)
+
+    def _label(self, me: str, hid: str, text: str) -> dict[str, Any]:
+        now = self._now()
+        conn = self.db.conn()
+        pending = conn.execute(
+            "SELECT 1 FROM prompts WHERE member_id = ? AND kind = ? AND used_at IS NULL "
+            "AND expires_at > ? ORDER BY rowid DESC LIMIT 1",
+            (me, PromptKind.ADD.value, gdb.iso(now)),
+        ).fetchone()
+        if pending is None:
+            return _result("not_command")
+        try:
+            label = gdb.clean_label(text)
+        except gdb.MemberError:
+            self._tell(me, "add_bad_label")
+            return _result("add_bad_label")
+        try:
+            with self.db.tx() as conn:
+                used = gdb.use_text_prompt(conn, me, PromptKind.ADD, now)
+                if used is None:
+                    return _result("not_command")
+                number = json.loads(used["payload_json"])["number"]
+                gdb.add_member(
+                    conn,
+                    household_id=hid,
+                    role=Role.PARENT,
+                    label=label,
+                    number=number,
+                    lang="en",  # they choose right after joining
+                    voice=False,
+                    now=now,
+                    invited=True,
+                )
+                gdb.enqueue_to(conn, me, "invited", {"label": label})
+        except gdb.MemberError as exc:  # rolled back: the add prompt is still open
+            code = {
+                "label_taken": "add_label_taken",
+                "number_taken": "add_number_taken",
+                "too_many_askers": "add_full",
+            }.get(exc.code, "add_bad_label")
+            self._tell(me, code)
+            return _result(code)
+        return _result("invited")
+
+    def _ask_remove(self, me: str, hid: str) -> dict[str, Any]:
+        with self.db.tx() as conn:
+            askers = gdb.askers_of(conn, hid)
+            if not askers:
+                gdb.enqueue_to(conn, me, "remove_none", {})
+                return _result("asked")
+            options = [{"member_id": a["member_id"], "label": a["label"]} for a in askers]
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.REMOVE, {"options": options})
+            labels = [a["label"] for a in askers]
+            for first in range(0, len(labels), 3):  # 3 buttons a message
+                gdb.enqueue_to(
+                    conn,
+                    me,
+                    "remove_choose",
+                    {"prompt_id": prompt_id, "labels": labels, "first": first},
+                )
+        return _result("asked")
+
+    def _remove(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        """The approver tapped a name. Removal and the stop of their open order: one transaction."""
+        options = json.loads(prompt["payload_json"]).get("options") or []
+        if not isinstance(option, int) or not 0 <= option < len(options):
+            raise PromptRefused("not_found")
+        target = gdb.get_member(conn, options[option]["member_id"])
+        approver = gdb.get_member(conn, me)
+        if (
+            target is None
+            or target["household_id"] != approver["household_id"]
+            or target["role"] != Role.PARENT.value
+            or not gdb.remove_member(conn, target["member_id"])
+        ):
+            raise PromptRefused("not_current")
+        close: list[str] = []
+        for row in _open_mandates(conn, target["member_id"]):
+            if self._stop_in_tx(conn, row, me, self._now(), "asker removed") == "close_unpaid":
+                close.append(row["id"])
+        gdb.enqueue_to(conn, me, "removed", {"label": target["label"]})
+        return "removed", {"_close_unpaid": close}
 
     # ----- prompt presses (language, voice, join, item choice) ---------------------------
 
@@ -235,21 +441,22 @@ class Actions:
     ) -> dict[str, Any]:
         """Rule 6 for every non-order button, in one place.
 
-        The number must be an active member and the prompt must be theirs, or it is
+        The number must be a member (invited counts here; `use_prompt` then requires invited
+        for a join prompt and active for the rest) and the prompt must be theirs, or it is
         `not_found` and nothing is written. Then, in one transaction: the prompt is used
         (`use_prompt` checks member, unused, unexpired, kind) and the handler makes its change.
         A used or expired prompt is `not_current`.
         """
         if not all(isinstance(v, str) and v.strip() for v in (number, message_id, prompt_id)):
             return _result("not_found")
-        if (action is Action.PICK) != (option is not None):
+        if (action in OPTION_ACTIONS) != (option is not None):
             return _result("not_found")
         if option is not None and not (
             isinstance(option, int) and not isinstance(option, bool) and 0 <= option < MAX_OPTIONS
         ):
             return _result("not_found")
         conn = self.db.conn()
-        member = gdb.member_for_number(conn, number)
+        member = gdb.member_for_number(conn, number, invited=True)
         prompt = conn.execute("SELECT * FROM prompts WHERE prompt_id = ?", (prompt_id,)).fetchone()
         if member is None or prompt is None or prompt["member_id"] != member["member_id"]:
             return _result("not_found")
@@ -267,12 +474,17 @@ class Actions:
         extra: dict[str, Any] = {}
         code = "error"
         try:
-            with self.db.tx() as conn:
-                used = gdb.use_prompt(conn, prompt_id, member["member_id"], action, self._now())
-                if used is None:
-                    code = "not_current"
-                else:
-                    code, extra = handler(conn, used, member["member_id"], action, option)
+            try:
+                with self.db.tx() as conn:
+                    used = gdb.use_prompt(conn, prompt_id, member["member_id"], action, self._now())
+                    if used is None:
+                        code = "not_current"
+                    else:
+                        code, extra = handler(conn, used, member["member_id"], action, option)
+            except PromptRefused as refused:  # rolled back: the prompt is still unused
+                code = refused.code
+            for mandate_id in extra.pop("_close_unpaid", []):  # after the commit, as for Stop
+                await self._close_unpaid(mandate_id, "stopped_before_payment")
         finally:
             try:
                 with self.db.tx() as conn:
@@ -321,7 +533,7 @@ class Actions:
             return None
         conn = self.db.conn()
         member = gdb.member_for_number(conn, number)
-        if member is None or not member["active"]:
+        if not gdb.is_active(member):
             return None
         role = Role(member["role"])
         row = gdb.get_mandate(conn, mandate_id)
@@ -513,6 +725,8 @@ class Actions:
             self._key, _approval(row, approver["member_id"]), row["approval_sig"]
         ):
             raise _Blocked("bad_signature")
+        if not gdb.is_active(gdb.get_member(conn, row["asker_id"])):
+            raise _Blocked("asker_removed")
         return row
 
     def _check_caps(self, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
@@ -731,36 +945,46 @@ class Actions:
 
     async def _stop(self, mandate_id: str, by: str) -> str:
         """Never waits for the account lock. Reads and moves in one transaction."""
-        now = self._now()
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
-            state = State(row["state"])
-            if state is State.COMMITTING:
-                gdb.request_stop(conn, mandate_id, now)
-                return "stop_requested"
-            if state is not State.PLACED_PENDING_PAYMENT:
-                if State.ABORTED not in TRANSITIONS.get(state, frozenset()):
-                    return "not_current"
-                outbox = [OutboxMsg(Role.PARENT, "stopped", {})]
-                if state not in (State.WAITING_FOR_CART, State.PREPARED):
-                    outbox.append(OutboxMsg(Role.KID, "stopped", {}))
-                transition(
-                    conn,
-                    mandate_id,
-                    state,
-                    State.ABORTED,
-                    event="stopped",
-                    data={"by": by},
-                    set_fields={"reason": "stopped by asker"},
-                    outbox=outbox,
-                    now=now,
-                )
-                return "stopped"
-            if gdb.request_stop(conn, mandate_id, now):
-                body = {"mandate_id": mandate_id, "order_id": row["order_id"], "do_not_pay": True}
-                enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "stopped", body))
+            code = self._stop_in_tx(conn, row, by, self._now(), "stopped by asker")
+        if code != "close_unpaid":
+            return code
         code = await self._close_unpaid(mandate_id, "stopped_before_payment")
         return "stopped" if code == "unpaid" else code
+
+    def _stop_in_tx(
+        self, conn: sqlite3.Connection, row: sqlite3.Row, by: str, now: datetime, reason: str
+    ) -> str:
+        """The part of Stop that is one transaction. "close_unpaid": the order is placed and
+        unpaid, and the caller closes it at the store after the commit."""
+        mandate_id = row["id"]
+        state = State(row["state"])
+        if state is State.COMMITTING:
+            gdb.request_stop(conn, mandate_id, now)
+            return "stop_requested"
+        if state is not State.PLACED_PENDING_PAYMENT:
+            if State.ABORTED not in TRANSITIONS.get(state, frozenset()):
+                return "not_current"
+            outbox = [OutboxMsg(Role.PARENT, "stopped", {})]
+            if state not in (State.WAITING_FOR_CART, State.PREPARED):
+                outbox.append(OutboxMsg(Role.KID, "stopped", {}))
+            transition(
+                conn,
+                mandate_id,
+                state,
+                State.ABORTED,
+                event="stopped",
+                data={"by": by},
+                set_fields={"reason": reason},
+                outbox=outbox,
+                now=now,
+            )
+            return "stopped"
+        if gdb.request_stop(conn, mandate_id, now):
+            body = {"mandate_id": mandate_id, "order_id": row["order_id"], "do_not_pay": True}
+            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "stopped", body))
+        return "close_unpaid"
 
     # ----- payment ---------------------------------------------------------------------
 

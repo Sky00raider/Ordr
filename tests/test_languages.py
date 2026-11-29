@@ -8,6 +8,7 @@ from test_app import KID, PARENT, STRANGER, Live, make_app
 from ordr.contracts import (
     LABELS_BY_LANG,
     MAX_LABEL_UNITS,
+    OPTION_ACTIONS,
     Action,
     Role,
     button_label,
@@ -51,7 +52,7 @@ def refs(row) -> set[str]:
 
 def test_every_label_fits_in_every_language_counted_the_strict_way():
     for labels, duplicates in LABELS_BY_LANG.values():
-        assert set(labels) == set(Action) - {Action.PICK}
+        assert set(labels) == set(Action) - OPTION_ACTIONS
         for text in [*labels.values(), *duplicates.values()]:
             assert 1 <= label_units(text) <= MAX_LABEL_UNITS, text
             assert "️" not in text  # no variation selector: it would count as well
@@ -136,7 +137,8 @@ async def test_the_word_only_asks_and_the_buttons_carry_a_fresh_prompt(live):
 async def test_ask_refuses_strangers_and_other_kinds(live):
     for number in (STRANGER, None, ""):
         assert (await ask(live, number))["code"] == "not_found"
-    for kind in ("join", "choice", "kn", ""):
+    assert (await ask(live, PARENT, "join"))["code"] == "not_found"  # join is for invitees
+    for kind in ("choice", "add", "remove", "kn", ""):
         response = await live.call("POST", "/internal/ask", number=PARENT, json={"kind": kind})
         assert response.status_code == 422
     assert await live.outbox() == []
@@ -233,6 +235,6 @@ async def test_a_question_whose_prompt_was_used_before_sending_is_dropped(live):
 async def test_a_removed_member_cannot_ask_or_press(live):
     [prompt_id] = refs(await asked(live, PARENT))
     with live.db.tx() as conn:
-        gdb.deactivate_member(conn, member(live, PARENT)["member_id"])
+        gdb.remove_member(conn, member(live, PARENT)["member_id"])
     assert (await ask(live, PARENT))["code"] == "not_found"
     assert (await live.press("lang_kn", prompt_id, PARENT))["code"] == "not_found"

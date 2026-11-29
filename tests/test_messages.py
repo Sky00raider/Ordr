@@ -67,7 +67,9 @@ def payload(kind: str, **more) -> dict:
         "lang_set": {},
         "choose_voice": {"prompt_id": "p1"},
         "voice_set": {"voice": True},
-    }[kind]
+        "join_invite": {"prompt_id": "p1", "label": "Amma", "approver_label": "Ravi"},
+        "remove_choose": {"prompt_id": "p1", "labels": ["Amma", "Cook"], "first": 0},
+    }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
 
@@ -236,7 +238,7 @@ def test_kannada_messages_are_in_kannada_and_english_ones_are_not():
 
     for kind, role in pairs():
         assert has_kannada(show(kind, role, "kn").text)
-        if kind != "choose_lang":  # asked in both languages on purpose
+        if kind not in ("choose_lang", "join_invite"):  # both languages on purpose
             assert not has_kannada(show(kind, role, "en").text)
     for lang in LANGS:
         assert show("choose_lang", Role.PARENT, lang).text == messages.CHOOSE_LANG

@@ -886,7 +886,7 @@ def test_the_caller_is_the_member_found_by_number_now(w):
 async def test_a_removed_asker_is_refused_at_once(w):
     await w.search("atta")
     with w.db.tx() as conn:
-        gdb.deactivate_member(conn, w.asker_id)
+        gdb.remove_member(conn, w.asker_id)
     with pytest.raises(AccessDenied):
         w.gate.authenticate(TOKEN, PARENT)
     with pytest.raises(AccessDenied):  # a Caller made before the removal is no good either

@@ -24,7 +24,7 @@ def home(conn, account: str = "acct") -> str:
 
 
 def add(conn, hid: str, role: Role, number: str, **more) -> str:
-    fields = {"label": "Amma", "lang": "kn", "voice": True} | more
+    fields = {"label": f"Member {number}", "lang": "kn", "voice": True} | more
     return gdb.add_member(conn, household_id=hid, role=role, number=number, **fields)
 
 
@@ -65,10 +65,10 @@ def test_at_most_five_askers(db):
         add(conn, hid, Role.PARENT, "1099")
     assert exc.value.code == "too_many_askers"
     with db.tx() as conn:  # a removed asker frees a place
-        assert gdb.deactivate_member(conn, ids[0])
+        assert gdb.remove_member(conn, ids[0])
         add(conn, hid, Role.PARENT, "1099")
-    with pytest.raises(sqlite3.DatabaseError, match="max_askers"), db.tx() as conn:
-        conn.execute("UPDATE members SET active = 1 WHERE member_id = ?", (ids[0],))
+    with pytest.raises(sqlite3.DatabaseError, match="member_status"), db.tx() as conn:
+        conn.execute("UPDATE members SET status = 'active' WHERE member_id = ?", (ids[0],))
 
 
 def test_one_number_in_one_household_only(db):
@@ -80,7 +80,7 @@ def test_one_number_in_one_household_only(db):
             add(conn, hid, role, "1001")
         assert exc.value.code == "number_taken"
     with db.tx() as conn:  # once removed, the number may join somewhere else
-        gdb.deactivate_member(conn, member)
+        gdb.remove_member(conn, member)
         add(conn, second, Role.PARENT, "1001")
     assert gdb.member_for_number(db.conn(), "1001")["household_id"] == second
 
@@ -123,17 +123,17 @@ def test_labels_are_one_line(db):
 def test_a_removed_member_is_not_found_by_number(db):
     with db.tx() as conn:
         mid = add(conn, home(conn), Role.PARENT, "1001")
-        assert gdb.deactivate_member(conn, mid)
-        assert not gdb.deactivate_member(conn, mid)
+        assert gdb.remove_member(conn, mid)
+        assert not gdb.remove_member(conn, mid)
     assert gdb.member_for_number(db.conn(), "1001") is None
     assert gdb.member_for_number(db.conn(), " 1001 ") is None
-    assert gdb.get_member(db.conn(), mid)["active"] == 0  # kept for the log
+    assert gdb.get_member(db.conn(), mid)["status"] == "removed"  # kept for the log
 
 
 def test_adding_and_removing_is_logged_without_numbers_or_labels(db):
     with db.tx() as conn:
         mid = add(conn, home(conn), Role.PARENT, "98765", label="Secret Name")
-        gdb.deactivate_member(conn, mid)
+        gdb.remove_member(conn, mid)
     rows = db.conn().execute("SELECT event, data_json FROM audit_log").fetchall()
     assert [r["event"] for r in rows] == ["member_added", "member_removed"]
     assert not any("98765" in r["data_json"] or "Secret" in r["data_json"] for r in rows)
@@ -146,7 +146,7 @@ def test_a_mandate_needs_an_active_asker_of_its_own_household(db):
         approver = add(conn, hid, Role.KID, "2001")
         stranger = add(conn, other, Role.PARENT, "1002")
         removed = add(conn, hid, Role.PARENT, "1003")
-        gdb.deactivate_member(conn, removed)
+        gdb.remove_member(conn, removed)
     for who in (approver, stranger, removed, "nobody"):
         with pytest.raises(ValueError, match="asker"), db.tx() as conn:
             gdb.create_mandate(

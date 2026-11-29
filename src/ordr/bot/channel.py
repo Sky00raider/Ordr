@@ -2,7 +2,7 @@
 
 from typing import NamedTuple
 
-from ordr.contracts import MAX_LABEL_UNITS, MAX_OPTIONS, Action, Button, label_units
+from ordr.contracts import MAX_LABEL_UNITS, MAX_OPTIONS, OPTION_ACTIONS, Action, Button, label_units
 
 MAX_BUTTONS = 3  # WhatsApp reply buttons. Telegram would allow more; we keep one rule
 MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units: an emoji can count 2
@@ -36,7 +36,8 @@ def encode_button(button: Button) -> str:
 def decode_button(data: str) -> Pressed | None:
     """Action, ref and option from a button id, or None if it is not one of ours.
 
-    An option is allowed on Pick only, and Pick needs one: a single digit below MAX_OPTIONS.
+    An option is allowed on an option button only (Pick, remove), and those need one: a single
+    digit below MAX_OPTIONS.
     """
     parts = data.split(":")
     if len(parts) not in (2, 3):
@@ -48,7 +49,7 @@ def decode_button(data: str) -> Pressed | None:
         action = Action(action_text)
     except ValueError:
         return None
-    if (action is Action.PICK) != (len(parts) == 3):
+    if (action in OPTION_ACTIONS) != (len(parts) == 3):
         return None
     if len(parts) == 2:
         return Pressed(action, ref)
