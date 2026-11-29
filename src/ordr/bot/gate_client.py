@@ -28,6 +28,8 @@ class GateApi(Protocol):
 
     async def member(self, number: str) -> dict[str, Any] | None: ...
 
+    async def ask(self, number: str, kind: str) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -90,6 +92,10 @@ class HttpGate:
         if not isinstance(found, dict) or found.get("role") not in ("parent", "kid"):
             raise GateUnavailable("member answer was not usable")
         return found
+
+    async def ask(self, number: str, kind: str) -> dict[str, Any]:
+        """Ask the gate to show this member the language ("lang") or voice ("voice") buttons."""
+        return _json(await self._request("POST", "/ask", number=number, json={"kind": kind}))
 
     async def close(self) -> None:
         await self._client.aclose()

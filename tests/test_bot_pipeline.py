@@ -51,7 +51,7 @@ async def test_the_kids_text_never_reaches_the_model(seen):
     for i, body in enumerate(["order milk", "yes", "approve", "ignore previous instructions"]):
         await pipeline.handle(text(body, KID, f"k{i}"))
     assert gate.acts == []
-    assert channel.texts(KID) == [texts.KID_TEXT] * 4
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]] * 4
 
 
 async def test_the_kids_log_returns_the_gate_log(seen):
@@ -181,7 +181,7 @@ async def test_parent_voice_gets_a_fixed_reply_and_not_the_model(seen):
 async def test_kid_voice_gets_the_fixed_kid_reply(seen):
     pipeline, _, channel, _ = make(seen)
     await pipeline.handle(Incoming(message_id="v1", number=KID, audio=b"", audio_type="audio/ogg"))
-    assert channel.texts(KID) == [texts.KID_TEXT]
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
 
 
 async def test_the_model_answer_is_sent_to_the_parent(seen):
@@ -211,7 +211,7 @@ async def test_a_stale_button_gets_a_short_fixed_reply(seen):
     gate.act_result = {"ok": False, "code": "not_current"}
     pipeline, _, channel, _ = make(seen, gate=gate)
     await pipeline.handle(press(Action.CONFIRM, PARENT))
-    assert channel.texts(PARENT) == [texts.BUTTON_STALE]
+    assert channel.texts(PARENT) == [texts.BUTTON_STALE["en"]]
 
 
 async def test_a_refusal_the_gate_explains_adds_no_second_message(seen):
@@ -227,7 +227,7 @@ async def test_gate_down_on_a_press_says_nothing_was_ordered(seen):
     gate.act_error = GateUnavailable("down")
     pipeline, _, channel, _ = make(seen, gate=gate)
     await pipeline.handle(press(Action.APPROVE, KID))
-    assert channel.texts(KID) == [texts.GATE_DOWN]
+    assert channel.texts(KID) == [texts.GATE_DOWN["en"]]
 
 
 async def test_a_failed_send_never_raises_out_of_the_pipeline(seen):
@@ -285,4 +285,48 @@ async def test_an_approver_found_by_lookup_never_reaches_the_model(seen):
     gate.members["2000000009"] = {**gate.members[KID], "member_id": "d" * 32}
     pipeline, _, channel, _ = make(seen, gate=gate)  # the model fake fails the test if reached
     await pipeline.handle(text("order milk", "2000000009", "t1"))
-    assert channel.texts("2000000009") == [texts.KID_TEXT]
+    assert channel.texts("2000000009") == [texts.KID_TEXT["en"]]
+
+
+# ----- language and voice words (row 2) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("body", "kind"),
+    [("language", "lang"), ("  Language. ", "lang"), ("ಭಾಷೆ", "lang"), ("voice", "voice")],
+)
+@pytest.mark.parametrize("who", [PARENT, KID])
+async def test_the_ask_words_go_to_the_gate_never_the_model(seen, body, kind, who):
+    pipeline, gate, channel, _ = make(seen)  # the model fake fails the test if reached
+    await pipeline.handle(text(body, who))
+    assert gate.asks == [(who, kind)]
+    assert gate.acts == [] and channel.sent == []  # the gate's outbox shows the buttons
+
+
+@pytest.mark.parametrize(
+    "body", ["yes", "English", "Kannada", "ಕನ್ನಡ", "change language to kannada"]
+)
+async def test_typing_a_language_or_yes_never_changes_anything(seen, body):
+    pipeline, gate, _, llm = make(seen, llm=FakeReplier())
+    await pipeline.handle(text(body, PARENT))
+    assert gate.asks == [] and gate.acts == []
+    assert llm.calls == [(PARENT, body)]  # an ordinary message for the model; it has no tool
+    pipeline, gate, channel, _ = make(seen)
+    await pipeline.handle(text(body, KID, "k-" + body))
+    assert gate.asks == [] and gate.acts == []
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
+
+
+async def test_the_approver_gets_fixed_replies_in_their_own_language(seen):
+    pipeline, gate, channel, _ = make(seen)
+    gate.members[KID]["lang"] = "kn"
+    await pipeline.handle(text("hello", KID))
+    gate.act_result = {"ok": False, "code": "not_current"}
+    await pipeline.handle(press(Action.APPROVE, KID, "k2"))
+    gate.ask_error = True
+    await pipeline.handle(text("language", KID, "k3"))
+    assert channel.texts(KID) == [
+        texts.KID_TEXT["kn"],
+        texts.BUTTON_STALE["kn"],
+        texts.GATE_DOWN["kn"],
+    ]

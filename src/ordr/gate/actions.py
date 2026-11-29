@@ -70,6 +70,9 @@ PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
 OK_CODES = frozenset(
     {
         "confirmed",
+        "lang_set",
+        "voice_set",
+        "asked",
         "rejected",
         "not_now",
         "prepared",
@@ -115,6 +118,33 @@ PromptHandler = Callable[
 ]
 
 
+# Which outbox message asks each settings question.
+ASK_KINDS: dict[PromptKind, str] = {
+    PromptKind.LANG: "choose_lang",
+    PromptKind.VOICE: "choose_voice",
+}
+PRESS_LANG = {Action.LANG_EN: "en", Action.LANG_KN: "kn"}
+PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
+
+
+def _set_lang(
+    conn: sqlite3.Connection, prompt: sqlite3.Row, member_id: str, action: Action, option: Any
+) -> tuple[str, dict[str, Any]]:
+    """English or Kannada tapped. The reply comes in the new language."""
+    gdb.set_member_setting(conn, member_id, lang=PRESS_LANG[action])
+    gdb.enqueue_to(conn, member_id, "lang_set", {})
+    return "lang_set", {}
+
+
+def _set_voice(
+    conn: sqlite3.Connection, prompt: sqlite3.Row, member_id: str, action: Action, option: Any
+) -> tuple[str, dict[str, Any]]:
+    voice = PRESS_VOICE[action]
+    gdb.set_member_setting(conn, member_id, voice=voice)
+    gdb.enqueue_to(conn, member_id, "voice_set", {"voice": voice})
+    return "voice_set", {}
+
+
 def _result(code: str) -> dict[str, Any]:
     return {"ok": code in OK_CODES, "code": code}
 
@@ -145,6 +175,8 @@ class Actions:
         }
         assert set(self._handlers) == set(ACTION_ROLES)
         self._prompt_handlers: dict[PromptKind, PromptHandler] = {}
+        self.register_prompt(PromptKind.LANG, _set_lang)
+        self.register_prompt(PromptKind.VOICE, _set_voice)
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -169,6 +201,28 @@ class Actions:
         except Exception as exc:  # no details: they could hold a number
             log.error("press failed: %s", type(exc).__name__)
             return _result("error")
+
+    # ----- settings questions (language, voice) ---------------------------------------
+
+    def ask(self, number: str, kind: str) -> dict[str, Any]:
+        """Show this member the language or voice buttons, as a new prompt.
+
+        The bot calls this when the member sends the word "language" (or "voice"). The word
+        only asks the question: nothing changes until the member taps a button (rule 2). A new
+        prompt makes any older one of the same kind not current.
+        """
+        try:
+            wanted = PromptKind(kind)
+        except ValueError:
+            return _result("not_found")
+        message = ASK_KINDS.get(wanted)
+        member = gdb.member_for_number(self.db.conn(), number)
+        if message is None or member is None:
+            return _result("not_found")
+        with self.db.tx() as conn:
+            prompt_id = gdb.create_prompt(conn, member["member_id"], wanted, now=self._now())
+            gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id})
+        return _result("asked")
 
     # ----- prompt presses (language, voice, join, item choice) ---------------------------
 

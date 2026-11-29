@@ -1,7 +1,6 @@
 """Fixed replies the bot writes itself (never the model). Kannada wording needs a native check.
 
-Each asker gets their own language, from the gate's member lookup. The approver gets English
-until row 2 (language choice).
+Every member, asker or approver, gets their own language, from the gate's member lookup.
 """
 
 LANGS = ("en", "kn")
@@ -18,13 +17,42 @@ VOICE_SOON = {
     "en": "Voice notes are coming next. For now, please type your order.",
     "kn": "ಧ್ವನಿ ಸಂದೇಶ ಮುಂದಿನ ಹಂತದಲ್ಲಿ ಬರುತ್ತದೆ. ಈಗ ದಯವಿಟ್ಟು ಆರ್ಡರ್ ಟೈಪ್ ಮಾಡಿ.",
 }
-KID_TEXT = (
-    "I only act on the buttons on your cards. Send the word log to see what happened. "
-    "Typing yes or no does not approve anything."
-)
-BUTTON_STALE = "This button is no longer active."
-PRESS_FAILED = "Something went wrong, and nothing was ordered. Please try again."
-GATE_DOWN = "I cannot reach Ordr right now. Nothing was ordered. Please try again in a minute."
+KID_TEXT = {
+    "en": "I only act on the buttons on your cards. Send the word log to see what happened. "
+    "Typing yes or no does not approve anything.",
+    "kn": "ನಾನು ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿನ ಬಟನ್‌ಗಳಿಗೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ. ಏನಾಯಿತು ಎಂದು ನೋಡಲು log "
+    "ಎಂದು ಕಳುಹಿಸಿ. ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಏನೂ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.",
+}
+BUTTON_STALE = {
+    "en": "This button is no longer active.",
+    "kn": "ಈ ಬಟನ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
+}
+PRESS_FAILED = {
+    "en": "Something went wrong, and nothing was ordered. Please try again.",
+    "kn": "ಏನೋ ತಪ್ಪಾಯಿತು, ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+}
+GATE_DOWN = {
+    "en": "I cannot reach Ordr right now. Nothing was ordered. Please try again in a minute.",
+    "kn": "ಈಗ Ordr ಸಿಗುತ್ತಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+}
+
+# Words that ask for the settings buttons. Exact, after trimming and lower case. The word only
+# shows the buttons: nothing changes until the member taps one (rule 2).
+ASK_WORDS = {
+    "language": "lang",
+    "ಭಾಷೆ": "lang",
+    "voice": "voice",
+    "ಧ್ವನಿ": "voice",
+}
+
+
+def ask_kind(text: str | None) -> str | None:
+    """`lang` or `voice` if the text is one of the ask words, else None."""
+    if text is None:
+        return None
+    word = text.strip().strip(".!?").strip().lower()
+    return ASK_WORDS.get(word)
+
 
 # What prepare_order's error codes mean for the parent. One entry per code in TRD section 6.
 PREPARE_FAILED: dict[str, dict[str, str]] = {

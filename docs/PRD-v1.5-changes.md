@@ -35,8 +35,10 @@ WhatsApp only lets us start a chat if the person messaged us in the last 24 h (n
 No asker ever has to type a code.
 
 ## 4. Languages (P1)
-- Each member picks `en` or `kn` at joining. Sending "language" or "ಭಾಷೆ" (or saying it in a voice note) shows the two buttons again.
-- Every code-written message exists in both languages (`gate/messages.py`). Remove "the kid always gets English".
+- Each member picks `en` or `kn` at joining. Sending "language" or "ಭಾಷೆ" (or saying it in a voice note) shows the two buttons again. "voice" or "ಧ್ವನಿ" shows the voice buttons. The word only asks: nothing changes until the member taps a button (rule 2). Typing "English", "ಕನ್ನಡ" or "yes" changes nothing.
+- The question "Choose your language. ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ." is shown in both languages, since the member may not read the current one. The reply comes in the new language.
+- Every code-written message exists in both languages (`gate/messages.py`), for both roles. The approver gets their own language too (done in row 2). Each message is rendered in the member's language at send time, so a change counts at once.
+- A cart is accepted only if every message that shows it fits in both languages (read-back, sent, approver card, payment).
 - Speech-to-text is told the member's language, with code-mix allowed (Kannada with English words).
 - The model writes clarifying questions in the asker's language.
 - Kannada wording is checked by a native speaker before the demo (P3, Farzin).
@@ -49,7 +51,7 @@ No asker ever has to type a code.
 - Prices and item names are read from store data, as in the text.
 
 **Buttons that work without reading (P1).**
-- Emoji on every button: "✅ Confirm", "❌ Stop", "✅ Approve and pay", "❌ Reject". 20 characters maximum including emoji. Kannada labels must fit too.
+- Emoji on every button: "✅ Confirm", "❌ Stop", "✅ Approve and pay", "❌ Reject". 20 characters maximum including emoji. Kannada labels must fit too. The full set in both languages is `LABELS` and `LABELS_KN` in `contracts.py`. Length is counted as UTF-16 code units (`label_units`): the strictest count, so an emoji outside the basic plane counts 2 and each Kannada vowel sign counts 1. No variation selectors. A test checks every label.
 - The voice note says what each button does: "Tap the green tick to confirm. Tap the red cross to stop."
 - Saying or typing "yes" still never counts (rule 2). The voice note tells them to tap.
 

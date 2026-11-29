@@ -2,10 +2,10 @@
 
 from typing import NamedTuple
 
-from ordr.contracts import MAX_OPTIONS, Action, Button
+from ordr.contracts import MAX_LABEL_UNITS, MAX_OPTIONS, Action, Button, label_units
 
 MAX_BUTTONS = 3  # WhatsApp reply buttons. Telegram would allow more; we keep one rule
-MAX_LABEL = 20
+MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units: an emoji can count 2
 MAX_BUTTON_BODY = 1024  # WhatsApp button message body
 TELEGRAM_DATA_BYTES = 64  # callback_data limit
 
@@ -67,7 +67,7 @@ def check_buttons(buttons: list[Button], *, id_bytes: int) -> None:
     if len(set(labels)) != len(labels):
         raise ChannelError("button labels must differ", permanent=True)
     for button in buttons:
-        if not 1 <= len(button.label) <= MAX_LABEL:
+        if not 1 <= label_units(button.label) <= MAX_LABEL:
             raise ChannelError("a button label is empty or over 20 characters", permanent=True)
         if len(encode_button(button).encode("utf-8")) > id_bytes:
             raise ChannelError("a button id is too long", permanent=True)
