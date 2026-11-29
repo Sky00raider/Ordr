@@ -120,7 +120,7 @@ class Demo:
         response = await self.http.post(
             f"{self.gate_url}/internal/action",
             headers={"x-ordr-number": number},
-            json={"message_id": f"d{self.presses}", "action": action, "mandate_id": mandate_id},
+            json={"message_id": f"d{self.presses}", "action": action, "ref": mandate_id},
         )
         return response.json()["code"]
 

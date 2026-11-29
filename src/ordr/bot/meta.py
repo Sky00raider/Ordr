@@ -205,8 +205,11 @@ def _incoming(message: Any) -> Incoming | None:
             else None
         )
         if decoded is not None:
-            action, mandate_id = decoded
             return Incoming(
-                message_id=message_id, number=sender, action=action, mandate_id=mandate_id
+                message_id=message_id,
+                number=sender,
+                action=decoded.action,
+                ref=decoded.ref,
+                option=decoded.option,
             )
     return None

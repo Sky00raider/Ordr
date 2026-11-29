@@ -17,7 +17,7 @@ class GateUnavailable(Exception):
 
 class GateApi(Protocol):
     async def act(
-        self, number: str, message_id: str, action: str, mandate_id: str
+        self, number: str, message_id: str, action: str, ref: str, option: int | None = None
     ) -> dict[str, Any]: ...
 
     async def outbox(self) -> list[dict[str, Any]]: ...
@@ -58,9 +58,12 @@ class HttpGate:
         return response
 
     async def act(
-        self, number: str, message_id: str, action: str, mandate_id: str
+        self, number: str, message_id: str, action: str, ref: str, option: int | None = None
     ) -> dict[str, Any]:
-        body = {"message_id": message_id, "action": action, "mandate_id": mandate_id}
+        """One press. `ref` is a mandate_id or prompt_id; `option` is sent for a Pick only."""
+        body: dict[str, Any] = {"message_id": message_id, "action": action, "ref": ref}
+        if option is not None:
+            body["option"] = option
         response = await self._request(
             "POST", "/action", number=number, json=body, timeout=ACT_TIMEOUT
         )

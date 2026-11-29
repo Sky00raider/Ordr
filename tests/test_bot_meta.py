@@ -118,7 +118,7 @@ async def test_meta_parses_a_button_reply_as_a_press_and_never_as_text():
         },
     }
     (got,) = await meta_client().parse(wa_payload([reply]))
-    assert (got.action, got.mandate_id, got.number, got.text) == (
+    assert (got.action, got.ref, got.number, got.text) == (
         Action.APPROVE,
         MANDATE,
         KID,

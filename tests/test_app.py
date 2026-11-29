@@ -128,7 +128,7 @@ class Live:
         body = {
             "message_id": mid or f"wamid.{time.monotonic_ns()}",
             "action": action,
-            "mandate_id": mandate_id,
+            "ref": mandate_id,
         }
         response = await self.call("POST", "/internal/action", number=number, json=body, **kwargs)
         assert response.status_code == 200, response.text
@@ -206,8 +206,8 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
     assert f"up to {money(row['max_total_paise'])}" in first["text"]
     assert "Sunrise Whole Wheat Atta" in first["text"] and PHRASE not in first["text"]
     assert first["buttons"] == [
-        {"action": "confirm", "mandate_id": mandate_id, "label": "Confirm"},
-        {"action": "stop", "mandate_id": mandate_id, "label": "Stop"},
+        {"action": "confirm", "ref": mandate_id, "label": "Confirm"},
+        {"action": "stop", "ref": mandate_id, "label": "Stop"},
     ]
     assert await live.outbox() == []  # acknowledged
 
@@ -265,7 +265,7 @@ async def test_the_asker_gets_their_own_language_and_the_approver_gets_english(t
 
 async def test_a_wrong_or_missing_token_gets_403_on_every_internal_route(live):
     mandate_id = await live.prepared()
-    good = {"message_id": "w1", "action": "confirm", "mandate_id": mandate_id}
+    good = {"message_id": "w1", "action": "confirm", "ref": mandate_id}
     for token in (None, "", "x" * 40, TOKEN[:-1], TOKEN + "x", TOKEN.upper()):
         for method, path, body in [
             ("POST", "/internal/action", good),
@@ -302,7 +302,7 @@ async def test_mcp_refuses_a_wrong_token_the_kids_number_and_strangers(live):
 
 async def test_the_number_in_the_body_is_refused_and_only_the_header_counts(live):
     mandate_id = await live.prepared()
-    body = {"message_id": "n1", "action": "confirm", "mandate_id": mandate_id}
+    body = {"message_id": "n1", "action": "confirm", "ref": mandate_id}
     refused = await live.call(
         "POST", "/internal/action", number=STRANGER, json={**body, "number": PARENT}
     )
@@ -332,10 +332,14 @@ async def test_the_number_in_the_body_is_refused_and_only_the_header_counts(live
     "body",
     [
         {"message_id": "a", "action": "confirm"},
-        {"message_id": "a", "action": "confirm", "mandate_id": "m", "extra": 1},
-        {"message_id": 5, "action": "confirm", "mandate_id": "m"},
-        {"message_id": "", "action": "confirm", "mandate_id": "m"},
-        {"message_id": "a" * 201, "action": "confirm", "mandate_id": "m"},
+        {"message_id": "a", "action": "confirm", "ref": "m", "extra": 1},
+        {"message_id": 5, "action": "confirm", "ref": "m"},
+        {"message_id": "", "action": "confirm", "ref": "m"},
+        {"message_id": "a" * 201, "action": "confirm", "ref": "m"},
+        {"message_id": "a", "action": "pick", "ref": "m", "option": 10},
+        {"message_id": "a", "action": "pick", "ref": "m", "option": -1},
+        {"message_id": "a", "action": "pick", "ref": "m", "option": "1"},
+        {"message_id": "a", "action": "confirm", "mandate_id": "m"},
     ],
 )
 async def test_action_bodies_are_strict(live, body):

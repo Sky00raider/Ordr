@@ -1,6 +1,8 @@
 """Small pieces shared by the channel adapters (Telegram and Meta)."""
 
-from ordr.contracts import Action, Button
+from typing import NamedTuple
+
+from ordr.contracts import MAX_OPTIONS, Action, Button
 
 MAX_BUTTONS = 3  # WhatsApp reply buttons. Telegram would allow more; we keep one rule
 MAX_LABEL = 20
@@ -19,20 +21,42 @@ class ChannelError(Exception):
         self.permanent = permanent
 
 
+class Pressed(NamedTuple):
+    action: Action
+    ref: str  # a mandate_id or a prompt_id. Opaque here: the gate decides what it is
+    option: int | None = None  # Pick only
+
+
 def encode_button(button: Button) -> str:
-    """The id a button carries back to us: `action:mandate_id`."""
-    return f"{button.action.value}:{button.mandate_id}"
+    """The id a button carries back to us: `action:ref`, or `pick:ref:n` for a Pick."""
+    text = f"{button.action.value}:{button.ref}"
+    return text if button.option is None else f"{text}:{button.option}"
 
 
-def decode_button(data: str) -> tuple[Action, str] | None:
-    """Action and mandate id from a button id, or None if it is not one of ours."""
-    action_text, sep, mandate_id = data.partition(":")
-    if not sep or not mandate_id or len(mandate_id) > 100:
+def decode_button(data: str) -> Pressed | None:
+    """Action, ref and option from a button id, or None if it is not one of ours.
+
+    An option is allowed on Pick only, and Pick needs one: a single digit below MAX_OPTIONS.
+    """
+    parts = data.split(":")
+    if len(parts) not in (2, 3):
+        return None
+    action_text, ref = parts[0], parts[1]
+    if not ref or len(ref) > 100:
         return None
     try:
-        return Action(action_text), mandate_id
+        action = Action(action_text)
     except ValueError:
         return None
+    if (action is Action.PICK) != (len(parts) == 3):
+        return None
+    if len(parts) == 2:
+        return Pressed(action, ref)
+    digit = parts[2]
+    if len(digit) != 1 or not digit.isascii() or not digit.isdigit():
+        return None
+    option = int(digit)
+    return Pressed(action, ref, option) if option < MAX_OPTIONS else None
 
 
 def check_buttons(buttons: list[Button], *, id_bytes: int) -> None:

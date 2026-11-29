@@ -22,7 +22,12 @@ MAX_BACKOFF = 10.0
 
 def _buttons(row: dict[str, Any]) -> list[Button]:
     return [
-        Button(Action(item["action"]), str(item["mandate_id"]), str(item["label"]))
+        Button(
+            Action(item["action"]),
+            str(item["ref"]),
+            str(item["label"]),
+            item["option"] if isinstance(item.get("option"), int) else None,
+        )
         for item in row.get("buttons") or []
     ]
 

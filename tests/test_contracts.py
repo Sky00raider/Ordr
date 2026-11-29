@@ -7,7 +7,16 @@ from pydantic import ValidationError
 
 from ordr.bot.app import app
 from ordr.config import Policy, load_policy
-from ordr.contracts import ACTION_ROLES, DUPLICATE_LABELS, LABELS, TRANSITIONS, Action, State
+from ordr.contracts import (
+    ACTION_ROLES,
+    DUPLICATE_LABELS,
+    LABELS,
+    PROMPT_ACTIONS,
+    TRANSITIONS,
+    Action,
+    PromptKind,
+    State,
+)
 from ordr.gate.server import OrderItemIn
 from ordr.gate.server import mcp as gate
 from ordr.store.server import mcp as store
@@ -50,8 +59,14 @@ async def test_store_checkout_takes_no_items_and_there_is_no_cancel():
     assert not [name for name in tools if "cancel" in name]
 
 
-def test_every_action_has_a_role_and_a_label_that_fits():
-    assert set(LABELS) == set(Action) == set(ACTION_ROLES)
+def test_every_action_is_an_order_button_or_a_prompt_button_never_both():
+    assert set(ACTION_ROLES) | set(PROMPT_ACTIONS) == set(Action)
+    assert not set(ACTION_ROLES) & set(PROMPT_ACTIONS)
+    assert set(PROMPT_ACTIONS.values()) == set(PromptKind)
+
+
+def test_every_fixed_label_fits_and_only_pick_is_written_from_store_data():
+    assert set(LABELS) == set(Action) - {Action.PICK}
     for label in [*LABELS.values(), *DUPLICATE_LABELS.values()]:
         assert len(label) <= 20
 

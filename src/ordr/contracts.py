@@ -59,8 +59,14 @@ class Role(StrEnum):
 
 
 class Action(StrEnum):
-    """Button presses. Handled by the webhook, never by the model."""
+    """Button presses. Handled by the webhook and the gate, never by the model.
 
+    Every press carries an opaque `ref`. For an order button (ACTION_ROLES) it is the
+    mandate_id. For every other button (PROMPT_ACTIONS) it is a prompt_id from the gate's
+    `prompts` table, and the gate checks the press against that prompt.
+    """
+
+    # order buttons: ref is a mandate_id
     CONFIRM = "confirm"
     STOP = "stop"
     APPROVE = "approve"
@@ -73,14 +79,63 @@ class Action(StrEnum):
     FILL_CART = "fill_cart"
     CANCEL_FILL = "cancel_fill"
     REVIEWED = "reviewed"
+    # prompt buttons: ref is a prompt_id
+    LANG_EN = "lang_en"
+    LANG_KN = "lang_kn"
+    VOICE_ON = "voice_on"
+    VOICE_OFF = "voice_off"
+    JOIN = "join"
+    DECLINE_JOIN = "decline_join"
+    PICK = "pick"  # carries `option`, the index of the option in the choice prompt
+    SAY_AGAIN = "say_again"
 
 
+class PromptKind(StrEnum):
+    """What a prompt asks. A press counts only if its action fits the prompt's kind."""
+
+    LANG = "lang"
+    VOICE = "voice"
+    JOIN = "join"
+    CHOICE = "choice"
+
+
+_ORDER_ACTIONS = (
+    Action.CONFIRM,
+    Action.STOP,
+    Action.APPROVE,
+    Action.OPEN_IN_STORE,
+    Action.REJECT,
+    Action.PAY,
+    Action.DONT_PAY,
+    Action.REPLACE_CART,
+    Action.NOT_NOW,
+    Action.FILL_CART,
+    Action.CANCEL_FILL,
+    Action.REVIEWED,
+)
+
+# Order buttons: who may press them. The mandate in `ref` must be this member's household's.
 ACTION_ROLES: dict[Action, Role] = {
     action: Role.PARENT if action in (Action.CONFIRM, Action.STOP) else Role.KID
-    for action in Action
+    for action in _ORDER_ACTIONS
 }
 
+# Prompt buttons: which kind of prompt each fits. Only the prompt's own member may press.
+PROMPT_ACTIONS: dict[Action, PromptKind] = {
+    Action.LANG_EN: PromptKind.LANG,
+    Action.LANG_KN: PromptKind.LANG,
+    Action.VOICE_ON: PromptKind.VOICE,
+    Action.VOICE_OFF: PromptKind.VOICE,
+    Action.JOIN: PromptKind.JOIN,
+    Action.DECLINE_JOIN: PromptKind.JOIN,
+    Action.PICK: PromptKind.CHOICE,
+    Action.SAY_AGAIN: PromptKind.CHOICE,
+}
+
+MAX_OPTIONS = 10  # a choice prompt holds at most this many options (a WhatsApp list)
+
 # WhatsApp limits: 3 buttons, 20 characters each (verify on the chosen provider).
+# Pick has no fixed label: code writes it from the store's product name and pack.
 LABELS: dict[Action, str] = {
     Action.CONFIRM: "Confirm",
     Action.STOP: "Stop",
@@ -94,6 +149,13 @@ LABELS: dict[Action, str] = {
     Action.FILL_CART: "Fill cart",
     Action.CANCEL_FILL: "Cancel",
     Action.REVIEWED: "I have checked it",
+    Action.LANG_EN: "English",
+    Action.LANG_KN: "ಕನ್ನಡ",
+    Action.VOICE_ON: "🔊 Voice on",
+    Action.VOICE_OFF: "Text only",
+    Action.JOIN: "✅ Join",
+    Action.DECLINE_JOIN: "❌ No",
+    Action.SAY_AGAIN: "🎤 Say again",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "Order again",
@@ -136,9 +198,12 @@ class Cart:
 
 @dataclass(frozen=True)
 class Button:
+    """`ref` is a mandate_id or a prompt_id (see Action). `option` only for Pick, 0 to 9."""
+
     action: Action
-    mandate_id: str
+    ref: str
     label: str
+    option: int | None = None
 
 
 @dataclass(frozen=True)
@@ -151,7 +216,8 @@ class Incoming:
     audio: bytes | None = None
     audio_type: str | None = None
     action: Action | None = None
-    mandate_id: str | None = None
+    ref: str | None = None
+    option: int | None = None
 
 
 class Channel(Protocol):
