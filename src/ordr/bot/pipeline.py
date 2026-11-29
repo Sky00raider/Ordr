@@ -24,10 +24,11 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import MAX_BUTTONS, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.llm import Reply
 from ordr.bot.seen import SeenStore
-from ordr.contracts import Button, Channel, Incoming
+from ordr.contracts import Action, Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
 
@@ -125,7 +126,24 @@ class Pipeline:
             return
         code = result.get("code") if isinstance(result, dict) else None
         if isinstance(result, dict) and result.get("ok"):
-            return  # the gate writes what comes next into its outbox
+            if inc.action is Action.PICK:
+                sentence = result.get("sentence")
+                if not isinstance(sentence, str) or not sentence.strip():
+                    name = result.get("name")
+                    pack = result.get("pack")
+                    sku_id = result.get("sku_id")
+                    if all(isinstance(v, str) and v for v in (name, pack, sku_id)):
+                        sentence = f"The asker chose: {name}, {pack}, sku {sku_id}."
+                if isinstance(sentence, str) and sentence.strip():
+                    async with self._locks.setdefault(number, asyncio.Lock()):
+                        await self._ask_model(number, sentence, lang)
+            elif inc.action is Action.SAY_AGAIN:
+                async with self._locks.setdefault(number, asyncio.Lock()):
+                    reset = getattr(self.llm, "reset", None)
+                    if callable(reset):
+                        reset(number)
+                    await self._say(number, texts.pick(texts.SAY_ORDER_AGAIN, lang), lang=lang)
+            return  # otherwise the gate writes what comes next into its outbox
         if code in STALE_CODES:
             await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
         elif code == "error":
@@ -169,24 +187,42 @@ class Pipeline:
 
     async def _parent_message(self, inc: Incoming, number: str, lang: str) -> None:
         if inc.audio is not None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang), lang=lang)
             return
         text = (inc.text or "").strip()
         if not text:
             return
+        await self._ask_model(number, text, lang)
+
+    async def _ask_model(self, number: str, text: str, lang: str) -> None:
         try:
-            answer = await self.llm.reply(number, text, lang)
+            respond = getattr(self.llm, "respond", None)
+            if callable(respond):
+                reply = await respond(number, text, lang)
+            else:
+                reply = Reply(await self.llm.reply(number, text, lang))
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
-            answer = texts.pick(texts.TRY_AGAIN, lang)
-        if answer:
-            await self._say(number, answer)
+            reply = Reply(texts.pick(texts.TRY_AGAIN, lang))
+        if reply.text:
+            await self._say(number, reply.text, reply.buttons, lang=lang)
 
     # ----- sending ----------------------------------------------------------------------
 
-    async def _say(self, number: str, text: str, buttons: list[Button] | None = None) -> None:
+    async def _say(
+        self,
+        number: str,
+        text: str,
+        buttons: list[Button] | None = None,
+        *,
+        lang: str = "en",
+    ) -> None:
         try:
-            if buttons:
+            if buttons and len(buttons) > MAX_BUTTONS:
+                await self.channel.send_list(
+                    number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
+                )
+            elif buttons:
                 await self.channel.send_buttons(number, text, buttons)
             else:
                 await self.channel.send_text(number, text)
