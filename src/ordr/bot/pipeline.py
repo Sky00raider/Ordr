@@ -27,6 +27,7 @@ from ordr.bot import texts
 from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.seen import SeenStore
+from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
@@ -49,11 +50,13 @@ class Pipeline:
         gate: GateApi,
         channel: Channel,
         llm: Replier,
+        tts: Speaker | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
         self.channel = channel
         self.llm = llm
+        self.tts = tts
         self._locks: dict[str, asyncio.Lock] = {}
 
     # ----- entry ------------------------------------------------------------------------
@@ -75,7 +78,7 @@ class Pipeline:
                 return
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
-            await self._press(inc, number, _lang(member))
+            await self._press(inc, number, _lang(member), _speak(member))
             return
         # Everything else keeps order per person. The lock is taken before the lookup awaits.
         # asyncio locks wake waiters first come, first served, so arrival order is kept.
@@ -95,7 +98,7 @@ class Pipeline:
             elif member["role"] == "kid":
                 await self._kid_message(inc, number, _lang(member))
             else:
-                await self._parent_message(inc, number, _lang(member))
+                await self._parent_message(inc, number, _lang(member), _speak(member))
 
     async def _member(self, number: str) -> dict | None:
         """The gate's answer for this number now. None for a stranger, a removed member, or no
@@ -113,7 +116,9 @@ class Pipeline:
 
     # ----- presses ----------------------------------------------------------------------
 
-    async def _press(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _press(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> None:
         if not inc.ref:
             return
         try:
@@ -121,15 +126,15 @@ class Pipeline:
                 number, inc.message_id, inc.action.value, inc.ref, inc.option
             )
         except GateUnavailable:
-            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
             return
         code = result.get("code") if isinstance(result, dict) else None
         if isinstance(result, dict) and result.get("ok"):
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:
-            await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
+            await self._say(number, texts.pick(texts.BUTTON_STALE, lang), lang=lang, speak=speak)
         elif code == "error":
-            await self._say(number, texts.pick(texts.PRESS_FAILED, lang))
+            await self._say(number, texts.pick(texts.PRESS_FAILED, lang), lang=lang, speak=speak)
         # Any other refusal (blocked, expired, ...) already has its own message from the gate.
 
     # ----- settings words ---------------------------------------------------------------
@@ -167,9 +172,11 @@ class Pipeline:
 
     # ----- the parent -------------------------------------------------------------------
 
-    async def _parent_message(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _parent_message(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> None:
         if inc.audio is not None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang), lang=lang, speak=speak)
             return
         text = (inc.text or "").strip()
         if not text:
@@ -180,11 +187,25 @@ class Pipeline:
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
-            await self._say(number, answer)
+            await self._say(number, answer, lang=lang, speak=speak)
 
     # ----- sending ----------------------------------------------------------------------
 
-    async def _say(self, number: str, text: str, buttons: list[Button] | None = None) -> None:
+    async def _say(
+        self,
+        number: str,
+        text: str,
+        buttons: list[Button] | None = None,
+        *,
+        lang: str = "en",
+        speak: bool = False,
+    ) -> None:
+        if speak and self.tts is not None:
+            try:
+                audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
+                await self.channel.send_voice(number, audio, mime)
+            except (TtsError, ChannelError) as exc:
+                log.warning("voice note skipped: %s", type(exc).__name__)
         try:
             if buttons:
                 await self.channel.send_buttons(number, text, buttons)
@@ -197,6 +218,10 @@ class Pipeline:
 def _lang(member: dict) -> str:
     lang = member.get("lang")
     return lang if lang in texts.LANGS else "en"
+
+
+def _speak(member: dict) -> bool:
+    return member.get("role") == "parent" and bool(member.get("voice"))
 
 
 def _newest(text: str) -> str:
