@@ -20,7 +20,7 @@ import sqlite3
 import sys
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import uvicorn
 from fastapi import APIRouter, FastAPI, Header, Request
@@ -33,7 +33,13 @@ from ordr.contracts import MAX_OPTIONS, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
 from ordr.gate.binding import WeakServerKey
-from ordr.gate.messages import MAX_SAFE_PHRASE, MissingTemplate, render
+from ordr.gate.messages import (
+    MAX_SAFE_PHRASE,
+    MEMBER_KINDS,
+    PROMPT_KINDS,
+    MissingTemplate,
+    render,
+)
 from ordr.gate.server import build_actions, mcp, set_gate
 from ordr.gate.service import IST, WeakInternalToken
 from ordr.gate.store_client import StoreClient
@@ -133,6 +139,18 @@ class InternalAuth:
 
 def _stale(conn: sqlite3.Connection, kind: str, payload: dict[str, Any]) -> str | None:
     """Why this row must not be sent any more, or None if it is still true."""
+    if kind in PROMPT_KINDS:  # its buttons carry a prompt: drop it once the prompt is gone
+        prompt_id = payload.get("prompt_id")
+        prompt = (
+            conn.execute("SELECT used_at FROM prompts WHERE prompt_id = ?", (prompt_id,)).fetchone()
+            if isinstance(prompt_id, str)
+            else None
+        )
+        if prompt is None:
+            return "no_prompt"
+        return "prompt_used" if prompt["used_at"] is not None else None
+    if kind in MEMBER_KINDS:
+        return None
     needed = FRESH_STATE.get(kind)
     if needed is None:
         return None
@@ -167,10 +185,12 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                 break
             payload = json.loads(row["payload_json"])
             role = Role(row["to_role"])
-            lang = row["lang"] if role is Role.PARENT else "en"  # row 2: the approver's own
+            lang = row["lang"]  # each member's own, read now: a change counts at once
             mandate_id = payload.get("mandate_id")
+            # The ref the buttons carry: a prompt_id for a prompt message, else the mandate_id.
+            ref = payload.get("prompt_id") if row["kind"] in PROMPT_KINDS else mandate_id
             why = _stale(conn, row["kind"], payload)
-            if why is None and not isinstance(mandate_id, str):
+            if why is None and row["kind"] not in MEMBER_KINDS and not isinstance(ref, str):
                 why = "no_mandate"  # buttons need it
             if why is None and (
                 not row["active"] or row["member_household"] != row["household_id"]
@@ -213,7 +233,7 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "speak": message.speak and bool(row["voice"]),
                     "lang": lang,
                     "buttons": [
-                        {"action": action.value, "ref": mandate_id, "label": text}
+                        {"action": action.value, "ref": ref, "label": text}
                         for action, text in message.buttons
                     ],
                 }
@@ -332,6 +352,23 @@ async def internal_log(
     if member is None:
         return JSONResponse({"detail": "forbidden"}, status_code=403)
     return PlainTextResponse(log_text(actions.db, member))
+
+
+class AskIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    kind: Literal["lang", "voice"]
+
+
+@router.post("/ask")
+async def internal_ask(
+    body: AskIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Show the language or voice buttons to this number's member. Changes nothing itself."""
+    actions: Actions = request.app.state.actions
+    return actions.ask(x_ordr_number or "", body.kind)
 
 
 @router.get("/member")

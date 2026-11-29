@@ -206,8 +206,8 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
     assert f"up to {money(row['max_total_paise'])}" in first["text"]
     assert "Sunrise Whole Wheat Atta" in first["text"] and PHRASE not in first["text"]
     assert first["buttons"] == [
-        {"action": "confirm", "ref": mandate_id, "label": "Confirm"},
-        {"action": "stop", "ref": mandate_id, "label": "Stop"},
+        {"action": "confirm", "ref": mandate_id, "label": "✅ Confirm"},
+        {"action": "stop", "ref": mandate_id, "label": "❌ Stop"},
     ]
     assert await live.outbox() == []  # acknowledged
 
@@ -216,7 +216,7 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
     assert set(cards) == {"kid_card", "sent_to_kid"}
     assert cards["kid_card"]["number"] == KID and PHRASE in cards["kid_card"]["text"]
     assert cards["kid_card"]["speak"] is False and cards["kid_card"]["lang"] == "en"
-    assert [b["label"] for b in cards["kid_card"]["buttons"]] == ["Approve and pay", "Reject"]
+    assert [b["label"] for b in cards["kid_card"]["buttons"]] == ["✅ Approve and pay", "❌ Reject"]
     assert cards["sent_to_kid"]["number"] == PARENT and PHRASE not in cards["sent_to_kid"]["text"]
 
     assert await live.press("approve", mandate_id, KID) == {"ok": True, "code": "placed"}
@@ -413,7 +413,7 @@ async def test_a_stale_payment_row_is_never_sent(live):
     assert kinds == ["stopped", "needs_review", "needs_review"]
     assert "Do not pay" in rows[0]["text"] and rows[0]["number"] == KID
     kid_review = next(r for r in rows if r["kind"] == "needs_review" and r["number"] == KID)
-    assert [b["label"] for b in kid_review["buttons"]] == ["I have checked it"]
+    assert [b["label"] for b in kid_review["buttons"]] == ["✅ I have checked it"]
     sent = live.db.conn().execute("SELECT sent_at FROM outbox WHERE kind = 'payment'").fetchone()
     assert sent["sent_at"] is not None
     dropped = await _dropped(live)
@@ -461,7 +461,7 @@ async def test_a_fresh_replace_cart_row_is_sent_with_its_buttons(live):
     await live.tool("search_products", {"query": "atta"})
     result = await live.tool("prepare_order", {"items": [item(ATTA)]})
     rows = {r["kind"]: r for r in await live.outbox()}
-    assert [b["label"] for b in rows["replace_cart"]["buttons"]] == ["Replace", "Not now"]
+    assert [b["label"] for b in rows["replace_cart"]["buttons"]] == ["🔄 Replace", "⏳ Not now"]
     assert rows["replace_cart"]["number"] == KID and PHRASE in rows["replace_cart"]["text"]
     assert rows["waiting_for_kid"]["number"] == PARENT
     assert result.structured_content["status"] == "waiting_for_kid"

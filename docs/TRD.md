@@ -154,7 +154,7 @@ flowchart LR
 | `defaults` | `household_id`, `phrase`, `sku_id`, `spin_id`, `pack`, `qty`, `last_confirmed` |
 | `prompts` | `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`), `payload_json`, `created_at`, `expires_at`, `used_at`. Only `used_at` may change, once. `use_prompt` is the one check for a non-order press |
 | `actions_seen` | `message_id` primary key |
-| `outbox` | `id`, `to_role`, `household_id`, `member_id` (recipient: the approver, or the mandate's asker), `kind`, `payload_json`, `sent_at` |
+| `outbox` | `id`, `to_role`, `household_id`, `member_id` (recipient: the approver, or the mandate's asker; for a language or voice message, that member), `kind`, `payload_json`, `sent_at` |
 | `audit_log` | `seq`, `ts`, `household_id`, `mandate_id`, `event`, `data_json`, `prev_hash`, `row_hash` |
 
 The webhook keeps its own small `seen_messages` store for step 2.
@@ -195,12 +195,13 @@ Errors are short codes: `item_not_from_search`, `order_already_open`, `over_cap`
 | Call | Body | Returns |
 |---|---|---|
 | `POST /internal/action` | `{message_id, action, ref, option?}` | `{ok, code}`, plus fields a prompt handler adds (Pick: the chosen option). Repeats return the first result's code without acting again. `ref` is a `mandate_id` (order buttons) or a `prompt_id` (all others). `option` is 0 to 9, Pick only |
-| `GET /internal/outbox` | none | `[{id, number, kind, text, speak, lang, buttons}]`, unsent rows in id order, at most 50. `buttons` is `[{action, ref, label, option?}]`, 3 at most, labels 20 characters at most |
+| `GET /internal/outbox` | none | `[{id, number, kind, text, speak, lang, buttons}]`, unsent rows in id order, at most 50. `buttons` is `[{action, ref, label, option?}]`, 3 at most, labels 20 characters at most (UTF-16 units), in the member's language. `lang` is the member's own, read at send time. `ref` is the prompt_id for `choose_lang` and `choose_voice`, else the mandate_id |
 | `POST /internal/outbox/ack` | `{ids}` | `{ok}` |
 | `GET /internal/log` | none | Plain text log, no numbers. The approver gets the household's, an asker their own orders only |
+| `POST /internal/ask` | `{kind}`, `lang` or `voice` | `{ok, code}`. Makes a new prompt for the `x-ordr-number` member and queues the question with its buttons (`choose_lang`, `choose_voice`). Changes no setting. A newer prompt makes older ones of the same kind not current. The bot calls it when the member sends "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ" |
 | `GET /internal/member` | none | `{member_id, role, lang, voice, label}` for the active member with the `x-ordr-number` number, else 404. The bot calls it on every message |
 
-Every `/internal` call needs `x-ordr-internal`, or the answer is 403 before anything else is read. `POST /internal/action`, `GET /internal/log` and `GET /internal/member` take the person from `x-ordr-number`, looked up in `members` on every call. A number in the body is refused (422). Bodies are strict: extra fields are refused.
+Every `/internal` call needs `x-ordr-internal`, or the answer is 403 before anything else is read. `POST /internal/action`, `POST /internal/ask`, `GET /internal/log` and `GET /internal/member` take the person from `x-ordr-number`, looked up in `members` on every call. A number in the body is refused (422). Bodies are strict: extra fields are refused.
 
 Text in the outbox is final. The webhook sends it as is, and speaks it if `speak` is true (parent messages). A message may be sent twice if the webhook dies before the ack. That is safe, since buttons are single use. The webhook polls every 0.5 s.
 

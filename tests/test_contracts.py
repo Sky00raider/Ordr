@@ -16,6 +16,7 @@ from ordr.contracts import (
     Action,
     PromptKind,
     State,
+    label_units,
 )
 from ordr.gate.server import OrderItemIn
 from ordr.gate.server import mcp as gate
@@ -68,7 +69,7 @@ def test_every_action_is_an_order_button_or_a_prompt_button_never_both():
 def test_every_fixed_label_fits_and_only_pick_is_written_from_store_data():
     assert set(LABELS) == set(Action) - {Action.PICK}
     for label in [*LABELS.values(), *DUPLICATE_LABELS.values()]:
-        assert len(label) <= 20
+        assert label_units(label) <= 20
 
 
 def test_order_can_only_be_placed_after_parent_confirm_and_kid_approve():

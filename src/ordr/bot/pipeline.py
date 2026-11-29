@@ -5,9 +5,11 @@ Order of work for every message, no exceptions:
    dropped. Gate down: dropped and logged. A repeated message ID: dropped (the bot's own SQLite).
 2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
    checks the member, role and mandate again itself.
-3. Approver's text: "log" or a fixed reply. Never the model.
-4. Asker's voice: a fixed reply for now.
-5. Asker's text: the model, in the asker's own language, one message at a time per person, in
+3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone: the gate shows the buttons. Never
+   the model, and the word itself changes nothing.
+4. Approver's text: "log" or a fixed reply. Never the model.
+5. Asker's voice: a fixed reply for now.
+6. Asker's text: the model, in the asker's own language, one message at a time per person, in
    arrival order.
 
 No number is kept here. Who is who lives only in the gate's members table.
@@ -66,11 +68,12 @@ class Pipeline:
         if not number:
             return
         if inc.action is not None:  # a press never waits behind a model turn
-            if await self._member(number) is None:
+            member = await self._member(number)
+            if member is None:
                 return
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
-            await self._press(inc, number)
+            await self._press(inc, number, _lang(member))
             return
         # Everything else keeps order per person. The lock is taken before the lookup awaits.
         # asyncio locks wake waiters first come, first served, so arrival order is kept.
@@ -80,8 +83,11 @@ class Pipeline:
                 return
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
-            if member["role"] == "kid":
-                await self._kid_message(inc, number)
+            kind = texts.ask_kind(inc.text)
+            if kind is not None:
+                await self._ask(number, kind, _lang(member))
+            elif member["role"] == "kid":
+                await self._kid_message(inc, number, _lang(member))
             else:
                 await self._parent_message(inc, number, _lang(member))
 
@@ -99,7 +105,7 @@ class Pipeline:
 
     # ----- presses ----------------------------------------------------------------------
 
-    async def _press(self, inc: Incoming, number: str) -> None:
+    async def _press(self, inc: Incoming, number: str, lang: str) -> None:
         if not inc.ref:
             return
         try:
@@ -107,29 +113,38 @@ class Pipeline:
                 number, inc.message_id, inc.action.value, inc.ref, inc.option
             )
         except GateUnavailable:
-            await self._say(number, texts.GATE_DOWN)
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
             return
         code = result.get("code") if isinstance(result, dict) else None
         if isinstance(result, dict) and result.get("ok"):
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:
-            await self._say(number, texts.BUTTON_STALE)
+            await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
         elif code == "error":
-            await self._say(number, texts.PRESS_FAILED)
+            await self._say(number, texts.pick(texts.PRESS_FAILED, lang))
         # Any other refusal (blocked, expired, ...) already has its own message from the gate.
+
+    # ----- settings words ---------------------------------------------------------------
+
+    async def _ask(self, number: str, kind: str, lang: str) -> None:
+        """The gate writes the buttons into its outbox. Nothing else happens here."""
+        try:
+            await self.gate.ask(number, kind)
+        except GateUnavailable:
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
 
     # ----- the kid ----------------------------------------------------------------------
 
-    async def _kid_message(self, inc: Incoming, number: str) -> None:
+    async def _kid_message(self, inc: Incoming, number: str, lang: str) -> None:
         if inc.text is not None and inc.text.strip().lower() == "log":
             try:
                 text = await self.gate.log(number)
             except GateUnavailable:
-                await self._say(number, texts.GATE_DOWN)
+                await self._say(number, texts.pick(texts.GATE_DOWN, lang))
                 return
             await self._say(number, _newest(text))
             return
-        await self._say(number, texts.KID_TEXT)
+        await self._say(number, texts.pick(texts.KID_TEXT, lang))
 
     # ----- the parent -------------------------------------------------------------------
 

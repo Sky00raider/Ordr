@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ordr.contracts import Action, Role
+from ordr.contracts import PROMPT_ACTIONS, Action, Role, button_label, label_units
 from ordr.gate import messages
 from ordr.gate.messages import (
     BLOCKED,
@@ -15,6 +15,7 @@ from ordr.gate.messages import (
     FAILED,
     KIND_ROLES,
     LANGS,
+    PROMPT_KINDS,
     MessageTooLong,
     MissingTemplate,
     T,
@@ -62,6 +63,10 @@ def payload(kind: str, **more) -> dict:
         "rejected": {"mandate_id": "m1"},
         "unpaid": {"mandate_id": "m1", "order_id": "ORD100001"},
         "needs_review": {"mandate_id": "m1", "order_id": "ORD100001"},
+        "choose_lang": {"prompt_id": "p1"},
+        "lang_set": {},
+        "choose_voice": {"prompt_id": "p1"},
+        "voice_set": {"voice": True},
     }[kind]
     return {**base, **more}
 
@@ -213,12 +218,15 @@ def test_every_message_fits_and_is_well_formed(kind, role, lang, more):
     out = show(kind, role, lang, **more)
     assert 0 < len(out.text) <= BODY_LIMIT
     assert len(out.buttons) <= 3
-    assert all(0 < len(text) <= 20 for _, text in out.buttons)
+    assert all(0 < label_units(text) <= 20 for _, text in out.buttons)
     assert "None" not in out.text
     assert "{" not in out.text
     assert out.speak is (role is Role.PARENT)
     for action, _ in out.buttons:
-        assert messages.ACTION_ROLES[action] is role
+        if kind in PROMPT_KINDS:
+            assert PROMPT_ACTIONS[action] is PROMPT_KINDS[kind]
+        else:
+            assert messages.ACTION_ROLES[action] is role
     assert (PHRASE in out.text) is (role is Role.KID)
 
 
@@ -228,7 +236,10 @@ def test_kannada_messages_are_in_kannada_and_english_ones_are_not():
 
     for kind, role in pairs():
         assert has_kannada(show(kind, role, "kn").text)
-        assert not has_kannada(show(kind, role, "en").text)
+        if kind != "choose_lang":  # asked in both languages on purpose
+            assert not has_kannada(show(kind, role, "en").text)
+    for lang in LANGS:
+        assert show("choose_lang", Role.PARENT, lang).text == messages.CHOOSE_LANG
 
 
 def test_money_is_exact_rupees_from_paise():
@@ -252,8 +263,8 @@ def test_a_float_price_in_a_payload_is_refused():
 def test_readback_has_confirm_and_stop_and_shows_up_to():
     out = show("readback", Role.PARENT)
     assert [(a, t) for a, t in out.buttons] == [
-        (Action.CONFIRM, "Confirm"),
-        (Action.STOP, "Stop"),
+        (Action.CONFIRM, "✅ Confirm"),
+        (Action.STOP, "❌ Stop"),
     ]
     assert "Total: Rs 345." in out.text
     assert "up to Rs 375" in out.text
@@ -267,7 +278,7 @@ def test_readback_has_confirm_and_stop_and_shows_up_to():
 
 def test_kid_card_shows_up_to_and_the_safe_phrase_last():
     out = show("kid_card", Role.KID)
-    assert [t for _, t in out.buttons] == ["Approve and pay", "Reject"]
+    assert [t for _, t in out.buttons] == ["✅ Approve and pay", "❌ Reject"]
     assert "up to Rs 375" in out.text
     assert out.text.endswith(f"Safe phrase: {PHRASE}")
     assert out.text.count("Safe phrase") == 1
@@ -275,12 +286,12 @@ def test_kid_card_shows_up_to_and_the_safe_phrase_last():
 
 def test_a_duplicate_cart_gets_the_duplicate_labels_and_a_warning():
     parent = show("readback", Role.PARENT, is_duplicate=True)
-    assert [t for _, t in parent.buttons] == ["Order again", "Stop"]
+    assert [t for _, t in parent.buttons] == ["🔁 Order again", "❌ Stop"]
     assert parent.text.count("Warning") == 1
-    assert "Order again" in parent.text
+    assert "🔁 Order again" in parent.text
     kid = show("kid_card", Role.KID, is_duplicate=True)
-    assert [t for _, t in kid.buttons] == ["Approve duplicate", "Reject"]
-    assert "Warning" in kid.text and "Approve duplicate" in kid.text
+    assert [t for _, t in kid.buttons] == ["✅ Approve duplicate", "❌ Reject"]
+    assert "Warning" in kid.text and "✅ Approve duplicate" in kid.text
     assert "Warning" not in show("kid_card", Role.KID).text
 
 
@@ -302,7 +313,7 @@ def test_receipt_goes_to_both_with_the_paid_total():
 
 def test_needs_review_gives_the_kid_the_reviewed_button_and_the_parent_none():
     kid = show("needs_review", Role.KID)
-    assert [(a, t) for a, t in kid.buttons] == [(Action.REVIEWED, "I have checked it")]
+    assert [(a, t) for a, t in kid.buttons] == [(Action.REVIEWED, "✅ I have checked it")]
     assert "ORD100001" in kid.text
     assert "The order ID is not known." in show("needs_review", Role.KID, order_id=None).text
     assert show("needs_review", Role.PARENT).buttons == ()
@@ -331,7 +342,7 @@ def test_blocked_names_the_reason_and_shows_the_totals_it_was_given():
 def test_replace_cart_counts_items_and_has_replace_and_not_now():
     out = show("replace_cart", Role.KID)
     assert "4 items" in out.text
-    assert [t for _, t in out.buttons] == ["Replace", "Not now"]
+    assert [t for _, t in out.buttons] == ["🔄 Replace", "⏳ Not now"]
     assert "1 item" in show("replace_cart", Role.KID, item_count=1).text
 
 
@@ -392,7 +403,7 @@ def test_no_item_line_or_address_is_ever_hidden_or_shortened(kind, role):
                 assert f"{messages._t(lang, 'deliver', address=ADDRESS)}" in text
                 assert "more items" not in text and "..." not in text
                 if kind == "kid_card":
-                    assert "Approve duplicate" in text
+                    assert button_label(Action.APPROVE, lang, duplicate=True) in text
     assert shown > 0
 
 
