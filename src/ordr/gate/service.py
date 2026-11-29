@@ -702,11 +702,33 @@ class Gate:
 
     # ----- the other three tools -------------------------------------------------------
 
-    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, str]:
+    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, Any]:
+        """State and the item list of the caller's own order, so the model can change one item
+        ("make the milk 500 ml") instead of starting again. Names and packs come from this
+        household's search cache, cleaned like search results. No prices: the read-back has
+        them."""
         with self.db.tx() as conn:
             self._household(conn, caller)
             row = self._owned(conn, caller, mandate_id)
-        return {"mandate_id": row["id"], "state": row["state"]}
+            items = []
+            for item in json.loads(row["request_json"])["items"]:
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ?",
+                    (row["household_id"], item["sku_id"], item["spin_id"]),
+                ).fetchone()
+                product = json.loads(seen["payload_json"]) if seen else {}
+                items.append(
+                    {
+                        "sku_id": item["sku_id"],
+                        "spin_id": item["spin_id"],
+                        "qty": item["qty"],
+                        "heard_as": clean_product_text(item.get("heard_as", "")),
+                        "name": clean_product_text(product.get("name", "")),
+                        "pack": clean_product_text(product.get("pack", ""), 20),
+                    }
+                )
+        return {"mandate_id": row["id"], "state": row["state"], "items": items}
 
     async def abort_order(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:

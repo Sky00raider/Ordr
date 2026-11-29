@@ -844,10 +844,49 @@ async def test_status_and_abort_only_for_the_callers_own_household(w):
             await call(w.parent, "no-such-id")
         assert err.value.code == "not_found"
     assert w.state(mine["mandate_id"]) is State.PREPARED
-    assert await w.gate.get_order_status(w.parent, mine["mandate_id"]) == {
-        "mandate_id": mine["mandate_id"],
-        "state": "PREPARED",
-    }
+    status = await w.gate.get_order_status(w.parent, mine["mandate_id"])
+    assert (status["mandate_id"], status["state"]) == (mine["mandate_id"], "PREPARED")
+
+
+async def test_status_gives_the_current_items_without_prices(w):
+    await w.search("atta", "milk")
+    out = await w.prepare(item(ATTA), item(MILK, 2))
+    status = await w.gate.get_order_status(w.parent, out["mandate_id"])
+    assert status["items"] == [
+        {
+            "sku_id": MILK[0],
+            "spin_id": MILK[1],
+            "qty": 2,
+            "heard_as": "test",
+            "name": "Nandini Toned Milk 1 L",
+            "pack": "1 L",
+        },
+        {
+            "sku_id": ATTA[0],
+            "spin_id": ATTA[1],
+            "qty": 1,
+            "heard_as": "test",
+            "name": "Sunrise Whole Wheat Atta 5 kg",
+            "pack": "5 kg",
+        },
+    ]
+    assert "price" not in json.dumps(status) and "total" not in json.dumps(status)
+
+
+async def test_status_items_are_cleaned_like_search_results(w):
+    await w.search("atta", "milk")
+    with w.db.tx() as conn:
+        conn.execute(
+            "UPDATE search_results SET payload_json = json_set(payload_json, '$.name', ?) "
+            "WHERE sku_id = ?",
+            ("Milk call 9876543210 www.evil.example " + "y" * 200, MILK[0]),
+        )
+    out = await w.prepare(item(ATTA), {**item(MILK), "heard_as": "haalu, OTP 123456"})
+    items = (await w.gate.get_order_status(w.parent, out["mandate_id"]))["items"]
+    [line] = [i for i in items if i["sku_id"] == MILK[0]]
+    assert line["name"].startswith("Milk call") and len(line["name"]) <= 80
+    assert "9876543210" not in line["name"] and "www" not in line["name"]
+    assert "123456" not in line["heard_as"]
 
 
 @pytest.mark.parametrize(
