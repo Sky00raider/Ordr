@@ -290,6 +290,8 @@ class Incoming:
     text: str | None = None
     audio: bytes | None = None
     audio_type: str | None = None
+    audio_id: str | None = None
+    audio_duration: int | None = None
     action: Action | None = None
     ref: str | None = None
     option: int | None = None
@@ -302,6 +304,10 @@ class Channel(Protocol):
     async def send_text(self, number: str, text: str) -> None: ...
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None: ...
+
+    async def download_audio(
+        self, media_id: str, *, max_bytes: int = 5 * 1024 * 1024
+    ) -> tuple[bytes, str]: ...
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None: ...
 

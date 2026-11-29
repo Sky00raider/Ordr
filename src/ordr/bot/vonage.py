@@ -246,6 +246,9 @@ class Vonage:
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         raise ChannelError("voice is not built yet", permanent=True)
 
+    async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
+        raise ChannelError("vonage audio download is not supported", permanent=True)
+
     async def close(self) -> None:
         await self._client.aclose()
 

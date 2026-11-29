@@ -10,7 +10,8 @@ Order of work for every message, no exceptions:
    asker: the gate shows the buttons. Never the model, and the word itself changes nothing.
 4. Approver's text or contact card: "log", else the gate's command step ("add", a contact,
    the label for a pending add, "remove"), else a fixed reply. Never the model.
-5. Asker's voice: a fixed reply for now.
+5. Asker's voice: speech-to-text in the member's language, delete audio, send "I heard: ...",
+   then route to settings words or the model. Over 60 s gets a fixed reply.
 6. Asker's text: the model, in the asker's own language, one message at a time per person, in
    arrival order.
 
@@ -24,14 +25,22 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import AudioTooLarge, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.seen import SeenStore
+from ordr.bot.speech import (
+    MAX_AUDIO_BYTES,
+    MAX_AUDIO_SECONDS,
+    SpeechError,
+    Transcriber,
+    ogg_opus_duration,
+)
 from ordr.contracts import Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
 
 LOG_TEXT_MAX = 3800  # Telegram allows 4096 per message. We send the newest part
+MAX_TRANSCRIPT_CHARS = 2000
 STALE_CODES = frozenset({"not_found", "not_current"})
 
 
@@ -49,11 +58,13 @@ class Pipeline:
         gate: GateApi,
         channel: Channel,
         llm: Replier,
+        stt: Transcriber | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
         self.channel = channel
         self.llm = llm
+        self.stt = stt
         self._locks: dict[str, asyncio.Lock] = {}
 
     # ----- entry ------------------------------------------------------------------------
@@ -168,12 +179,19 @@ class Pipeline:
     # ----- the parent -------------------------------------------------------------------
 
     async def _parent_message(self, inc: Incoming, number: str, lang: str) -> None:
-        if inc.audio is not None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
-            return
-        text = (inc.text or "").strip()
-        if not text:
-            return
+        if inc.audio is not None or inc.audio_id is not None:
+            text = await self._transcribe(inc, number, lang)
+            if text is None:
+                return
+            await self._say(number, texts.pick(texts.I_HEARD, lang).format(transcript=text))
+            kind = texts.ask_kind(text)
+            if kind is not None:
+                await self._ask(number, kind, lang)
+                return
+        else:
+            text = (inc.text or "").strip()
+            if not text:
+                return
         try:
             answer = await self.llm.reply(number, text, lang)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
@@ -181,6 +199,61 @@ class Pipeline:
             answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
             await self._say(number, answer)
+
+    async def _transcribe(self, inc: Incoming, number: str, lang: str) -> str | None:
+        if self.stt is None:
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
+            return None
+        if inc.audio_duration is not None and inc.audio_duration > MAX_AUDIO_SECONDS:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            return None
+        audio_bytes = b""
+        audio_type = inc.audio_type or "audio/ogg"
+        if inc.audio:
+            audio_bytes = inc.audio
+        elif inc.audio_id:
+            try:
+                audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
+                audio_type = dl_type or audio_type
+            except AudioTooLarge:
+                await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+                return None
+            except ChannelError as exc:
+                log.error("audio download failed: %s", exc)
+                await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+                return None
+        else:
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
+            return None
+
+        if len(audio_bytes) > MAX_AUDIO_BYTES:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            return None
+        duration = ogg_opus_duration(audio_bytes)
+        if duration is not None and duration > MAX_AUDIO_SECONDS:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            return None
+
+        try:
+            transcript = await self.stt.transcribe(audio_bytes, audio_type, lang)
+        except SpeechError as exc:
+            log.warning("speech-to-text failed: %s", type(exc).__name__)
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+            return None
+        except Exception as exc:
+            log.error("speech-to-text failed: %s", type(exc).__name__)
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+            return None
+        finally:
+            audio_bytes = b""
+
+        transcript = transcript.strip()
+        if not transcript:
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
+            return None
+        if len(transcript) > MAX_TRANSCRIPT_CHARS:
+            transcript = transcript[:MAX_TRANSCRIPT_CHARS].rstrip()
+        return transcript
 
     # ----- sending ----------------------------------------------------------------------
 
