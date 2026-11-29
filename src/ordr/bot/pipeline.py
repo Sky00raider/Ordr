@@ -94,7 +94,7 @@ class Pipeline:
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
             elif kind is not None:
-                await self._ask(number, kind, _lang(member))
+                await self._ask(number, kind, _lang(member), _speak(member))
             elif member["role"] == "kid":
                 await self._kid_message(inc, number, _lang(member))
             else:
@@ -116,9 +116,7 @@ class Pipeline:
 
     # ----- presses ----------------------------------------------------------------------
 
-    async def _press(
-        self, inc: Incoming, number: str, lang: str, speak: bool = False
-    ) -> None:
+    async def _press(self, inc: Incoming, number: str, lang: str, speak: bool = False) -> None:
         if not inc.ref:
             return
         try:
@@ -139,12 +137,12 @@ class Pipeline:
 
     # ----- settings words ---------------------------------------------------------------
 
-    async def _ask(self, number: str, kind: str, lang: str) -> None:
+    async def _ask(self, number: str, kind: str, lang: str, speak: bool = False) -> None:
         """The gate writes the buttons into its outbox. Nothing else happens here."""
         try:
             await self.gate.ask(number, kind)
         except GateUnavailable:
-            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
 
     # ----- the kid ----------------------------------------------------------------------
 

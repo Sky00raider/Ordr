@@ -86,4 +86,5 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
         settings.tts_api_key,
+        os.environ.get("STT_API_KEY", ""),
     ]

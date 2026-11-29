@@ -448,3 +448,22 @@ async def test_pipeline_speaks_clarifying_questions_and_errors_for_voice_on_aske
     tts.error = None
     await pipeline.handle(text("hello", KID, "vo4"))
     assert len(tts.calls) == 2
+
+
+async def test_pipeline_speaks_stale_and_gate_down_errors_for_voice_on_asker(seen):
+    from bot_fakes import FakeSpeaker
+
+    gate = FakeGate()
+    gate.act_result = {"ok": False, "code": "not_current"}
+    channel = FakeChannel()
+    tts = FakeSpeaker()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), tts=tts)
+
+    await pipeline.handle(press(Action.CONFIRM, PARENT, "ve1"))
+    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    assert tts.calls == [(texts.BUTTON_STALE["en"], "en")]
+
+    gate.ask_error = True
+    await pipeline.handle(text("language", PARENT, "ve2"))
+    assert [s[0] for s in channel.sent[-2:]] == ["voice", "text"]
+    assert tts.calls[-1] == (texts.GATE_DOWN["en"], "en")

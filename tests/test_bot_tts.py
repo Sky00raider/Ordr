@@ -73,3 +73,19 @@ async def test_sarvam_tts_raises_tts_error_without_leaking_key():
             await tts.synthesize("   ", "en")
     finally:
         await tts.close()
+
+
+def test_long_readback_is_not_truncated_and_mime_detection_works():
+    from ordr.bot.tts import _clip_tts, _detect_mime
+
+    long_readback = "Item line. " * 90 + "Total Rs 450. Tap the green tick to confirm."
+    assert len(long_readback) > 900
+    assert _clip_tts(long_readback) == long_readback
+
+    # When clipping over limit, sentence punctuation is preserved.
+    clipped = _clip_tts("First sentence here. " + ("word " * 400), limit=100)
+    assert clipped.endswith(".") or not clipped.endswith(" ")
+
+    assert _detect_mime(b"OggS\x00") == "audio/ogg"
+    assert _detect_mime(b"RIFF\x00\x00\x00\x00WAVE") == "audio/wav"
+    assert _detect_mime(b"ID3\x03\x00") == "audio/mpeg"

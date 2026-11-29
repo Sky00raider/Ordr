@@ -4,6 +4,7 @@ Speaks exact code-written text (or clarifying questions) in the member's languag
 Sarvam `bulbul:v4-flash`, and appends code-written spoken button hints.
 """
 
+import asyncio
 import base64
 import binascii
 import logging
@@ -21,7 +22,7 @@ log = logging.getLogger("ordr.bot.tts")
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_TTS_MODEL = "bulbul:v4-flash"
 LANG_CODES = {"en": "en-IN", "kn": "kn-IN"}
-MAX_TTS_CHARS = 500
+MAX_TTS_CHARS = 1500
 MAX_VOICE_BYTES = 5 * 1024 * 1024
 
 _EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u2300-\u23FF\u2600-\u27BF\uFE0F]")
@@ -105,8 +106,21 @@ def _clip_tts(text: str, limit: int = MAX_TTS_CHARS) -> str:
     if len(clean) <= limit:
         return clean
     head = clean[:limit]
-    cut = max(head.rfind(". "), head.rfind("? "), head.rfind("! "), head.rfind(" "))
-    return (head[:cut] if cut > limit // 2 else head).strip()
+    sent_cut = max(head.rfind(". "), head.rfind("? "), head.rfind("! "))
+    if sent_cut > limit // 2:
+        return head[: sent_cut + 1].strip()
+    word_cut = head.rfind(" ")
+    return (head[:word_cut] if word_cut > limit // 2 else head).strip()
+
+
+def _detect_mime(audio: bytes, fallback: str = "audio/ogg") -> str:
+    if audio.startswith(b"OggS"):
+        return "audio/ogg"
+    if audio.startswith(b"RIFF"):
+        return "audio/wav"
+    if audio.startswith((b"ID3", b"\xff\xfb", b"\xff\xf3", b"\xff\xf2")):
+        return "audio/mpeg"
+    return fallback
 
 
 def _ffmpeg_exe() -> str | None:
@@ -209,7 +223,7 @@ class SarvamTts:
             raise TtsError("tts returned invalid audio") from None
         if not raw or len(raw) > MAX_VOICE_BYTES:
             raise TtsError("tts audio size out of range")
-        return ensure_ogg_opus(raw, "audio/ogg")
+        return await asyncio.to_thread(ensure_ogg_opus, raw, _detect_mime(raw))
 
     async def close(self) -> None:
         await self._client.aclose()
