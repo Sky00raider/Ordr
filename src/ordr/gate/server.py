@@ -101,7 +101,7 @@ def _refuse(exc: GateError) -> ToolError:
 
 @mcp.tool
 async def search_products(query: str) -> dict:
-    """Search the store. Marks the household's usual item."""
+    """Search the store. `usual: true` marks a product this asker confirmed before."""
     try:
         gate, caller = _caller()
         return await gate.search_products(caller, query)

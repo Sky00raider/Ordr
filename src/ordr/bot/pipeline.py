@@ -6,8 +6,8 @@ Order of work for every message, no exceptions:
    Invited (row 3): any message only asks the gate for the Join buttons. Never the model.
 2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
    checks the member, role and mandate again itself.
-3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone: the gate shows the buttons. Never
-   the model, and the word itself changes nothing.
+3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone, and "forget" / "ಮರೆತುಬಿಡಿ" from an
+   asker: the gate shows the buttons. Never the model, and the word itself changes nothing.
 4. Approver's text or contact card: "log", else the gate's command step ("add", a contact,
    the label for a pending add, "remove"), else a fixed reply. Never the model.
 5. Asker's voice: speech-to-text in the member's language, delete audio, send "I heard: ...",
@@ -97,6 +97,8 @@ class Pipeline:
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
             kind = texts.ask_kind(inc.text)
+            if kind == "forget" and member["role"] == "kid":
+                kind = None  # the approver has no item memory: their normal fixed reply
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
             elif kind is not None:

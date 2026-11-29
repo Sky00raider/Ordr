@@ -94,6 +94,8 @@ class Action(StrEnum):
     PICK = "pick"  # carries `option`, the index of the option in the choice prompt
     SAY_AGAIN = "say_again"
     REMOVE_MEMBER = "remove_member"  # carries `option`, the index of the asker in the prompt
+    FORGET = "forget"  # clear this asker's item memory
+    KEEP = "keep"
 
 
 class PromptKind(StrEnum):
@@ -105,6 +107,7 @@ class PromptKind(StrEnum):
     CHOICE = "choice"
     ADD = "add"  # answered by the approver's next text (the label), not a button
     REMOVE = "remove"
+    FORGET = "forget"  # "forget": clear the asker's item memory (PRD v1.5 s. 7)
 
 
 _ORDER_ACTIONS = (
@@ -139,6 +142,8 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.PICK: PromptKind.CHOICE,
     Action.SAY_AGAIN: PromptKind.CHOICE,
     Action.REMOVE_MEMBER: PromptKind.REMOVE,
+    Action.FORGET: PromptKind.FORGET,
+    Action.KEEP: PromptKind.FORGET,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -182,6 +187,8 @@ LABELS: dict[Action, str] = {
     Action.JOIN: "✅ Join / ಸೇರಿ",  # an invitee's language is not known yet
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 Say again",
+    Action.FORGET: "🗑 Forget",
+    Action.KEEP: "↩ Keep",
 }
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
@@ -203,6 +210,8 @@ LABELS_KN: dict[Action, str] = {
     Action.JOIN: "✅ Join / ಸೇರಿ",
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
+    Action.FORGET: "🗑 ಮರೆತುಬಿಡಿ",
+    Action.KEEP: "↩ ಇರಲಿ",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "🔁 Order again",

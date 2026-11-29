@@ -303,6 +303,16 @@ async def test_the_ask_words_go_to_the_gate_never_the_model(seen, body, kind, wh
     assert gate.acts == [] and channel.sent == []  # the gate's outbox shows the buttons
 
 
+async def test_forget_from_an_asker_goes_to_the_gate_and_from_the_approver_does_not(seen):
+    pipeline, gate, channel, _ = make(seen)  # the model fake fails the test if reached
+    await pipeline.handle(text("forget", PARENT, "f1"))
+    await pipeline.handle(text("ಮರೆತುಬಿಡಿ", PARENT, "f2"))
+    assert gate.asks == [(PARENT, "forget"), (PARENT, "forget")]
+    await pipeline.handle(text("forget", KID, "f3"))
+    assert gate.asks == [(PARENT, "forget"), (PARENT, "forget")]  # no item memory to clear
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
+
+
 @pytest.mark.parametrize(
     "body", ["yes", "English", "Kannada", "ಕನ್ನಡ", "change language to kannada"]
 )

@@ -20,6 +20,9 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   approver's free text is never matched to a person: only "add", "remove", a contact card,
   and the label answering a pending add prompt are read.
 
+- Item memory (PRD v1.5 s. 7): the asker's Confirm saves their items in the same transaction.
+  "forget" only asks; the asker's own Forget tap deletes their rows. Removal deletes them too.
+
 - The queue (PRD v1.5 s. 6): after every order press, and after a removal, the oldest held order
   is released if the account is free (`Gate.release_next`). "Not now" pauses releases for that
   account (`gdb.RELEASE_PAUSE`) in the same transaction, so the approver gets at most one
@@ -97,6 +100,8 @@ OK_CODES = frozenset(
         "paid",
         "unpaid",
         "reviewed",
+        "forgotten",
+        "kept",
     }
 )
 # What a press that lost a race reports.
@@ -139,6 +144,7 @@ ASK_KINDS: dict[PromptKind, str] = {
     PromptKind.LANG: "choose_lang",
     PromptKind.VOICE: "choose_voice",
     PromptKind.JOIN: "join_invite",
+    PromptKind.FORGET: "forget_ask",
 }
 PRESS_LANG = {Action.LANG_EN: "en", Action.LANG_KN: "kn"}
 PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
@@ -192,6 +198,22 @@ def _join(
     return "joined", {}
 
 
+def _forget(
+    conn: sqlite3.Connection, prompt: sqlite3.Row, member_id: str, action: Action, option: Any
+) -> tuple[str, dict[str, Any]]:
+    """The asker's own tap on the forget prompt. Forget: their item memory is deleted. Keep:
+    nothing changes. Only this asker's rows, never another asker's."""
+    member = gdb.get_member(conn, member_id)
+    if member is None or member["role"] != Role.PARENT.value:
+        raise PromptRefused("not_found")
+    if action is Action.KEEP:
+        gdb.enqueue_to(conn, member_id, "kept", {})
+        return "kept", {}
+    gdb.forget_items(conn, member_id)
+    gdb.enqueue_to(conn, member_id, "forgotten", {})
+    return "forgotten", {}
+
+
 def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]:
     """This asker's open orders, and their held one."""
     return conn.execute(
@@ -243,6 +265,7 @@ class Actions:
         self.register_prompt(PromptKind.VOICE, _set_voice)
         self.register_prompt(PromptKind.JOIN, _join)
         self.register_prompt(PromptKind.REMOVE, self._remove)
+        self.register_prompt(PromptKind.FORGET, _forget)
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -287,6 +310,8 @@ class Actions:
             return _result("not_found")
         if (member["status"] == "invited") != (wanted is PromptKind.JOIN):
             return _result("not_found")  # join is for invitees, settings for members
+        if wanted is PromptKind.FORGET:
+            return self._ask_forget(member)
         payload: dict[str, Any] = {}
         with self.db.tx() as conn:
             if wanted is PromptKind.JOIN:
@@ -297,6 +322,21 @@ class Actions:
                 }
             prompt_id = gdb.create_prompt(conn, member["member_id"], wanted, now=self._now())
             gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id, **payload})
+        return _result("asked")
+
+    def _ask_forget(self, member: sqlite3.Row) -> dict[str, Any]:
+        """ "forget" from an asker: how many items are remembered, and Forget / Keep buttons.
+        The word only asks. Nothing is deleted until the asker taps Forget (rule 2)."""
+        if member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        me = member["member_id"]
+        with self.db.tx() as conn:
+            n = gdb.memory_count(conn, me)
+            if n == 0:
+                gdb.enqueue_to(conn, me, "forget_none", {})
+                return _result("asked")
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.FORGET, now=self._now())
+            gdb.enqueue_to(conn, me, "forget_ask", {"prompt_id": prompt_id, "n": n})
         return _result("asked")
 
     # ----- the approver's words: add, a contact card, a label, remove -------------------
@@ -626,7 +666,7 @@ class Actions:
                 "waiting": gdb.held_count(conn, row["store_account"]),
                 "buttons": [Action.APPROVE.value, Action.REJECT.value],
             }
-            transition(
+            if not transition(
                 conn,
                 mandate_id,
                 State.PREPARED,
@@ -639,7 +679,10 @@ class Actions:
                     OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
                 ],
                 now=now,
-            )
+            ):
+                return "not_current"
+            # Item memory (PRD v1.5 s. 7): saved by the asker's own Confirm, same transaction.
+            gdb.remember_items(conn, row, now)
         return "confirmed"
 
     async def _reject(self, mandate_id: str, by: str) -> str:
