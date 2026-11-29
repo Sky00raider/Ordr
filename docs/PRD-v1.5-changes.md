@@ -1,0 +1,119 @@
+# Ordr PRD v1.5: changes from v1.4.2
+
+**Date:** 29 Nov 2026. **Base:** `Ordr-PRD-v1.4.md` (v1.4.2). Where this file and v1.4.2 differ, this file wins. Where it is silent, v1.4.2 stands. Plan and prompts: `docs/plan-phase1.md`.
+
+## 1. Summary
+- Generic roles: **asker** and **approver**, not only parent and kid.
+- Many askers per approver. Each person has their own language and voice setting.
+- Voice first: someone who cannot read or type can use Ordr fully with voice notes and taps.
+- Full English and Kannada for both roles. The approver is no longer English only.
+- A demo store app shows the cart and orders. It is the store, not Ordr, so "WhatsApp only" still holds for Ordr.
+- Phase 2 (after Phase 1 is done): any MCP agent, such as Claude, can connect to Ordr. It still cannot buy.
+
+## 2. Roles and members
+- **Asker:** the person who wants things. Elder parent, cook or house help, anyone who cannot or should not pay. Talks to the bot by voice or text. Taps Confirm or Stop.
+- **Approver:** owns the store account, the delivery address and the caps, and pays by UPI. Taps Approve, Reject, Pay, Don't pay.
+- No hard-coded types such as "elder" or "cook". The approver gives each asker a **label** ("Amma", "Lakshmi, cook"). Cards say "Order from {label}".
+- Behaviour comes from each member's own settings: `lang` (`en` or `kn`) and `voice` (on or off). No special code per type of person.
+- In code the roles stay `parent` (asker) and `kid` (approver) for now. New docs say asker and approver.
+
+**Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `active`, `joined_at`.
+- One approver per household. Up to 5 askers.
+- One number belongs to one household only.
+- Every check uses `member_id` and role, looked up from the number on each call. Never from a tool argument (rule 6).
+- Phase 2 must be able to add agent keys as one new table linked to `member_id`, with no change to existing tables.
+- `.env` no longer holds `PARENT_NUMBER` and `KID_NUMBER`. A setup command creates the household and the approver: `python -m ordr.setup`. Store account and address are set there too (for the demo, the dummy store's).
+
+## 3. Joining over WhatsApp (P2)
+WhatsApp only lets us start a chat if the person messaged us in the last 24 h (no templates in the demo). So:
+1. The approver sends **"add"** and shares the asker's contact card. Ordr asks for a label (typed, or a voice note transcribed).
+2. Ordr replies: "Ask {label} to send 'hi' to this number." (Voice note too if the approver has voice on.)
+3. When that number sends anything, Ordr sends an invite: voice note plus "✅ Join" / "❌ No". The press counts only from the invited number, for the current `invite_id`, within 24 h (same rules as presses on a mandate).
+4. After Join: "English" / "ಕನ್ನಡ" buttons, then "🔊 Voice on" / "Text only".
+5. The approver gets "{label} joined." The approver can send **"remove"** to remove an asker.
+
+No asker ever has to type a code.
+
+## 4. Languages (P1)
+- Each member picks `en` or `kn` at joining. Sending "language" or "ಭಾಷೆ" (or saying it in a voice note) shows the two buttons again.
+- Every code-written message exists in both languages (`gate/messages.py`). Remove "the kid always gets English".
+- Speech-to-text is told the member's language, with code-mix allowed (Kannada with English words).
+- The model writes clarifying questions in the asker's language.
+- Kannada wording is checked by a native speaker before the demo (P3, Farzin).
+
+## 5. Voice first (P0 to P2)
+**Voice in (P0).** A voice note goes to speech-to-text, then the audio file is deleted. Ordr replies "I heard: {transcript}" (code-written frame, transcript as heard), then the model works on the text. A wrong transcript is visible before anything is matched. Limit: 60 s per note. Longer notes get "Please send shorter voice notes".
+
+**Voice out (P1, P2).** For a member with voice on, each message Ordr sends also comes as a voice note of the same text, in their language. P1: read-back and clarifying questions. P2: every status, receipt and error.
+- The voice note is text-to-speech of the text already written. Code writes everything except clarifying questions (rule 3 unchanged).
+- Prices and item names are read from store data, as in the text.
+
+**Buttons that work without reading (P1).**
+- Emoji on every button: "✅ Confirm", "❌ Stop", "✅ Approve and pay", "❌ Reject". 20 characters maximum including emoji. Kannada labels must fit too.
+- The voice note says what each button does: "Tap the green tick to confirm. Tap the red cross to stop."
+- Saying or typing "yes" still never counts (rule 2). The voice note tells them to tap.
+
+**Tap choices for unclear items (P1).**
+- When an item is unclear, the model asks with up to 3 options taken from its search results, plus "🎤 Say again". More than 3: a WhatsApp list (up to 10 rows). Telegram: inline buttons.
+- The model offers options through a bot-side `ask_choice` step. It only sends a question; it is not an Ordr MCP tool, so rule 4 still holds (five tools on the server).
+- Option labels are written by code from the store's product name and pack size, not by the model.
+- A choice press (`pick:{choice_id}:{n}`) goes to code, never the model, like every press (rule 2). Code checks it came from that asker and the current `choice_id`. It then tells the model a fixed sentence: "The asker chose: {store name, pack}, sku {sku_id}."
+- A choice press can never Confirm, Approve or pay. `prepare_order` still refuses an item ID not seen in a search in the last 15 minutes (rule 5).
+- Two rounds of questions at most per order. After that: "Please say the order again."
+
+**Not clunky.** Each step is one voice note plus one text with buttons. Never a run of 4 messages.
+
+## 6. One open order per approver, and a queue (P2)
+The approver has one store cart. Only one order can be in it.
+- While an order is open (any state that is not an end state in `contracts.py`: `WAITING_FOR_CART` through `PLACED_PENDING_PAYMENT`, and `NEEDS_REVIEW` until reviewed), a new order from another asker is **held in Ordr**, not in the store cart.
+- The held order is the asker's matched item list (`sku_id`, `spin_id`, `qty`, `heard_as`). Nothing is filled and nothing is priced yet.
+- The asker hears: "Your order is in line. I will tell you when it is your turn." The approver's card shows "1 more order waiting".
+- When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now.
+- One held order per asker. At most 3 held per approver. The asker can Stop a held order. A held order expires after `mandate_ttl_minutes`.
+- Rule 7 is unchanged: the approver's own items in the cart still need their tap before Ordr replaces them.
+
+## 7. Item memory and reorder
+**Memory (P2).** Defaults are kept **per asker**, not per household (the cook's "the usual" is not Amma's). Same rules as v1.4.2 section 6A: saved after Confirm, used only if found in a fresh search and in stock, always shown in the read-back, cleared with "forget".
+
+**Reorder (P3).** "Same as last time" or "ಹಿಂದಿನ ಸಲದ ಹಾಗೆ": take this asker's last `PAID` order, search each item again, normal read-back. Missing or changed items are asked about, never swapped.
+
+## 8. Reminder (P3)
+If the approver has not acted within a new policy key `approver_reminder_minutes` (demo: 10), one reminder goes to the approver and the asker hears "Still waiting for {approver label}." There is never a second reminder and never an automatic approval.
+
+## 9. Demo store app (P0, Joel)
+- Web pages served by the dummy store: search, cart, orders and order status. It refreshes by itself (polling about every second).
+- It shows the approver's store account, the same cart the MCP tools fill. Anyone using it can add or remove items: that is the live tamper test.
+- "Open in store" (N8, P2) links the approver to this app's cart page.
+- Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."
+- Phone width first. No login. Runs on its own port so only the app is tunnelled, never the gate (8002) or the store's MCP.
+- This is the store's UI, not Ordr's. Ordr's users still use only WhatsApp.
+
+## 10. Rules 1 to 11: how they still hold
+| Rule | Change |
+|---|---|
+| 1. Model never supplies a checked fact | Unchanged. Household, member, address, cart come from the server |
+| 2. Presses never pass through the model | Extended: join, language and choice presses also go to code. A choice press only tells the model a fixed sentence and cannot approve anything |
+| 3. Code writes what people approve | Unchanged. Voice notes speak code-written text |
+| 4. Five assistant tools | Unchanged on the Ordr MCP server. `ask_choice` is a bot-side step, not a server tool |
+| 5. IDs from a search in the last 15 min | Unchanged. Queue, memory and reorder all search again |
+| 6. Presses from the right number, current ID | Extended to `invite_id` and `choice_id`. Checks use `member_id` and role |
+| 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
+| 8. Re-read and check after approval | Unchanged |
+| 9. Re-read the order, no blind retry | Unchanged |
+| 10. Ceiling = quote + Rs 30 | Unchanged |
+| 11. Nothing personal in the repo | Applies to family voice notes, labels and numbers. Voice dataset stays in the team Drive |
+
+## 11. Phase 2: any MCP agent can connect (after Phase 1)
+- An asker sends "connect AI" and gets a personal agent key. Only its hash is stored, linked to their `member_id`. "disconnect AI" cancels it.
+- A **separate public MCP endpoint** with key auth. The internal endpoint on 8002 is still never tunnelled.
+- Same five tools, with descriptions and replies written for outside agents ("this does not buy; the asker confirms on WhatsApp").
+- Flow: the agent searches and calls `prepare_order`. The read-back and Confirm go to the asker's WhatsApp; then the approver's card. The agent can never Confirm, Approve or pay.
+- Guides for Claude Code (`claude mcp add --transport http ... --header "Authorization: Bearer ..."`) and Claude Desktop. Demo: "Plan 5 dinners for 2 and order the ingredients."
+- Later: one tap when the asker and the approver are the same number; claude.ai connector with OAuth.
+- Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
+
+## 12. Open
+- Store app name (team).
+- Speech-to-text and text-to-speech provider for Kannada: Sarvam first, test on real notes (Arya). Sarvam's simple REST call has a 30 s limit, so longer notes need its batch call or splitting.
+- Does Sarvam's audio play as a WhatsApp voice note, or does it need converting to OGG Opus (Arya).
+- Do Kannada button labels with emoji fit in 20 characters (Niranjan, Farzin).
