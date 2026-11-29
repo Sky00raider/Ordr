@@ -71,6 +71,11 @@ def payload(kind: str, **more) -> dict:
         "join_invite": {"prompt_id": "p1", "label": "Amma", "approver_label": "Ravi"},
         "remove_choose": {"prompt_id": "p1", "labels": ["Amma", "Cook"], "first": 0},
         "forget_ask": {"prompt_id": "p1", "n": 3},
+        "choice_ask": {
+            "prompt_id": "p1",
+            "question": "Which milk?",
+            "options": [{"name": "Nandini Toned Milk", "pack": "500 ml"}],
+        },
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 

@@ -20,6 +20,13 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   approver's free text is never matched to a person: only "add", "remove", a contact card,
   and the label answering a pending add prompt are read.
 
+- Tap choices (PRD v1.5 s. 5): `choice` makes a choice prompt from item IDs the model picked.
+  Every option must be in this household's search cache (last 15 minutes) and in stock, or the
+  whole request is refused: nothing is dropped or swapped (rule 5). The model's question passes
+  the same filter as its text questions. The labels and the option list are written by code from
+  the store's name and pack. A Pick press resolves the option from the stored prompt, so the
+  model never supplies the chosen ID, and gets back one fixed sentence.
+
 - Item memory (PRD v1.5 s. 7): the asker's Confirm saves their items in the same transaction.
   "forget" only asks; the asker's own Forget tap deletes their rows. Removal deletes them too.
 
@@ -66,6 +73,7 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
+from ordr.gate.messages import LANGS, MAX_CHOICE_OPTIONS, MessageTooLong, render
 from ordr.gate.service import Gate, GateError, asker_label, caller_for
 from ordr.gate.store_client import (
     PENDING_PAYMENT,
@@ -76,12 +84,17 @@ from ordr.gate.store_client import (
     StoreUnavailable,
 )
 from ordr.gate.upi import SimulatedUpi, UpiUnclear
+from ordr.untrusted import clean_product_text, question_problem
 
 log = logging.getLogger(__name__)
 
 # The store fails unpaid UPI orders after 5 minutes (our assumption, PRD section 7). The extra
 # 30 s lets it do that before we ask.
 PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
+
+# A tap-choice question, as for the model's text questions (bot `clip_question`).
+MAX_QUESTION = 300
+PACK_TEXT = 20  # characters of a pack size, as in search results for the model
 
 # The press did what its button says. Every other code is a refusal or a bad ending.
 OK_CODES = frozenset(
@@ -105,6 +118,8 @@ OK_CODES = frozenset(
         "reviewed",
         "forgotten",
         "kept",
+        "picked",
+        "say_again",
     }
 )
 # What a press that lost a race reports.
@@ -217,6 +232,37 @@ def _forget(
     return "forgotten", {}
 
 
+def choice_names(product: Mapping[str, Any]) -> tuple[str, str]:
+    """Name and pack of a cached product, cleaned like search results for the model. A name
+    that ends with its pack loses it, so the pack is not shown twice."""
+    name = clean_product_text(str(product.get("name", "")))
+    pack = clean_product_text(str(product.get("pack", "")), PACK_TEXT)
+    if pack and name.lower().endswith(pack.lower()) and len(name) > len(pack):
+        name = name[: -len(pack)].rstrip(" ,-")
+    return name, pack
+
+
+def pick_sentence(chosen: Mapping[str, str]) -> str:
+    """The fixed sentence the bot gives the model after a Pick (PRD v1.5 s. 5, plus spin_id)."""
+    what = f"{chosen['name']}, {chosen['pack']}" if chosen["pack"] else chosen["name"]
+    return f"The asker chose: {what}, sku {chosen['sku_id']}, spin {chosen['spin_id']}."
+
+
+def _choice_pairs(options: Any) -> list[tuple[str, str]] | None:
+    """(sku_id, spin_id) for 1 to MAX_CHOICE_OPTIONS distinct options, or None."""
+    if not isinstance(options, list) or not 1 <= len(options) <= MAX_CHOICE_OPTIONS:
+        return None
+    pairs: list[tuple[str, str]] = []
+    for raw in options:
+        if not isinstance(raw, Mapping) or set(raw) != {"sku_id", "spin_id"}:
+            return None
+        pair = (raw["sku_id"], raw["spin_id"])
+        if not all(isinstance(v, str) and v.strip() for v in pair) or pair in pairs:
+            return None
+        pairs.append(pair)
+    return pairs
+
+
 def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]:
     """This asker's open orders, and their held one."""
     return conn.execute(
@@ -274,6 +320,7 @@ class Actions:
         self.register_prompt(PromptKind.JOIN, _join)
         self.register_prompt(PromptKind.REMOVE, self._remove)
         self.register_prompt(PromptKind.FORGET, _forget)
+        self.register_prompt(PromptKind.CHOICE, self._pick)
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -346,6 +393,115 @@ class Actions:
             prompt_id = gdb.create_prompt(conn, me, PromptKind.FORGET, now=self._now())
             gdb.enqueue_to(conn, me, "forget_ask", {"prompt_id": prompt_id, "n": n})
         return _result("asked")
+
+    # ----- tap choices (PRD v1.5 s. 5) --------------------------------------------------
+
+    def choice(self, number: str, question: Any, options: Any) -> dict[str, Any]:
+        """The model's tap question to an asker, with the item IDs it picked. Never raises.
+
+        The bot calls this for its `ask_choice` step (not an Ordr MCP tool). The gate checks
+        every option against this household's search cache, writes the labels from store data,
+        makes the choice prompt and queues the question with its buttons or list. Codes:
+        `asked` (with `prompt_id`), `not_found` (not an active asker), `bad_question`,
+        `question_blocked`, `bad_options`, `item_not_from_search`, `out_of_stock`, `too_long`.
+        Refused: nothing is written, except the audit row for a blocked question.
+        """
+        try:
+            return self._choice(number, question, options)
+        except Exception as exc:  # no details: they could hold the asker's words
+            log.error("choice failed: %s", type(exc).__name__)
+            return _result("error")
+
+    def _choice(self, number: str, question: Any, options: Any) -> dict[str, Any]:
+        member = gdb.member_for_number(self.db.conn(), number)
+        if member is None or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        me, hid = member["member_id"], member["household_id"]
+        text = " ".join(question.split()) if isinstance(question, str) else ""
+        if not text or len(text) > MAX_QUESTION:
+            return _result("bad_question")
+        now = self._now()
+        why = question_problem(text)
+        if why is not None:  # only the kind of problem: the text may hold the very number
+            with self.db.tx() as conn:
+                append_audit(conn, hid, None, "question_blocked", {"by": me, "why": why}, now)
+            return _result("question_blocked")
+        pairs = _choice_pairs(options)
+        if pairs is None:
+            return _result("bad_options")
+        cutoff = gdb.iso(now - timedelta(minutes=self.gate.policy.search_result_ttl_minutes))
+        with self.db.tx() as conn:
+            chosen: list[dict[str, str]] = []
+            for sku_id, spin_id in pairs:
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ? AND seen_at >= ?",
+                    (hid, sku_id, spin_id, cutoff),
+                ).fetchone()
+                if seen is None:
+                    return _result("item_not_from_search")
+                product = json.loads(seen["payload_json"])
+                if product.get("in_stock") is not True:
+                    return _result("out_of_stock")
+                name, pack = choice_names(product)
+                if not name:
+                    return _result("bad_options")
+                chosen.append({"sku_id": sku_id, "spin_id": spin_id, "name": name, "pack": pack})
+            shown = {
+                "prompt_id": "0" * 32,
+                "question": text,
+                "options": [{"name": o["name"], "pack": o["pack"]} for o in chosen],
+            }
+            try:  # both languages: the asker may change theirs before it is sent
+                for lang in LANGS:
+                    render("choice_ask", Role.PARENT, shown, lang=lang)
+            except MessageTooLong:
+                return _result("too_long")
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.CHOICE, {"options": chosen}, now)
+            gdb.enqueue_to(conn, me, "choice_ask", {**shown, "prompt_id": prompt_id})
+        return {**_result("asked"), "prompt_id": prompt_id}
+
+    def _pick(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        """The asker's tap on a choice prompt. Pick: option n from the stored prompt, and the
+        fixed sentence for the model. Say again: nothing else; the bot starts over.
+
+        A Pick whose item has left the search window would only be refused by prepare_order,
+        so the prompt is used up here and the asker is asked to say it again.
+        """
+        if action is Action.SAY_AGAIN:
+            return "say_again", {}
+        options = json.loads(prompt["payload_json"]).get("options") or []
+        if not isinstance(option, int) or not 0 <= option < len(options):
+            raise PromptRefused("not_found")
+        chosen = options[option]
+        hid = gdb.get_member(conn, me)["household_id"]
+        now = self._now()
+        cutoff = gdb.iso(now - timedelta(minutes=self.gate.policy.search_result_ttl_minutes))
+        fresh = conn.execute(
+            "SELECT 1 FROM search_results WHERE household_id = ? AND sku_id = ? "
+            "AND spin_id = ? AND seen_at >= ?",
+            (hid, chosen["sku_id"], chosen["spin_id"], cutoff),
+        ).fetchone()
+        if fresh is None:
+            gdb.enqueue_to(conn, me, "choice_expired", {})
+            return "expired", {}
+        append_audit(
+            conn,
+            hid,
+            None,
+            "choice_picked",
+            {"prompt_id": prompt["prompt_id"], "option": option, "sku_id": chosen["sku_id"]},
+            now,
+        )
+        return "picked", {
+            "sku_id": chosen["sku_id"],
+            "spin_id": chosen["spin_id"],
+            "name": chosen["name"],
+            "pack": chosen["pack"],
+            "sentence": pick_sentence(chosen),
+        }
 
     # ----- the approver's words: add, a contact card, a label, remove -------------------
 

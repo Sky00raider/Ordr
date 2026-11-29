@@ -397,6 +397,35 @@ class CommandIn(BaseModel):
     contact: Annotated[str, Field(max_length=64)] | None = None
 
 
+class ChoiceOptionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    sku_id: Annotated[str, Field(min_length=1, max_length=200)]
+    spin_id: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class ChoiceIn(BaseModel):
+    """The model's tap question and the item IDs it picked. Labels are not taken: the gate
+    writes them from the store's data."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    question: Annotated[str, Field(min_length=1, max_length=1000)]
+    options: Annotated[list[ChoiceOptionIn], Field(min_length=1, max_length=MAX_OPTIONS - 1)]
+
+
+@router.post("/choice")
+async def internal_choice(
+    body: ChoiceIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """A tap choice for this asker. See Actions.choice. The gate sends the question itself."""
+    actions: Actions = request.app.state.actions
+    options = [option.model_dump() for option in body.options]
+    return actions.choice(x_ordr_number or "", body.question, options)
+
+
 @router.post("/ask")
 async def internal_ask(
     body: AskIn,
