@@ -7,6 +7,7 @@ from typing import Any
 from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateUnavailable
 from ordr.bot.mcp_tools import ToolResult
+from ordr.bot.speech import SpeechError
 from ordr.contracts import Action, Button, Incoming
 
 PARENT = "1000000001"
@@ -30,6 +31,10 @@ class FakeChannel:
         self.fail = 0
         self.fail_for: set[str] = set()
         self.permanent = False
+        self.audio_bytes: bytes = b"fake-ogg-bytes"
+        self.audio_type: str = "audio/ogg"
+        self.download_error: ChannelError | None = None
+        self.downloads: list[str] = []
 
     def _maybe_fail(self, number: str) -> None:
         if number in self.fail_for or self.fail > 0:
@@ -48,6 +53,12 @@ class FakeChannel:
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         raise ChannelError("no voice", permanent=True)
 
+    async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
+        self.downloads.append(media_id)
+        if self.download_error is not None:
+            raise self.download_error
+        return self.audio_bytes, self.audio_type
+
     def verify(self, headers: dict[str, str], body: bytes) -> bool:
         return True
 
@@ -56,6 +67,24 @@ class FakeChannel:
 
     def texts(self, number: str) -> list[str]:
         return [item[2] for item in self.sent if item[1] == number]
+
+
+class FakeTranscriber:
+    """Records STT calls and returns a scripted transcript or raises `SpeechError`."""
+
+    def __init__(self, transcript: str = "two packets of milk") -> None:
+        self.transcript = transcript
+        self.calls: list[tuple[bytes, str, str]] = []
+        self.error: SpeechError | None = None
+
+    async def transcribe(self, audio: bytes, audio_type: str, lang: str) -> str:
+        self.calls.append((audio, audio_type, lang))
+        if self.error is not None:
+            raise self.error
+        return self.transcript
+
+    async def close(self) -> None:
+        pass
 
 
 class FakeGate:
