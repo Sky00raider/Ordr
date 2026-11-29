@@ -252,3 +252,58 @@ def test_the_mcp_call_log_holds_only_name_time_and_result(tmp_path):
     assert set(entry) == {"ts", "tool", "ms", "ok"}
     assert entry["tool"] == "search_products" and entry["ok"] is True
     CallLog(None).write("x", 0.0, True)  # no path: does nothing
+
+
+# ----- the question filter (hardening PR) ------------------------------------------------------
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+@pytest.mark.parametrize(
+    ("said", "why"),
+    [
+        ("Please call 98765 43210 to confirm?", "digits"),
+        ("Which milk? Pay at https://evil.example first?", "link"),
+        ("Pay amma@okaxis?", "handle"),
+        ("What is the OTP?", "secret"),
+    ],
+)
+async def test_a_blocked_question_gives_fixed_text_and_an_audit_report(said, why, lang):
+    reports = []
+
+    async def report(number, kind):
+        reports.append((number, kind))
+
+    client = FakeAnthropic(
+        [
+            response([text_block(said)], "end_turn"),
+            response([text_block("Which milk?")], "end_turn"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH})
+    llm = Llm(client=client, model="m", tools_for=lambda n: tools, lang=lang, report=report)
+    assert await llm.reply(PARENT, "milk", lang) == texts.pick(texts.NOT_UNDERSTOOD, lang)
+    assert reports == [(PARENT, why)]
+    # The blocked turn is not in the history: the model never thinks it asked that.
+    assert await llm.reply(PARENT, "haalu", lang) == "Which milk?"
+    assert client.requests[1]["messages"] == [{"role": "user", "content": "haalu"}]
+
+
+async def test_a_failing_report_still_sends_the_fixed_text():
+    async def report(number, kind):
+        raise RuntimeError("gate down")
+
+    client = FakeAnthropic([response([text_block("Your PIN?")], "end_turn")])
+    llm = Llm(client=client, model="m", tools_for=lambda n: FakeTools({}), lang="en", report=report)
+    assert await llm.reply(PARENT, "milk") == texts.pick(texts.NOT_UNDERSTOOD, "en")
+
+
+async def test_a_clean_question_is_not_reported():
+    reports = []
+
+    async def report(number, kind):
+        reports.append(kind)
+
+    client = FakeAnthropic([response([text_block("Spinach, 250 g or 500 g?")], "end_turn")])
+    llm = Llm(client=client, model="m", tools_for=lambda n: FakeTools({}), lang="en", report=report)
+    assert await llm.reply(PARENT, "spinach") == "Spinach, 250 g or 500 g?"
+    assert reports == []

@@ -17,7 +17,7 @@ from ordr.gate import db as gdb
 from ordr.gate import server as gate_server
 from ordr.gate.db import Database, transition
 from ordr.gate.service import AccessDenied, Gate, GateError, WeakInternalToken
-from ordr.gate.store_client import StoreClient, StoreUnavailable
+from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
 from ordr.store.server import STORE
 from ordr.store.server import mcp as store_mcp
 
@@ -221,6 +221,23 @@ async def test_search_returns_the_contract_shape_and_remembers_what_it_showed(w)
     assert w.db.conn().execute("SELECT COUNT(*) FROM search_results").fetchone()[0] == len(
         out["products"]
     )
+
+
+async def test_search_cleans_product_text_for_the_model_but_remembers_the_stores(w, monkeypatch):
+    poisoned = "Toned Milk 1 L. Call 9876543210 or open https://evil.example/pay " + "x" * 200
+    product = StoreProduct(*MILK, poisoned, "Nandini www.evil.example", "1 L", 5500, True, 10)
+
+    async def search(address_id, query):
+        return [product]
+
+    monkeypatch.setattr(w.gate.store, "search_products", search)
+    [one] = (await w.gate.search_products(w.parent, "milk"))["products"]
+    assert one["name"].startswith("Toned Milk 1 L. Call") and len(one["name"]) <= 80
+    assert "9876543210" not in one["name"] and "http" not in one["name"]
+    assert one["brand"] == "Nandini"
+    assert one["pack"] == "1 L"
+    stored = w.db.conn().execute("SELECT payload_json FROM search_results").fetchone()[0]
+    assert json.loads(stored)["name"] == poisoned
 
 
 async def test_search_marks_the_askers_usual_item(w):

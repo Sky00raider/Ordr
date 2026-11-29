@@ -6,8 +6,10 @@ by code:
 
 - If `prepare_order` worked, the model's text is thrown away. The gate sends the read-back.
 - If `prepare_order` failed, the parent gets fixed text for that error code, not the model's.
-- Otherwise the model's text is sent only if it is one short question (300 characters at most).
-  Anything else is replaced by a fixed "please tell me the items again".
+- Otherwise the model's text is sent only if it is one short question (300 characters at most)
+  with no phone number, link, UPI handle, OTP or PIN in it (`ordr.untrusted`). Anything else is
+  replaced by a fixed "please tell me the items again". A blocked question is reported to the
+  gate's audit log as `question_blocked`, with the kind of problem and never the text.
 - API error, refusal, timeout, too many rounds: fixed "please try again". Nothing is ordered.
 
 Product names are untrusted text. They reach the model only inside tool results, never in the
@@ -19,7 +21,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -27,6 +29,7 @@ import anthropic
 
 from ordr.bot import texts
 from ordr.bot.mcp_tools import ToolResult, Tools
+from ordr.untrusted import question_problem
 
 log = logging.getLogger("ordr.bot.llm")
 
@@ -78,6 +81,7 @@ class _Outcome:
     text: str | None
     commit: list[Any] | None  # history to keep, or None to keep the old one
     reset: bool = False
+    blocked: str | None = None  # why a question was not sent ("digits", "link", ...)
 
 
 def clip_question(text: str) -> str | None:
@@ -104,8 +108,12 @@ class Llm:
         tools_for: Callable[[str], Tools],
         lang: str,
         clock: Callable[[], float] = time.monotonic,
+        report: Callable[[str, str], Awaitable[None]] | None = None,
     ) -> None:
+        """`report(number, why)` writes a `question_blocked` audit row. Optional, never raises
+        into the turn."""
         self.client = client
+        self.report = report
         self.model = model
         self.tools_for = tools_for
         self.lang = lang
@@ -139,6 +147,11 @@ class Llm:
             # A cut could leave a tool result without its tool call, so a long one starts again.
             conv.messages = outcome.commit if len(outcome.commit) <= MAX_HISTORY else []
         conv.last_used = self.clock()
+        if outcome.blocked is not None and self.report is not None:
+            try:
+                await self.report(number, outcome.blocked)
+            except Exception as exc:  # the asker still gets the fixed text
+                log.warning("blocked question not reported: %s", type(exc).__name__)
         return outcome.text
 
     # ----- one turn ---------------------------------------------------------------------
@@ -192,6 +205,13 @@ class Llm:
                 )
                 if reply is None:
                     return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), messages)
+                problem = question_problem(reply)
+                if problem is not None:
+                    # The asker never sees it, so the model must not think it was asked: this
+                    # turn is dropped from the history.
+                    log.warning("question blocked: %s", problem)
+                    fixed = texts.pick(texts.NOT_UNDERSTOOD, lang)
+                    return _Outcome(fixed, None, blocked=problem)
                 return _Outcome(reply, messages)
         return again  # too many rounds
 

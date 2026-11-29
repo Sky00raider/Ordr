@@ -41,6 +41,7 @@ from ordr.gate.binding import canonical_json, cart_hash
 from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
+from ordr.untrusted import clean_product_text
 
 log = logging.getLogger(__name__)
 
@@ -200,7 +201,7 @@ class Gate:
         for p in products:
             qty = usuals.get((p.sku_id, p.spin_id)) if p.in_stock else None
             marks = {"usual": True, "usual_qty": qty} if qty else {"usual": False}
-            out.append({**_product_dict(p), **marks})
+            out.append({**_for_model(_product_dict(p)), **marks})
         return {"products": out}
 
     # ----- prepare_order ---------------------------------------------------------------
@@ -814,6 +815,17 @@ def _product_dict(p: StoreProduct) -> dict[str, Any]:
         "price_paise": p.price_paise,
         "in_stock": p.in_stock,
         "max_qty": p.max_qty,
+    }
+
+
+def _for_model(product: dict[str, Any]) -> dict[str, Any]:
+    """A product as the model sees it: name and brand without links, handles or long digit runs,
+    80 characters at most. The search cache keeps the store's own text (re-search, choice
+    labels and cards use it)."""
+    return {
+        **product,
+        "name": clean_product_text(product["name"]),
+        "brand": clean_product_text(product["brand"]),
     }
 
 
