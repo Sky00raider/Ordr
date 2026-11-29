@@ -7,6 +7,7 @@ from typing import Any
 from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateUnavailable
 from ordr.bot.mcp_tools import ToolResult
+from ordr.bot.tts import TtsError
 from ordr.contracts import Action, Button, Incoming
 
 PARENT = "1000000001"
@@ -30,6 +31,8 @@ class FakeChannel:
         self.fail = 0
         self.fail_for: set[str] = set()
         self.permanent = False
+        self.voices: list[tuple[str, bytes, str]] = []
+        self.voice_error: ChannelError | None = None
 
     def _maybe_fail(self, number: str) -> None:
         if number in self.fail_for or self.fail > 0:
@@ -46,7 +49,11 @@ class FakeChannel:
         self.sent.append(("buttons", number, text, list(buttons)))
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
-        raise ChannelError("no voice", permanent=True)
+        self._maybe_fail(number)
+        if self.voice_error is not None:
+            raise self.voice_error
+        self.voices.append((number, audio, audio_type))
+        self.sent.append(("voice", number, audio_type, None))
 
     def verify(self, headers: dict[str, str], body: bytes) -> bool:
         return True
@@ -56,6 +63,23 @@ class FakeChannel:
 
     def texts(self, number: str) -> list[str]:
         return [item[2] for item in self.sent if item[1] == number]
+
+
+class FakeSpeaker:
+    """Records TTS calls and returns synthetic OGG Opus bytes or raises `TtsError`."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.error: TtsError | None = None
+
+    async def synthesize(self, text: str, lang: str) -> tuple[bytes, str]:
+        self.calls.append((text, lang))
+        if self.error is not None:
+            raise self.error
+        return b"OggS-fake-tts", "audio/ogg"
+
+    async def close(self) -> None:
+        pass
 
 
 class FakeGate:

@@ -416,3 +416,35 @@ async def test_an_askers_contact_card_reaches_neither_the_model_nor_the_command_
     pipeline, gate, channel, _ = make(seen)
     await pipeline.handle(Incoming(message_id="a1", number=PARENT, contact="919800000077"))
     assert gate.commands == [] and gate.asks == [] and channel.sent == []
+
+
+async def test_pipeline_speaks_clarifying_questions_and_errors_for_voice_on_asker_only(seen):
+    from bot_fakes import FakeSpeaker
+
+    from ordr.bot.tts import TtsError
+
+    llm = FakeReplier(answer="Which milk?")
+    gate = FakeGate()
+    channel = FakeChannel()
+    tts = FakeSpeaker()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm, tts=tts)
+
+    await pipeline.handle(text("milk", PARENT, "vo1"))
+    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    assert tts.calls == [("Which milk?", "en")]
+
+    # Voice-off asker gets text only.
+    gate.members[PARENT]["voice"] = False
+    await pipeline.handle(text("milk", PARENT, "vo2"))
+    assert len(tts.calls) == 1
+
+    # TTS failure still sends text.
+    gate.members[PARENT]["voice"] = True
+    tts.error = TtsError("down")
+    await pipeline.handle(text("milk", PARENT, "vo3"))
+    assert channel.texts(PARENT)[-1] == "Which milk?"
+
+    # Approver never calls TTS.
+    tts.error = None
+    await pipeline.handle(text("hello", KID, "vo4"))
+    assert len(tts.calls) == 2

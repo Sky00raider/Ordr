@@ -1,0 +1,75 @@
+"""Sarvam text-to-speech client and spoken button hints. No network."""
+
+import base64
+import json
+
+import httpx
+import pytest
+
+from ordr.bot.tts import SarvamTts, TtsError, ensure_ogg_opus, spoken_text, strip_emoji
+from ordr.contracts import Action, Button
+
+API_KEY = "sarvam-tts-secret-key"
+
+
+def test_strip_emoji_and_spoken_text_in_english_and_kannada():
+    assert strip_emoji("✅ Confirm  ⏳") == "Confirm"
+    buttons = [
+        Button(Action.CONFIRM, "m1", "✅ Confirm"),
+        Button(Action.STOP, "m1", "❌ Stop"),
+    ]
+    en = spoken_text("Your order: Milk 500 ml.", buttons, "en")
+    assert "Tap the green tick to confirm." in en
+    assert "Tap the red cross to stop." in en
+    assert "✅" not in en and "❌" not in en
+
+    kn = spoken_text("ನಿಮ್ಮ ಆರ್ಡರ್: ಹಾಲು.", buttons, "kn")
+    assert "ಖಚಿತಪಡಿಸಲು ಹಸಿರು ಗುರುತು ಒತ್ತಿ." in kn
+    assert "ನಿಲ್ಲಿಸಲು ಕೆಂಪು ಗುರುತು ಒತ್ತಿ." in kn
+
+
+def test_ensure_ogg_opus_passes_through_valid_ogg():
+    audio, mime = ensure_ogg_opus(b"OggS\x00test", "audio/ogg")
+    assert audio == b"OggS\x00test"
+    assert mime == "audio/ogg"
+
+
+async def test_sarvam_tts_sends_key_language_and_decodes_opus():
+    seen: list[tuple[dict[str, str], dict]] = []
+    fake_ogg = b"OggS\x00\x02opus-bytes"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((dict(request.headers), json.loads(request.content)))
+        return httpx.Response(200, json={"audios": [base64.b64encode(fake_ogg).decode()]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    tts = SarvamTts(api_key=API_KEY, client=client)
+    try:
+        audio, mime = await tts.synthesize("ನಿಮ್ಮ ಆರ್ಡರ್", "kn")
+    finally:
+        await tts.close()
+
+    assert audio == fake_ogg
+    assert mime == "audio/ogg"
+    headers, payload = seen[0]
+    assert headers["api-subscription-key"] == API_KEY
+    assert payload["target_language_code"] == "kn-IN"
+    assert payload["model"] == "bulbul:v4-flash"
+    assert payload["audio_format"] == "opus"
+
+
+async def test_sarvam_tts_raises_tts_error_without_leaking_key():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="server error")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    tts = SarvamTts(api_key=API_KEY, client=client)
+    try:
+        with pytest.raises(TtsError) as info:
+            await tts.synthesize("hello", "en")
+        assert API_KEY not in str(info.value)
+        assert "500" in str(info.value)
+        with pytest.raises(TtsError):
+            await tts.synthesize("   ", "en")
+    finally:
+        await tts.close()

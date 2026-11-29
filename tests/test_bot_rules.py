@@ -164,3 +164,10 @@ def test_the_bot_keeps_no_numbers_or_languages():
     for name in ("parent_number", "kid_number", "parent_lang"):
         assert name not in BotSettings.model_fields
     check_settings(good())  # starts with no numbers at all: the gate says who is who
+
+
+def test_tts_api_key_is_in_secrets_of():
+    from ordr.bot.runtime import secrets_of
+
+    settings = good(tts_api_key="sarvam-tts-secret-123")
+    assert "sarvam-tts-secret-123" in secrets_of(settings)

@@ -119,3 +119,39 @@ async def test_an_unexpected_error_in_a_round_does_not_stop_the_loop():
         await asyncio.sleep(0.02)
     task.cancel()
     assert gate.acked == [1]
+
+
+async def test_outbox_speaks_before_buttons_when_speak_true_and_falls_back_on_tts_error():
+    from bot_fakes import FakeSpeaker
+
+    from ordr.bot.tts import TtsError
+
+    gate, channel = FakeGate(), FakeChannel()
+    tts = FakeSpeaker()
+    outbox = Outbox(gate, channel, interval=0.01, tts=tts)
+    r1 = row(
+        1,
+        PARENT,
+        "Order: Milk 500 ml.",
+        buttons=[{"action": "confirm", "ref": "m1", "label": "✅ Confirm"}],
+        kind="readback",
+    )
+    r1["speak"] = True
+    r1["lang"] = "en"
+    r2 = row(2, KID, "Order from Amma", kind="kid_card")
+    r2["speak"] = False
+    gate.rows = [r1, r2]
+
+    assert await outbox.tick() is True
+    assert [s[0] for s in channel.sent] == ["voice", "buttons", "text"]
+    assert len(tts.calls) == 1
+    assert "Tap the green tick to confirm." in tts.calls[0][0]
+
+    # TTS failure must never block sending the text/buttons row.
+    tts.error = TtsError("tts down")
+    r3 = row(3, PARENT, "Order is in line.", kind="held")
+    r3["speak"] = True
+    gate.rows = [r3]
+    assert await outbox.tick() is True
+    assert channel.texts(PARENT)[-1] == "Order is in line."
+    assert 3 in gate.acked
