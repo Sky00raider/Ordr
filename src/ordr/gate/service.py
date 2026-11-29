@@ -14,11 +14,18 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
 - No store call runs inside a database transaction. One asyncio lock per store account covers
   prepare and fill.
 - Nothing here calls `checkout`.
+- The queue (PRD v1.5 s. 6): while another asker's order has the account, a new order is HELD
+  in Ordr: only the item list, never the store cart, never priced. `release_next` takes the
+  oldest held order once the account is free, searches each item again (rule 5, never a swap)
+  and then runs the normal path, so rule 7 and every check are unchanged. An unreviewed
+  NEEDS_REVIEW refuses new orders instead: the last order may have been placed. After "Not
+  now", releases pause (`gdb.RELEASE_PAUSE`) unless the store cart is seen empty.
 """
 
 import asyncio
 import hmac
 import json
+import logging
 import sqlite3
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
@@ -34,14 +41,23 @@ from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
 
+log = logging.getLogger(__name__)
+
 IST = timezone(timedelta(hours=5, minutes=30))
 MIN_TOKEN_BYTES = 32
 MAX_QUERY_CHARS = 100
 
 # States where abort_order may stop the order. After Approve it is too late to stop.
 ABORTABLE = frozenset(
-    {State.WAITING_FOR_CART, State.PREPARED, State.PARENT_CONFIRMED, State.HANDOFF_WARNED}
+    {
+        State.HELD,
+        State.WAITING_FOR_CART,
+        State.PREPARED,
+        State.PARENT_CONFIRMED,
+        State.HANDOFF_WARNED,
+    }
 )
+BOTH = (Role.PARENT, Role.KID)
 # A kid card exists only once the parent has confirmed.
 KID_HAS_CARD = frozenset({State.PARENT_CONFIRMED, State.HANDOFF_WARNED})
 # Counted against the monthly cap (PRD section 6, "Caps").
@@ -176,17 +192,10 @@ class Gate:
             products = await self.store.search_products(household["address_id"], query)
         except StoreUnavailable as exc:
             raise GateError("store_error", str(exc)) from exc
-        now = gdb.iso(self.clock())
         out = []
         with self.db.tx() as conn:
+            _record_search(conn, household["id"], products, self.clock())
             for p in products:
-                conn.execute(
-                    "INSERT INTO search_results (household_id, sku_id, spin_id, payload_json, "
-                    "seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (household_id, sku_id, spin_id) "
-                    "DO UPDATE SET payload_json = excluded.payload_json, "
-                    "seen_at = excluded.seen_at",
-                    (household["id"], p.sku_id, p.spin_id, _dump(_product_dict(p)), now),
-                )
                 usual = conn.execute(
                     "SELECT 1 FROM defaults WHERE household_id = ? AND sku_id = ? AND spin_id = ?",
                     (household["id"], p.sku_id, p.spin_id),
@@ -201,26 +210,37 @@ class Gate:
         household = self._household(self.db.conn(), caller)
         if self.before_prepare is not None:
             await self.before_prepare()
-        async with self.account_lock(household["store_account"]):
+        account = household["store_account"]
+        async with self.account_lock(account):
             gdb.expire_due(self.db, self.clock())
-            mandate_id = self._reserve(household, caller, request)
-            try:
-                live = await self.store.get_cart()
-                if not self._is_ours(household["store_account"], live):
-                    self._ask_kid(household, caller, mandate_id, live)
-                    return {"mandate_id": mandate_id, "status": "waiting_for_kid"}
-            except StoreUnavailable as exc:
-                self._abort(mandate_id, "store_error", str(exc))
-                raise GateError("store_error", str(exc)) from exc
-            except BaseException:
-                self._abort(mandate_id, "internal", "error before fill")
-                raise
-            return await self._fill(mandate_id, notify=False)
+            await self._end_pause_if_empty(household)
+            mandate_id, held = self._reserve(household, caller, request)
+            if not held:
+                try:
+                    live = await self.store.get_cart()
+                    if not self._is_ours(account, live):
+                        self._ask_kid(household, caller.member_id, mandate_id, live)
+                        return {"mandate_id": mandate_id, "status": "waiting_for_kid"}
+                except StoreUnavailable as exc:
+                    self._abort(mandate_id, "store_error", str(exc))
+                    raise GateError("store_error", str(exc)) from exc
+                except BaseException:
+                    self._abort(mandate_id, "internal", "error before fill")
+                    raise
+                return await self._fill(mandate_id)
+        # Held. If the account is in fact free, release now rather than at the next sweep.
+        await self.release_safely(account)
+        return {"mandate_id": mandate_id, "status": "held"}
 
-    def _reserve(self, household: sqlite3.Row, caller: Caller, request: list[dict]) -> str:
+    def _reserve(
+        self, household: sqlite3.Row, caller: Caller, request: list[dict]
+    ) -> tuple[str, bool]:
         """Check item IDs, replace the caller's own open draft, reserve the row. One transaction.
 
-        Another asker's draft is never replaced: that is `order_already_open` until the queue.
+        Returns (mandate_id, held). Another asker's order is never replaced: while it has the
+        account, or orders are already held, or releases are paused, this one is HELD. Refused:
+        an unreviewed NEEDS_REVIEW (`needs_review`), the caller's own order past PREPARED or
+        already held (`order_already_open`), MAX_HELD held (`queue_full`).
         """
         now = self.clock()
         cutoff = gdb.iso(now - timedelta(minutes=self.policy.search_result_ttl_minutes))
@@ -239,13 +259,20 @@ class Gate:
                 "OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL))",
                 (household["store_account"], *_values(sorted(gdb.OPEN_STATES))),
             ).fetchall()
+            if any(State(row["state"]) is State.NEEDS_REVIEW for row in blocking):
+                raise GateError("needs_review")
+            mine = conn.execute(
+                "SELECT 1 FROM mandates WHERE asker_id = ? AND state = 'HELD'", (caller.member_id,)
+            ).fetchone()
+            if mine is not None:
+                raise GateError("order_already_open", "already held")
+            others = False
             for row in blocking:
                 state = State(row["state"])
-                if state is State.NEEDS_REVIEW:
-                    raise GateError("needs_review")
-                if state not in (State.WAITING_FOR_CART, State.PREPARED) or (
-                    row["household_id"] != household["id"] or row["asker_id"] != caller.member_id
-                ):
+                if row["household_id"] != household["id"] or row["asker_id"] != caller.member_id:
+                    others = True
+                    continue
+                if state not in (State.WAITING_FOR_CART, State.PREPARED):
                     raise GateError("order_already_open", state.value)
                 if not transition(
                     conn,
@@ -257,17 +284,37 @@ class Gate:
                     now=now,
                 ):
                     raise GateError("order_already_open", "lost a race")
+            # Replacing your own draft keeps your turn. Otherwise wait behind anyone held, and
+            # while releases are paused after "Not now" (at most one Replace prompt per pause).
+            replaced_own = bool(blocking) and not others
+            account = household["store_account"]
+            held = others or (
+                not replaced_own
+                and (gdb.held_count(conn, account) > 0 or gdb.releases_paused(conn, account, now))
+            )
             try:
-                return gdb.create_mandate(
+                mandate_id = gdb.create_mandate(
                     conn,
                     household_id=household["id"],
                     asker_id=caller.member_id,
                     request_json=canonical_json({"items": request}).decode("utf-8"),
                     ttl=timedelta(minutes=self.policy.mandate_ttl_minutes),
                     now=now,
+                    held=held,
                 )
             except gdb.OrderAlreadyOpen as exc:
                 raise GateError("order_already_open", "unique index") from exc
+            except gdb.AlreadyHeld as exc:
+                raise GateError("order_already_open", "already held") from exc
+            except gdb.QueueFull as exc:
+                raise GateError("queue_full") from exc
+            if held:
+                enqueue(
+                    conn,
+                    household["id"],
+                    OutboxMsg(Role.PARENT, "held", {"mandate_id": mandate_id}),
+                )
+            return mandate_id, held
 
     def _is_ours(self, store_account: str, live: Cart) -> bool:
         """An empty cart, or one whose hash is the latest Ordr cart for this account."""
@@ -284,7 +331,7 @@ class Gate:
         )
         return row is not None and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
 
-    def _ask_kid(self, household: sqlite3.Row, caller: Caller, mandate_id: str, live: Cart) -> None:
+    def _ask_kid(self, household: sqlite3.Row, asker_id: str, mandate_id: str, live: Cart) -> None:
         """Queue Replace / Not now for the approver and a waiting notice for the asker."""
         now = self.clock()
         with self.db.tx() as conn:
@@ -292,7 +339,7 @@ class Gate:
                 return  # stopped or expired while we looked
             ask = {
                 "mandate_id": mandate_id,
-                "asker_label": asker_label(conn, caller.member_id),
+                "asker_label": asker_label(conn, asker_id),
                 "item_count": sum(line.qty for line in live.lines),
                 "line_count": len(live.lines),
             }
@@ -316,9 +363,9 @@ class Gate:
         if row is None:
             raise GateError("not_found")
         async with self.account_lock(row["store_account"]):
-            return await self._fill(mandate_id, notify=True)
+            return await self._fill(mandate_id, notify=BOTH)
 
-    async def _fill(self, mandate_id: str, *, notify: bool) -> dict[str, str]:
+    async def _fill(self, mandate_id: str, *, notify: Sequence[Role] = ()) -> dict[str, str]:
         """Caller holds the account lock."""
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
@@ -342,7 +389,7 @@ class Gate:
             self._abort(mandate_id, "store_error", str(exc), notify)
             raise GateError("store_error", str(exc)) from exc
         except BaseException:
-            self._abort(mandate_id, "internal", "unexpected error", False)
+            self._abort(mandate_id, "internal", "unexpected error")
             raise
         return {"mandate_id": mandate_id, "status": "prepared"}
 
@@ -478,16 +525,12 @@ class Gate:
         ).fetchone()
         return found is not None
 
-    def _abort(self, mandate_id: str, code: str, reason: str, notify: bool = False) -> None:
-        """WAITING_FOR_CART to ABORTED, so the account is free. Does nothing if it moved on."""
-        outbox = (
-            [
-                OutboxMsg(Role.PARENT, "order_failed", {"code": code}),
-                OutboxMsg(Role.KID, "order_failed", {"code": code}),
-            ]
-            if notify
-            else []
-        )
+    def _abort(self, mandate_id: str, code: str, reason: str, notify: Sequence[Role] = ()) -> None:
+        """WAITING_FOR_CART to ABORTED, so the account is free. Does nothing if it moved on.
+
+        `notify`: who gets `order_failed`. Nobody for prepare_order (the tool's error says it),
+        both after the approver's Replace tap, the asker only for a released held order."""
+        outbox = [OutboxMsg(role, "order_failed", {"code": code}) for role in notify]
         with self.db.tx() as conn:
             transition(
                 conn,
@@ -500,6 +543,152 @@ class Gate:
                 outbox=outbox,
                 now=self.clock(),
             )
+
+    # ----- the queue (PRD v1.5 s. 6) ---------------------------------------------------
+
+    async def release_safely(self, store_account: str) -> None:
+        """`release_next`, for callers whose own work is already done. Never raises, never
+        waits: if the account lock is taken, its holder's press or the sweep releases later."""
+        if self.account_lock(store_account).locked():
+            return
+        try:
+            await self.release_next(store_account)
+        except Exception as exc:  # the sweep tries again in a few seconds
+            log.error("queue release failed: %s", type(exc).__name__)
+
+    async def release_next(self, store_account: str) -> str | None:
+        """Give the free account to the oldest held order. Returns its mandate_id, or None.
+
+        Nothing happens while an order is open or unreviewed, or while releases are paused.
+        A released order is searched again; an item that is gone or out of stock aborts it
+        (the asker is told) and the next one is tried. Then the normal path: Replace / Not now
+        if the cart is not ours (rule 7), else fill and the read-back.
+        """
+        async with self.account_lock(store_account):
+            while True:
+                gdb.expire_due(self.db, self.clock())
+                taken = self._take_next(store_account)
+                if taken is None:
+                    return None
+                mandate_id, household = taken
+                try:
+                    row = gdb.get_mandate(self.db.conn(), mandate_id)
+                    items = json.loads(row["request_json"])["items"]
+                    if not await self._search_again(household, items):
+                        self._abort(mandate_id, "not_available", "gone at release", (Role.PARENT,))
+                        continue
+                    live = await self.store.get_cart()
+                    if not self._is_ours(store_account, live):
+                        self._ask_kid(household, row["asker_id"], mandate_id, live)
+                        return mandate_id
+                except StoreUnavailable as exc:  # stop here: the next would fail the same way
+                    self._abort(mandate_id, "store_error", str(exc), (Role.PARENT,))
+                    return None
+                except BaseException:
+                    self._abort(mandate_id, "internal", "error at release", (Role.PARENT,))
+                    raise
+                try:
+                    await self._fill(mandate_id, notify=(Role.PARENT,))
+                except GateError:
+                    continue  # aborted and the asker told; try the next
+                return mandate_id
+
+    def _take_next(self, store_account: str) -> tuple[str, sqlite3.Row] | None:
+        """HELD to WAITING_FOR_CART for the oldest held order, if the account is free. One
+        transaction: the open-order index makes sure nothing else takes the account meanwhile.
+        A held order whose asker is no longer active is aborted and the next one is looked at."""
+        now = self.clock()
+        with self.db.tx() as conn:
+            if gdb.account_busy(conn, store_account) or gdb.releases_paused(
+                conn, store_account, now
+            ):
+                return None
+            while (row := gdb.next_held(conn, store_account)) is not None:
+                asker = gdb.get_member(conn, row["asker_id"])
+                household = gdb.get_household(conn, row["household_id"])
+                if asker is None or asker["status"] != "active" or household is None:
+                    transition(
+                        conn,
+                        row["id"],
+                        State.HELD,
+                        State.ABORTED,
+                        event="aborted",
+                        data={"why": "asker_gone"},
+                        set_fields={"reason": "asker no longer active"},
+                        now=now,
+                    )
+                    continue
+                expires = now + timedelta(minutes=self.policy.mandate_ttl_minutes)
+                transition(
+                    conn,
+                    row["id"],
+                    State.HELD,
+                    State.WAITING_FOR_CART,
+                    event="released",
+                    set_fields={"expires_at": expires},
+                    now=now,
+                )
+                return row["id"], household
+        return None
+
+    async def _search_again(self, household: sqlite3.Row, items: list[dict]) -> bool:
+        """Rule 5 at release: each held item must be in a fresh store search, in stock.
+
+        Queries, in order: the product's name from this household's earlier search (without
+        its pack size), then the asker's words. Never a swap: only the same sku_id and spin_id
+        count, even if another product looks the same."""
+        for item in items:
+            found = False
+            for query in _queries_for(self.db.conn(), household["id"], item):
+                products = await self.store.search_products(household["address_id"], query)
+                with self.db.tx() as conn:
+                    _record_search(conn, household["id"], products, self.clock())
+                if any(
+                    p.sku_id == item["sku_id"] and p.spin_id == item["spin_id"] and p.in_stock
+                    for p in products
+                ):
+                    found = True
+                    break
+            if not found:
+                return False
+        return True
+
+    async def _end_pause_if_empty(self, household: sqlite3.Row) -> None:
+        """If releases are paused and the store cart is now empty, end the pause. Caller holds
+        the account lock."""
+        account = household["store_account"]
+        if not gdb.releases_paused(self.db.conn(), account, self.clock()):
+            return
+        try:
+            live = await self.store.get_cart()
+        except StoreUnavailable:
+            return
+        if not live.lines:
+            with self.db.tx() as conn:
+                gdb.end_pause(conn, household["id"], account, self.clock())
+
+    async def sweep_queue(self) -> None:
+        """For the timer: expire held orders, end pauses on an empty cart, release. Each
+        account on its own, so one failure does not stop the rest."""
+        gdb.expire_due(self.db, self.clock())
+        rows = (
+            self.db.conn()
+            .execute(
+                "SELECT DISTINCT m.store_account, m.household_id FROM mandates m "
+                "WHERE m.state = 'HELD'"
+            )
+            .fetchall()
+        )
+        done: set[str] = set()
+        for entry in rows:
+            account = entry["store_account"]
+            if account in done:
+                continue
+            done.add(account)
+            household = gdb.get_household(self.db.conn(), entry["household_id"])
+            async with self.account_lock(account):
+                await self._end_pause_if_empty(household)
+            await self.release_safely(account)
 
     # ----- the other three tools -------------------------------------------------------
 
@@ -530,12 +719,14 @@ class Gate:
                     now=self.clock(),
                 ):
                     raise GateError("order_already_open", "lost a race")
-                return {"mandate_id": mandate_id, "state": State.ABORTED.value}
-            if state is State.NEEDS_REVIEW and row["reviewed_at"] is None:
+            elif state is State.NEEDS_REVIEW and row["reviewed_at"] is None:
                 raise GateError("needs_review")
-            if state in gdb.OPEN_STATES:
+            elif state in gdb.OPEN_STATES:
                 raise GateError("order_already_open", f"too late: {state.value}")
-            return {"mandate_id": mandate_id, "state": state.value}
+            else:
+                return {"mandate_id": mandate_id, "state": state.value}
+        await self.release_safely(row["store_account"])
+        return {"mandate_id": mandate_id, "state": State.ABORTED.value}
 
     async def get_audit_log(self, caller: Caller, limit: int = 20) -> dict[str, list[dict]]:
         """The caller's own orders only. Another asker's orders are not theirs to read."""
@@ -560,6 +751,44 @@ def asker_label(conn: sqlite3.Connection, member_id: str) -> str:
     if member is None:
         raise GateError("not_found", "no asker")
     return member["label"]
+
+
+def _record_search(
+    conn: sqlite3.Connection, household_id: str, products: Sequence[StoreProduct], now: datetime
+) -> None:
+    """Remember what this household's search returned, and when (rule 5)."""
+    for p in products:
+        conn.execute(
+            "INSERT INTO search_results (household_id, sku_id, spin_id, payload_json, "
+            "seen_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (household_id, sku_id, spin_id) "
+            "DO UPDATE SET payload_json = excluded.payload_json, "
+            "seen_at = excluded.seen_at",
+            (household_id, p.sku_id, p.spin_id, _dump(_product_dict(p)), gdb.iso(now)),
+        )
+
+
+def _queries_for(conn: sqlite3.Connection, household_id: str, item: Mapping[str, Any]) -> list[str]:
+    """Search words that should find this held item again: the stored product name without its
+    pack (the store matches names, not pack sizes), then each thing the asker said."""
+    out: list[str] = []
+    seen = conn.execute(
+        "SELECT payload_json FROM search_results WHERE household_id = ? AND sku_id = ? "
+        "AND spin_id = ?",
+        (household_id, item["sku_id"], item["spin_id"]),
+    ).fetchone()
+    if seen is not None:
+        product = json.loads(seen["payload_json"])
+        name, pack = str(product.get("name", "")), str(product.get("pack", ""))
+        if pack and name.lower().endswith(pack.lower()):
+            name = name[: -len(pack)]
+        out.append(name)
+    out.extend(str(item.get("heard_as", "")).split(";"))
+    queries = []
+    for raw in out:
+        query = " ".join(raw.split())[:MAX_QUERY_CHARS]
+        if query and query not in queries:
+            queries.append(query)
+    return queries[:3]
 
 
 def _dump(value: Any) -> str:

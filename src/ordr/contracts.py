@@ -10,6 +10,10 @@ from typing import Protocol
 
 
 class State(StrEnum):
+    # In Ordr's queue: another order has the store cart (PRD v1.5 s. 6). Only the asker's item
+    # list is kept. Nothing is in the store cart and nothing is priced. Not an open state: it
+    # does not hold the account. On release it moves to WAITING_FOR_CART and is searched again.
+    HELD = "HELD"
     # prepare_order waits here while the kid decides whether to replace their cart.
     # Open state. Nothing is written to the kid's cart until they tap Replace.
     WAITING_FOR_CART = "WAITING_FOR_CART"
@@ -32,6 +36,7 @@ class State(StrEnum):
 
 # Anything not listed is refused. Each move is one atomic database update.
 TRANSITIONS: dict[State, frozenset[State]] = {
+    State.HELD: frozenset({State.WAITING_FOR_CART, State.ABORTED, State.EXPIRED}),
     State.WAITING_FOR_CART: frozenset({State.PREPARED, State.ABORTED, State.EXPIRED}),
     State.PREPARED: frozenset({State.PARENT_CONFIRMED, State.ABORTED, State.EXPIRED}),
     State.PARENT_CONFIRMED: frozenset(

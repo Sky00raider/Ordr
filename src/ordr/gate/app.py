@@ -56,6 +56,7 @@ LOG_ROWS = 200
 
 # Kinds whose row is only true while the mandate is in this state. Anything else is dropped.
 FRESH_STATE: dict[str, State] = {
+    "held": State.HELD,
     "readback": State.PREPARED,
     "kid_card": State.PARENT_CONFIRMED,
     "replace_cart": State.WAITING_FOR_CART,
@@ -96,7 +97,8 @@ def warn_if_no_household(db: gdb.Database) -> None:
 
 
 async def sweep_forever(actions: Actions, seconds: float) -> None:
-    """Close late payments and expire old mandates. One failure never stops the timer."""
+    """Close late payments, expire old mandates, release the queue. One failure never stops
+    the timer. The first run is at start, so held orders left from before a restart move on."""
     while True:
         try:
             await actions.sweep_payments()
@@ -107,6 +109,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             gdb.expire_invites(actions.db, actions.gate.clock())
         except Exception as exc:
             log.error("expiry sweep failed: %s", type(exc).__name__)
+        try:
+            await actions.gate.sweep_queue()
+        except Exception as exc:
+            log.error("queue sweep failed: %s", type(exc).__name__)
         await asyncio.sleep(seconds)
 
 

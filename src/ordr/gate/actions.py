@@ -20,6 +20,11 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   approver's free text is never matched to a person: only "add", "remove", a contact card,
   and the label answering a pending add prompt are read.
 
+- The queue (PRD v1.5 s. 6): after every order press, and after a removal, the oldest held order
+  is released if the account is free (`Gate.release_next`). "Not now" pauses releases for that
+  account (`gdb.RELEASE_PAUSE`) in the same transaction, so the approver gets at most one
+  Replace prompt per pause. The approver's card says how many orders are waiting.
+
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
 """
@@ -188,8 +193,10 @@ def _join(
 
 
 def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]:
+    """This asker's open orders, and their held one."""
     return conn.execute(
-        f"SELECT * FROM mandates WHERE asker_id = ? AND state IN ({gdb._open_list()})",  # noqa: S608
+        f"SELECT * FROM mandates WHERE asker_id = ? "  # noqa: S608
+        f"AND (state IN ({gdb._open_list()}) OR state = 'HELD')",
         (asker_id,),
     ).fetchall()
 
@@ -485,6 +492,8 @@ class Actions:
                 code = refused.code
             for mandate_id in extra.pop("_close_unpaid", []):  # after the commit, as for Stop
                 await self._close_unpaid(mandate_id, "stopped_before_payment")
+            if kind is PromptKind.REMOVE and code == "removed":
+                await self._release_for(member["household_id"])
         finally:
             try:
                 with self.db.tx() as conn:
@@ -518,7 +527,14 @@ class Actions:
                     gdb.set_action_code(conn, message_id, code)
             except sqlite3.Error as exc:  # the press is done; a repeat will say in_progress
                 log.error("could not save a press code: %s", type(exc).__name__)
+        await self._release_for(self._row(mandate_id)["household_id"])
         return _result(code)
+
+    async def _release_for(self, household_id: str) -> None:
+        """If the press freed the account, the next held order gets its turn. Never raises."""
+        household = gdb.get_household(self.db.conn(), household_id)
+        if household is not None:
+            await self.gate.release_safely(household["store_account"])
 
     def _check_press(
         self, number: str, message_id: str, action: str, mandate_id: str
@@ -607,6 +623,7 @@ class Actions:
             kid_card = {
                 **card,
                 "asker_label": asker_label(conn, row["asker_id"]),
+                "waiting": gdb.held_count(conn, row["store_account"]),
                 "buttons": [Action.APPROVE.value, Action.REJECT.value],
             }
             transition(
@@ -638,16 +655,25 @@ class Actions:
         )
 
     async def _not_now(self, mandate_id: str, by: str) -> str:
-        return self._move(
-            mandate_id,
-            State.WAITING_FOR_CART,
-            State.ABORTED,
-            "not_now",
-            "not_now",
-            data={"by": by},
-            tell={Role.PARENT: ("order_failed", {"code": "not_now"})},
-            reason="approver kept their cart",
-        )
+        """The approver keeps their cart. Releases pause in the same step (one Replace prompt
+        per pause). The held askers hear nothing new; their orders expire as usual."""
+        now = self._now()
+        with self.db.tx() as conn:
+            moved = transition(
+                conn,
+                mandate_id,
+                State.WAITING_FOR_CART,
+                State.ABORTED,
+                event="not_now",
+                data={"by": by},
+                set_fields={"reason": "approver kept their cart"},
+                outbox=[OutboxMsg(Role.PARENT, "order_failed", {"code": "not_now"})],
+                now=now,
+            )
+            if moved:
+                row = gdb.get_mandate(conn, mandate_id)
+                gdb.pause_releases(conn, row["household_id"], row["store_account"], now)
+        return "not_now" if moved else self._lost(mandate_id)
 
     async def _replace(self, mandate_id: str, by: str) -> str:
         with self.db.tx() as conn:
@@ -967,7 +993,7 @@ class Actions:
             if State.ABORTED not in TRANSITIONS.get(state, frozenset()):
                 return "not_current"
             outbox = [OutboxMsg(Role.PARENT, "stopped", {})]
-            if state not in (State.WAITING_FOR_CART, State.PREPARED):
+            if state not in (State.HELD, State.WAITING_FOR_CART, State.PREPARED):  # has a card
                 outbox.append(OutboxMsg(Role.KID, "stopped", {}))
             transition(
                 conn,

@@ -37,7 +37,8 @@ async def fill(*items):
 
 def test_waiting_for_cart_state_exists_and_goes_only_to_prepared_aborted_expired():
     assert TRANSITIONS[State.WAITING_FOR_CART] == {State.PREPARED, State.ABORTED, State.EXPIRED}
-    assert State.WAITING_FOR_CART not in {s for t in TRANSITIONS.values() for s in t}
+    # Reached only by release from Ordr's queue (PRD v1.5 s. 6), or as a new mandate.
+    assert [s for s, t in TRANSITIONS.items() if State.WAITING_FOR_CART in t] == [State.HELD]
 
 
 async def test_search_gives_two_milks_with_two_pack_sizes_and_stock_fields():

@@ -350,12 +350,13 @@ def test_only_preparing_may_set_the_cart_and_only_approving_the_signature(db, ol
     with db.tx() as conn:
         mid = waiting(conn, household(conn))
     for name, value in {**SEALED_VALUES, "approval_sig": "sig"}.items():
-        allowed = (
-            (State.PARENT_CONFIRMED, State.APPROVED)
-            if name == "approval_sig"
-            else (State.WAITING_FOR_CART, State.PREPARED)
-        )
-        if (old, new) == allowed:
+        if name == "approval_sig":
+            allowed = {(State.PARENT_CONFIRMED, State.APPROVED)}
+        elif name == "expires_at":  # release from the queue gives a fresh expiry
+            allowed = {(State.WAITING_FOR_CART, State.PREPARED), gdb.RELEASE_MOVE}
+        else:
+            allowed = {(State.WAITING_FOR_CART, State.PREPARED)}
+        if (old, new) in allowed:
             continue
         with pytest.raises(ValueError, match="cannot set"):
             move(db, mid, old, new, set_fields={name: value})

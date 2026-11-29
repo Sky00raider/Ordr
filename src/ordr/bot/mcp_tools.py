@@ -29,6 +29,7 @@ KNOWN_CODES = (
     "store_error",
     "not_available",
     "order_too_large",
+    "queue_full",
 )
 
 

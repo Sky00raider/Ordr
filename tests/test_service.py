@@ -911,9 +911,9 @@ async def test_a_second_asker_never_replaces_the_first_askers_draft(w):
     mine = await w.prepare(item(ATTA))
     other = cook(w)
     await w.gate.search_products(other, "atta")
-    with pytest.raises(GateError) as err:
-        await w.gate.prepare_order(other, [item(ATTA)])
-    assert err.value.code == "order_already_open"
+    theirs = await w.gate.prepare_order(other, [item(ATTA)])
+    assert theirs["status"] == "held"  # in Ordr's queue, not in the store cart
+    assert w.state(theirs["mandate_id"]) is State.HELD
     assert w.state(mine["mandate_id"]) is State.PREPARED
     again = await w.prepare(item(ATTA, 2))  # the same asker may still replace their own draft
     assert w.state(mine["mandate_id"]) is State.ABORTED
