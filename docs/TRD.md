@@ -152,8 +152,8 @@ flowchart LR
 | `members` | `member_id` (random, stable), `household_id`, `role` (`parent` asker, `kid` approver), `label`, `number`, `lang`, `voice`, `status` (`invited`, `active`, `removed`, `expired`), `created_at`, `joined_at` (set once, on joining). One active approver per household. At most 5 askers and one household per number, counting invited and active. Labels unique per household, case blind. Id, household, role, number and created_at never change. Status moves are checked by a trigger |
 | `mandates` | `id`, `household_id`, `store_account`, `state`, `cart_json`, `cart_hash`, `quote_json`, `total_paise`, `max_total_paise`, `nonce` unique, `approval_sig`, `is_duplicate`, `created_at`, `expires_at`, `order_id`, `paas_id`, `reason`, `reviewed_at` |
 | `search_results` | `household_id`, `sku_id`, `spin_id`, `payload_json`, `seen_at` |
-| `defaults` | `household_id`, `phrase`, `sku_id`, `spin_id`, `pack`, `qty`, `last_confirmed` |
-| `prompts` | `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`), `payload_json`, `created_at`, `expires_at`, `used_at`. Only `used_at` may change, once. `use_prompt` is the one check for a non-order press |
+| `item_memory` | `member_id`, `household_id`, `phrase`, `sku_id`, `spin_id`, `name`, `pack`, `qty`, `last_confirmed`. Per asker, primary key (`member_id`, `phrase`). Written only in the transaction of the asker's Confirm, from the sealed request and quote. Cleared by the asker's Forget tap or their removal |
+| `prompts` | `prompt_id` (random), `member_id`, `kind` (`lang`, `voice`, `join`, `choice`, `add`, `remove`, `forget`), `payload_json`, `created_at`, `expires_at`, `used_at`. Only `used_at` may change, once. `use_prompt` is the one check for a non-order press |
 | `actions_seen` | `message_id` primary key |
 | `outbox` | `id`, `to_role`, `household_id`, `member_id` (recipient: the approver, or the mandate's asker; for a language or voice message, that member), `kind`, `payload_json`, `sent_at` |
 | `audit_log` | `seq`, `ts`, `household_id`, `mandate_id`, `event`, `data_json`, `prev_hash`, `row_hash` |
@@ -183,7 +183,7 @@ Fixed by tests in `test_contracts.py`. Results:
 
 | Tool | Returns |
 |---|---|
-| `search_products` | `{products: [{sku_id, spin_id, name, brand, pack, price_paise, in_stock, max_qty, household_default}]}` |
+| `search_products` | `{products: [{sku_id, spin_id, name, brand, pack, price_paise, in_stock, max_qty, usual, usual_qty?}]}`. `usual` is true only for this asker's remembered product, in stock; `usual_qty` is then their usual quantity |
 | `prepare_order` | `{mandate_id, status: "prepared" or "waiting_for_kid"}` |
 | `get_order_status` | `{mandate_id, state}` |
 | `abort_order` | `{mandate_id, state}` |

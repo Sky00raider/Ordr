@@ -43,11 +43,14 @@ ASK_WORDS = {
     "ಭಾಷೆ": "lang",
     "voice": "voice",
     "ಧ್ವನಿ": "voice",
+    # Askers only: the Forget / Keep buttons for their item memory (PRD v1.5 s. 7).
+    "forget": "forget",
+    "ಮರೆತುಬಿಡಿ": "forget",
 }
 
 
 def ask_kind(text: str | None) -> str | None:
-    """`lang` or `voice` if the text is one of the ask words, else None."""
+    """`lang`, `voice` or `forget` if the text is one of the ask words, else None."""
     if text is None:
         return None
     word = text.strip().strip(".!?").strip().lower()

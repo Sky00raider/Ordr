@@ -370,7 +370,7 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice", "join"]
+    kind: Literal["lang", "voice", "join", "forget"]
 
 
 class CommandIn(BaseModel):
@@ -388,8 +388,8 @@ async def internal_ask(
     request: Request,
     x_ordr_number: Annotated[str | None, Header()] = None,
 ) -> dict[str, Any]:
-    """Show the language or voice buttons to this number's member, or the Join buttons to an
-    invited one. Changes nothing itself."""
+    """Show the language or voice buttons to this number's member, the Forget buttons to an
+    asker, or the Join buttons to an invited one. Changes nothing itself."""
     actions: Actions = request.app.state.actions
     return actions.ask(x_ordr_number or "", body.kind)
 

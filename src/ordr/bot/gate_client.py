@@ -98,7 +98,8 @@ class HttpGate:
         return found
 
     async def ask(self, number: str, kind: str) -> dict[str, Any]:
-        """Ask the gate to show this member the language ("lang") or voice ("voice") buttons."""
+        """Ask the gate to show this member the language ("lang"), voice ("voice") or item
+        memory ("forget") buttons."""
         return _json(await self._request("POST", "/ask", number=number, json={"kind": kind}))
 
     async def command(
