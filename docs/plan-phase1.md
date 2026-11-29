@@ -147,6 +147,7 @@ Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contract
 - **Language and voice (#16):** "language" / "ಭಾಷೆ" and "voice" / "ಧ್ವನಿ" go to the gate through `HttpGate.ask`, before the model. Use `button_label(action, lang)` for spoken button hints. The approver's fixed replies come in both languages.
 - **Joining (#18):** incoming messages have a `contact` field (Meta `wa_id`, Telegram `contact.user_id`). Invited numbers reach the gate, never the model. Approver command words ("add", "remove", Kannada too) go to the gate. A new `remove` button carries an option, like `pick`. The remove list is sent as several 3-button messages: when you build list messages for tap choices, use them for remove too. Vonage contact cards are not built.
 - **Queue (#20):** new state `HELD` in `contracts.py`. New error code `queue_full` (3 orders already waiting); its entry in `mcp_tools.py` and its text in `texts.py` are already added. `prepare_order` can return `status: held`; the bot needs no change for it.
+- **Item memory (#22):** new `FORGET` prompt kind and `forget` / `keep` buttons in `contracts.py`. "forget" / "ಮರೆತುಬಿಡಿ" added to `ASK_WORDS` in `texts.py`. `pipeline.py` ignores "forget" from the approver. The search mark `household_default` is now `usual`, plus `usual_qty`. New rules in the `llm.py` prompt, including: if two results for the same item are marked usual, ask which.
 
 ## Prompt: Joel (Claude Code)
 Paste into a fresh Claude Code window in the repo.
@@ -205,6 +206,7 @@ No coding needed. Keep all audio and personal details in the team Drive, never i
 - [ ] Ideas for the store app name: 3 to 5, nothing that sounds like Swiggy, Zepto or Blinkit.
 
 **P3**
+- [ ] Kannada strings added during the build so far, check these first: card heading "{label} ಅವರಿಂದ ಆರ್ಡರ್", Replace question, Join / No and remove texts, "ಸೇರಿಸಿ", "ತೆಗೆದುಹಾಕಿ", "ಭಾಷೆ", "ಧ್ವನಿ", "(ನಿಮ್ಮ ಎಂದಿನದು)", "ಮರೆತುಬಿಡಿ", "ಇರಲಿ", the four forget messages, the queue messages, and all button labels (`LABELS_KN` in `contracts.py`).
 - [ ] Kannada wording check: go through every Kannada message in `src/ordr/gate/messages.py` (Niranjan sends a list) with a native speaker. Mark anything unnatural, with a better version.
 
 **Last**
