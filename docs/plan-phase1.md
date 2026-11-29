@@ -31,6 +31,22 @@ Nothing is cut. Work top to bottom. P0 blocks others, so it goes first.
 | P3 | Kannada wording check, every message | Farzin | Wording final |
 | Last | ONDC check on Paytm or Magicpin for pincode 560054 (roadmap line only) | Farzin | Nothing |
 
+### Audit fixes (from Arya's red-team audit, 29 Nov)
+Checked against the code. These go before row 6 for Niranjan and alongside P0 for the others.
+
+| P | Item | Owner | Why |
+|---|---|---|---|
+| P0 | **Channel check:** confirm Vonage sandbox limits (reported 100 messages a month, 1 per second). Make Telegram or Meta the main demo channel, tested end to end on two phones. Vonage only as backup, with a fresh account for demo day | Joel | `.env` uses `CHANNEL=vonage`. A cap hit on stage ends the demo |
+| P0 | **Hardening PR:** (1) ceiling = min(total + Rs 30, per-order cap), today a Rs 1,480 order is refused under a Rs 1,500 cap; (2) filter on clarifying questions: no digit runs of 6 or more, URLs, UPI handles, "OTP" / "PIN", else a fixed text; cap product names in search results at 80 characters and strip digits runs and URLs; (3) test that 12 realistic items fit every card in both languages, shorten boilerplate if not; (4) keep the model conversation until the order ends, and give the model the current draft, so "make the milk 500 ml" edits the basket instead of replacing it | Niranjan | Bugs and injection paths found in the audit |
+| P1 | Measure voice note to read-back time. Compare Haiku and Opus on speed and match rate | Arya | Over 15 s looks broken on stage |
+| P1 | Sarvam: TTS Opus needs an explicit sample rate (16000), not the 22,050 Hz default; notes over 30 s go to batch or are split | Arya | Known Sarvam failures |
+| P1 | Fixed tunnel URL (named Cloudflare tunnel or ngrok static domain) | Joel | Quick tunnels change URL on restart |
+| P1 | Team Anthropic API key with a spending limit, plus a backup key | Niranjan | The borrowed key can run out mid-demo |
+| P2 | Meta adapter also parses template button replies (`button.payload`), and the outbox handles the 24 h window error by telling the asker | Arya | Needed for real use after 24 h |
+| P2 | Tag the 24 Nov submission commit as `v0.1-round1` so judges can see what was built when | Niranjan | Honest about pre-built work |
+
+**Not doing, and the answer if asked:** filling the cart only after Confirm (a big redesign; roadmap). Store-added Rs 0 freebies (Ordr blocks any cart change by design). Real vendor UPI links and OAuth (vendor pages are the vendor's, not Ordr's; live access pending). Model aborting after approval (already impossible: `abort_order` stops at `HANDOFF_WARNED`).
+
 ## How we work
 - **One pull request per row.** Small, reviewed and merged the same day. Niranjan reviews Arya's and Joel's. Arya reviews Niranjan's.
 - **Only Niranjan changes `gate/db.py` tables.** Need a column? Ask.
@@ -151,6 +167,8 @@ Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contract
 
 ## Prompt: Joel (Claude Code)
 Paste into a fresh Claude Code window in the repo.
+
+**Before the store app, first job:** the channel check and fixed tunnel URL in "Audit fixes" above. Check Vonage's sandbox message limits in its docs, then get Telegram (or Meta) working end to end on two phones as the main demo channel.
 
 ```
 Read CLAUDE.md, docs/PRD-v1.5-changes.md (section 9), docs/Ordr-PRD-v1.4.md (section 7) and

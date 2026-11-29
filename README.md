@@ -48,7 +48,6 @@ Run the tests with `pytest` (about 3 minutes).
 If you can't use a shopping app, someone else has to order for you, item by item. They take the call or the list, ask back, search each item, fill the cart and pay.
 
 - **Elders** who find apps confusing. 66% of urban elders find technology confusing (HelpAge India 2025, 10 cities).
-- **Kids** with no store account and no UPI.
 - **Cooks and house help** who know what is needed but do not pay.
 
 The person who wants it is not the person who can buy it. Ordr calls them the **asker** and the **approver**.
@@ -63,7 +62,7 @@ Letting an AI fill someone else's cart has to be safe. In Swiggy Instamart's pub
 5. Ordr re-reads the live cart. If it is not exactly what was approved, nothing is ordered.
 6. The approver pays with their own UPI PIN (simulated in the demo).
 
-In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. If the asker is under 18, a parent sets it up, consents and approves.
+In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. Askers are adults only for now.
 
 ```mermaid
 flowchart LR
