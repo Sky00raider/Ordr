@@ -14,6 +14,10 @@ Order of work for every message, no exceptions:
    then route to settings words or the model. Over 60 s gets a fixed reply.
 6. Asker's text: the model, in the asker's own language, one message at a time per person, in
    arrival order.
+7. "Same as last time" from an asker (typed or heard, PRD v1.5 s. 7): the gate finds their last
+   paid order and searches it again. The whole message was the phrase and every item is back:
+   the gate orders it, no model. Otherwise (an item missing, or more words such as "but no
+   sugar") the model gets the gate's answer as a note with the asker's full text.
 
 No number is kept here. Who is who lives only in the gate's members table.
 
@@ -27,6 +31,7 @@ from typing import Protocol
 from ordr.bot import texts
 from ordr.bot.channel import AudioTooLarge, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.llm import reorder_note
 from ordr.bot.seen import SeenStore
 from ordr.bot.speech import (
     MAX_AUDIO_BYTES,
@@ -47,7 +52,12 @@ STALE_CODES = frozenset({"not_found", "not_current"})
 class Replier(Protocol):
     """The model side. Returns text to send to the parent, or None if the gate already spoke."""
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None: ...
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None: ...
+
+    def track(self, number: str, mandate_id: str) -> None:
+        """Follow an order the gate made without the model, so later messages can change it."""
 
 
 class Pipeline:
@@ -192,13 +202,40 @@ class Pipeline:
             text = (inc.text or "").strip()
             if not text:
                 return
+        how = texts.reorder_kind(text)
+        if how is not None:
+            await self._reorder(number, text, lang, exact=how == "exact")
+            return
+        await self._model(number, text, lang)
+
+    async def _model(self, number: str, text: str, lang: str, note: str | None = None) -> None:
         try:
-            answer = await self.llm.reply(number, text, lang)
+            answer = await self.llm.reply(number, text, lang, note)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
             await self._say(number, answer)
+
+    async def _reorder(self, number: str, text: str, lang: str, *, exact: bool) -> None:
+        """ "Same as last time". The gate looks up and searches the last paid order itself."""
+        try:
+            result = await self.gate.reorder(number, prepare=exact)
+        except GateUnavailable:
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            return
+        code = result.get("code")
+        if result.get("ok") and code == "ask":
+            note = reorder_note(result.get("items"), result.get("missing"))
+            await self._model(number, text, lang, note)
+            return
+        if result.get("ok"):
+            # The gate speaks: the read-back, "in line", "waiting", or "no paid order yet".
+            mandate_id = result.get("mandate_id")
+            if isinstance(mandate_id, str) and mandate_id:
+                self.llm.track(number, mandate_id)
+            return
+        await self._say(number, texts.prepare_failed(code, lang))
 
     async def _transcribe(self, inc: Incoming, number: str, lang: str) -> str | None:
         if self.stt is None:

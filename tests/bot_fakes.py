@@ -126,6 +126,13 @@ class FakeGate:
         self.ask_error = False
         self.commands: list[tuple[str, str | None, str | None]] = []
         self.command_code = "not_command"
+        self.reorders: list[tuple[str, bool]] = []
+        self.reorder_result: dict[str, Any] = {
+            "ok": True,
+            "code": "prepared",
+            "mandate_id": MANDATE,
+        }
+        self.reorder_error = False
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -172,6 +179,13 @@ class FakeGate:
     async def event(self, number: str, event: str, why: str) -> None:
         self.events.append((number, event, why))
 
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """`reorder_result` is what the gate answers. Edit per test."""
+        self.reorders.append((number, prepare))
+        if self.reorder_error:
+            raise GateUnavailable("down")
+        return dict(self.reorder_result)
+
 
 class FakeReplier:
     """The model side of the pipeline. `gate` makes `reply` wait until set. `boom` raises."""
@@ -184,10 +198,18 @@ class FakeReplier:
         self.gate: asyncio.Event | None = None
         self.finished = 0
         self.boom = False
+        self.notes: list[str | None] = []
+        self.tracked: list[tuple[str, str]] = []
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+    def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None:
         self.calls.append((number, text))
         self.langs.append(lang)
+        self.notes.append(note)
         self.started.set()
         if self.gate is not None:
             await self.gate.wait()
@@ -198,9 +220,17 @@ class FakeReplier:
 
 
 class ForbiddenReplier:
-    """Fails the test if the model is ever reached."""
+    """Fails the test if the model is ever reached. Following a gate-made order is allowed."""
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+    def __init__(self) -> None:
+        self.tracked: list[tuple[str, str]] = []
+
+    def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None:
         raise AssertionError("the model was reached")
 
 

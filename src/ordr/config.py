@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,7 +36,16 @@ class Policy(BaseModel):
     mandate_ttl_minutes: int = Field(gt=0)
     search_result_ttl_minutes: int = Field(gt=0)
     backup_approver_after_minutes: int | None
+    # One reminder to the approver if they have not acted on the card (PRD v1.5 s. 8).
+    approver_reminder_minutes: int = Field(gt=0)
     allowed_payment: list[str]
+
+    @model_validator(mode="after")
+    def _reminder_before_expiry(self) -> "Policy":
+        """A reminder at or after the expiry would never be sent: refuse it at start."""
+        if self.approver_reminder_minutes >= self.mandate_ttl_minutes:
+            raise ValueError("approver_reminder_minutes must be less than mandate_ttl_minutes")
+        return self
 
 
 def load_policy(path: Path = Path("policy.json")) -> Policy:

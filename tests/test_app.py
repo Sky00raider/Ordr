@@ -324,6 +324,29 @@ async def test_the_event_route_takes_only_fixed_words_from_an_asker(live, number
     assert "question_blocked" not in live.events()
 
 
+@pytest.mark.parametrize(
+    ("token", "body", "status"),
+    [
+        ("x" * 40, {"prepare": True}, 403),
+        (TOKEN, {"prepare": "yes"}, 422),  # a plain true or false only
+        (TOKEN, {"prepare": True, "items": []}, 422),  # never items from the bot
+        (TOKEN, {}, 422),
+    ],
+)
+async def test_the_reorder_route_needs_the_token_and_only_a_flag(live, token, body, status):
+    response = await live.call("POST", "/internal/reorder", number=PARENT, token=token, json=body)
+    assert response.status_code == status
+    assert "reorder_searched" not in live.events()
+
+
+async def test_the_reorder_route_answers_an_asker_and_refuses_anyone_else(live):
+    mine = await live.call("POST", "/internal/reorder", number=PARENT, json={"prepare": True})
+    assert mine.json() == {"ok": True, "code": "none"}  # no paid order yet
+    for number in (KID, STRANGER):
+        other = await live.call("POST", "/internal/reorder", number=number, json={"prepare": True})
+        assert other.json() == {"ok": False, "code": "not_found"}
+
+
 async def test_mcp_refuses_a_wrong_token_the_kids_number_and_strangers(live):
     await live.tool("search_products", {"query": "atta"})
     for token, number in [

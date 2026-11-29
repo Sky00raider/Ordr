@@ -56,6 +56,7 @@ def payload(kind: str, **more) -> dict:
             "line_count": 2,
         },
         "waiting_for_kid": {"mandate_id": "m1"},
+        "still_waiting": {"mandate_id": "m1", "approver_label": "Ravi"},
         "order_failed": {"mandate_id": "m1", "code": "not_available"},
         "stopped": {"mandate_id": "m1"},
         "blocked": {"mandate_id": "m1", "reason": "cart_changed"},

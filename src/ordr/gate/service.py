@@ -21,6 +21,10 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
   and then runs the normal path, so rule 7 and every check are unchanged. An unreviewed
   NEEDS_REVIEW refuses new orders instead: the last order may have been placed. After "Not
   now", releases pause (`gdb.RELEASE_PAUSE`) unless the store cart is seen empty.
+- Reorder (PRD v1.5 s. 7): "same as last time" takes this asker's newest PAID order and
+  searches each item again, like a release (rule 5, never a swap). Only when every item is back,
+  in stock, does it run the normal prepare_order. Otherwise nothing is ordered and the model
+  gets the found and missing items, to ask about.
 """
 
 import asyncio
@@ -642,26 +646,36 @@ class Gate:
         return None
 
     async def _search_again(self, household: sqlite3.Row, items: list[dict]) -> bool:
-        """Rule 5 at release: each held item must be in a fresh store search, in stock.
+        """Rule 5 at release: each held item must be in a fresh store search, in stock."""
+        for item in items:
+            product, _ = await self._find_again(household, item)
+            if product is None:
+                return False
+        return True
+
+    async def _find_again(
+        self, household: sqlite3.Row, item: Mapping[str, Any]
+    ) -> tuple[StoreProduct | None, str]:
+        """One earlier item in a fresh store search: (the product, "found") if it is back and in
+        stock, else (None, why): "out_of_stock", "changed" (same sku_id, other spin_id) or
+        "not_found". Every search is recorded for this household (rule 5).
 
         Queries, in order: the product's name from this household's earlier search (without
         its pack size), then the asker's words. Never a swap: only the same sku_id and spin_id
         count, even if another product looks the same."""
-        for item in items:
-            found = False
-            for query in _queries_for(self.db.conn(), household["id"], item):
-                products = await self.store.search_products(household["address_id"], query)
-                with self.db.tx() as conn:
-                    _record_search(conn, household["id"], products, self.clock())
-                if any(
-                    p.sku_id == item["sku_id"] and p.spin_id == item["spin_id"] and p.in_stock
-                    for p in products
-                ):
-                    found = True
-                    break
-            if not found:
-                return False
-        return True
+        why = "not_found"
+        for query in _queries_for(self.db.conn(), household["id"], item):
+            products = await self.store.search_products(household["address_id"], query)
+            with self.db.tx() as conn:
+                _record_search(conn, household["id"], products, self.clock())
+            for p in products:
+                if p.sku_id == item["sku_id"] and p.spin_id == item["spin_id"]:
+                    if p.in_stock:
+                        return p, "found"
+                    why = "out_of_stock"
+                elif p.sku_id == item["sku_id"] and why == "not_found":
+                    why = "changed"
+        return None, why
 
     async def _end_pause_if_empty(self, household: sqlite3.Row) -> None:
         """If releases are paused and the store cart is now empty, end the pause. Caller holds
@@ -699,6 +713,67 @@ class Gate:
             async with self.account_lock(account):
                 await self._end_pause_if_empty(household)
             await self.release_safely(account)
+
+    # ----- reorder (PRD v1.5 s. 7) -----------------------------------------------------
+
+    async def reorder(self, caller: Caller, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time": this asker's newest PAID order, each item searched again.
+
+        - No paid order: {"status": "none"}. Nothing else happens.
+        - `prepare` and every item back (same sku_id and spin_id, in stock): the normal
+          prepare_order with the same items and quantities. Queue, rule 7, caps, read-back and
+          Confirm are all unchanged. Its own result is returned.
+        - Otherwise nothing is ordered: {"status": "ask", "items": [...], "missing": [...]}.
+          The model asks about what is missing (never a swap) or applies the asker's change,
+          then calls prepare_order itself. The found items were just searched for this
+          household, so rule 5 holds for them.
+
+        Another asker's order, even in the same household, is never used. Raises GateError
+        ("store_error") if the store does not answer."""
+        conn = self.db.conn()
+        household = self._household(conn, caller)
+        last = conn.execute(
+            "SELECT id, request_json FROM mandates WHERE household_id = ? AND asker_id = ? "
+            "AND state = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (household["id"], caller.member_id, State.PAID.value),
+        ).fetchone()
+        if last is None:
+            return {"status": "none"}
+        items = json.loads(last["request_json"])["items"]
+        found: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+        try:
+            for item in items:
+                product, why = await self._find_again(household, item)
+                if product is None:
+                    missing.append(_missing_item(self.db.conn(), household["id"], item, why))
+                else:
+                    found.append(
+                        {
+                            **_request_item(item),
+                            "heard_as": clean_product_text(str(item.get("heard_as", ""))),
+                            **_names(product.name, product.pack),
+                        }
+                    )
+        except StoreUnavailable as exc:
+            raise GateError("store_error", str(exc)) from exc
+        with self.db.tx() as tx:
+            append_audit(
+                tx,
+                household["id"],
+                None,
+                "reorder_searched",
+                {
+                    "by": caller.member_id,
+                    "from": last["id"],
+                    "found": len(found),
+                    "missing": len(missing),
+                },
+                self.clock(),
+            )
+        if prepare and not missing:
+            return await self.prepare_order(caller, [_request_item(item) for item in items])
+        return {"status": "ask", "items": found, "missing": missing}
 
     # ----- the other three tools -------------------------------------------------------
 
@@ -821,6 +896,40 @@ def _queries_for(conn: sqlite3.Connection, household_id: str, item: Mapping[str,
         if query and query not in queries:
             queries.append(query)
     return queries[:3]
+
+
+def _request_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    """An earlier order's line as prepare_order takes it: IDs, quantity and the asker's words."""
+    return {
+        "sku_id": item["sku_id"],
+        "spin_id": item["spin_id"],
+        "qty": item["qty"],
+        "heard_as": item.get("heard_as", ""),
+    }
+
+
+def _names(name: Any, pack: Any) -> dict[str, str]:
+    """Store text for the model, cleaned like search results."""
+    return {"name": clean_product_text(str(name)), "pack": clean_product_text(str(pack), 20)}
+
+
+def _missing_item(
+    conn: sqlite3.Connection, household_id: str, item: Mapping[str, Any], why: str
+) -> dict[str, Any]:
+    """A line that is not back, for the model to ask about. No IDs: it cannot be ordered as it
+    is. Name and pack from this household's search cache, if it still has them."""
+    seen = conn.execute(
+        "SELECT payload_json FROM search_results WHERE household_id = ? AND sku_id = ? "
+        "AND spin_id = ?",
+        (household_id, item["sku_id"], item["spin_id"]),
+    ).fetchone()
+    product = json.loads(seen["payload_json"]) if seen else {}
+    return {
+        "qty": item["qty"],
+        "heard_as": clean_product_text(str(item.get("heard_as", ""))),
+        **_names(product.get("name", ""), product.get("pack", "")),
+        "why": why,
+    }
 
 
 def _dump(value: Any) -> str:
