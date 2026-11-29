@@ -140,6 +140,13 @@ plus one text per step. Tests use fakes, never paid APIs. Run the full suite bef
 Niranjan reviews.
 ```
 
+### Notes for Arya: changes already made in your folder
+Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contracts.py`; each PR description lists the details.
+- **Members (#14):** the pipeline looks up every sender through `GET /internal/member` and routes by role. No fixed numbers in `.env`. `Llm.reply` takes `lang` per call. Presses still go straight to the gate; texts wait their turn per person.
+- **One `ref` per press (#15):** `mandate_id` is now `ref` everywhere. Order buttons carry the mandate_id, all others a prompt_id. Choice taps are `pick:{prompt_id}:{n}`. The gate holds choice prompts and resolves the pick; you need a small gate endpoint to create a choice prompt from the model's item IDs (Niranjan builds it when you start tap choices).
+- **Language and voice (#16):** "language" / "ಭಾಷೆ" and "voice" / "ಧ್ವನಿ" go to the gate through `HttpGate.ask`, before the model. Use `button_label(action, lang)` for spoken button hints. The approver's fixed replies come in both languages.
+- **Joining (#18):** incoming messages have a `contact` field (Meta `wa_id`, Telegram `contact.user_id`). Invited numbers reach the gate, never the model. Approver command words ("add", "remove", Kannada too) go to the gate. A new `remove` button carries an option, like `pick`. The remove list is sent as several 3-button messages: when you build list messages for tap choices, use them for remove too. Vonage contact cards are not built.
+
 ## Prompt: Joel (Claude Code)
 Paste into a fresh Claude Code window in the repo.
 
