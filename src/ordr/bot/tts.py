@@ -24,7 +24,7 @@ LANG_CODES = {"en": "en-IN", "kn": "kn-IN"}
 MAX_TTS_CHARS = 500
 MAX_VOICE_BYTES = 5 * 1024 * 1024
 
-_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u2600-\u27BF\uFE0F]")
+_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u2300-\u23FF\u2600-\u27BF\uFE0F]")
 
 BUTTON_HINTS: dict[Action, dict[str, str]] = {
     Action.CONFIRM: {
