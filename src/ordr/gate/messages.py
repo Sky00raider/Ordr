@@ -14,7 +14,8 @@ Rules kept here:
   raised, and `check_fits` makes the gate refuse such a cart before it is prepared. Only a
   receipt may drop item lines (with a "more items" line) to fit.
 - At most 3 buttons, at most 20 characters each, in the reader's language. Duplicate carts get
-  the duplicate labels.
+  the duplicate labels. A choice with 3 or more options is a list instead: up to 10 rows (9
+  options and Say again), at most 24 characters each.
 - Every language, every role: the approver reads their own language too (PRD v1.5 s. 4).
 - An unknown kind, reason or code raises MissingTemplate. There is no generic fallback.
 """
@@ -39,6 +40,9 @@ LANGS = ("kn", "en")
 BODY_LIMIT = 1024
 MAX_BUTTONS = 3
 MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units
+MAX_ROW_LABEL = 24  # a WhatsApp list row title, counted by label_units
+MAX_CHOICE_OPTIONS = MAX_OPTIONS - 1  # a list has 10 rows and Say again takes one
+CHOICE_NAME = 60  # characters of a product name in the numbered list in the text
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
@@ -158,6 +162,8 @@ T: dict[str, dict[str, str]] = {
         "forget_ask": "Ordr remembers {n} things you ordered before, so it can pick them again. "
         "Tap {forget} to clear them all, or {keep}.",
         "forget_none": "Ordr has nothing saved for you.",
+        "choice_tap": "Tap one. If none is right, tap {again}.",
+        "choice_expired": "These choices are too old now. Please say the item again.",
         "forgotten": "Done. Ordr has forgotten your usual items. It will ask again next time.",
         "kept": "Kept. Nothing changed.",
         "reorder_none": "I have no paid order from you yet, so there is nothing to repeat. "
@@ -248,6 +254,8 @@ T: dict[str, dict[str, str]] = {
         "forget_ask": "ನೀವು ಹಿಂದೆ ಆರ್ಡರ್ ಮಾಡಿದ {n} ವಸ್ತುಗಳನ್ನು Ordr ನೆನಪಿಟ್ಟುಕೊಂಡಿದೆ. ಎಲ್ಲವನ್ನೂ ಅಳಿಸಲು "
         "{forget} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {keep} ಒತ್ತಿ.",
         "forget_none": "Ordr ನಿಮಗಾಗಿ ಏನನ್ನೂ ನೆನಪಿಟ್ಟುಕೊಂಡಿಲ್ಲ.",
+        "choice_tap": "ಒಂದನ್ನು ಒತ್ತಿ. ಯಾವುದೂ ಸರಿ ಇಲ್ಲದಿದ್ದರೆ, {again} ಒತ್ತಿ.",
+        "choice_expired": "ಈ ಆಯ್ಕೆಗಳು ಹಳೆಯದಾಗಿವೆ. ದಯವಿಟ್ಟು ವಸ್ತುವನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
         "forgotten": "ಆಯಿತು. ನಿಮ್ಮ ಎಂದಿನ ವಸ್ತುಗಳನ್ನು Ordr ಮರೆತಿದೆ. ಮುಂದಿನ ಸಲ ಮತ್ತೆ ಕೇಳುತ್ತದೆ.",
         "kept": "ಹಾಗೆಯೇ ಇದೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
         "reorder_none": "ನಿಮ್ಮಿಂದ ಇನ್ನೂ ಯಾವುದೇ ಪಾವತಿಯಾದ ಆರ್ಡರ್ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಮತ್ತೆ ಮಾಡಲು ಏನೂ ಇಲ್ಲ. "
@@ -443,6 +451,8 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "forgotten": frozenset({Role.PARENT}),
     "kept": frozenset({Role.PARENT}),
     "reorder_none": frozenset({Role.PARENT}),
+    "choice_ask": frozenset({Role.PARENT}),
+    "choice_expired": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -473,9 +483,12 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "join_invite": PromptKind.JOIN,
     "remove_choose": PromptKind.REMOVE,
     "forget_ask": PromptKind.FORGET,
+    "choice_ask": PromptKind.CHOICE,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
-OPTION_KINDS = frozenset({"remove_choose"})
+OPTION_KINDS = frozenset({"remove_choose", "choice_ask"})
+# Kinds that become a list message when they have more than 3 buttons.
+LIST_KINDS = frozenset({"choice_ask"})
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -864,6 +877,46 @@ def _remove_choose(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
     return _plain(_t(lang, "remove_choose"), listed), buttons
 
 
+def _choice_label(n: int, name: str, pack: str, limit: int) -> str:
+    """ "2. Nandini Toned… 1 L": the number, the name cut to fit, the pack kept whole. The
+    number keeps cut labels apart."""
+    head, tail = f"{n + 1}. ", f" {pack}" if pack else ""
+    text = f"{head}{name}{tail}"
+    cut = name
+    while label_units(text) > limit and cut:
+        cut = cut[:-1].rstrip()
+        text = f"{head}{cut}…{tail}" if cut else f"{head}{pack}"
+    while label_units(text) > limit:  # a pack too long on its own
+        text = text[:-2] + "…"
+    return text
+
+
+def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The model's question, every option numbered in full, and one button or list row per
+    option plus Say again. Names and packs are store text from the prompt (rule 3)."""
+    options = p["options"]
+    if not isinstance(options, list) or not 1 <= len(options) <= MAX_CHOICE_OPTIONS:
+        raise ValueError("options must be a list of 1 to 9")
+    question = _clean(p["question"], "question")
+    shown = []
+    for raw in options:
+        name = _clean(raw["name"], "name")
+        pack = " ".join(str(raw.get("pack") or "").split())
+        shown.append((name, pack))
+    listed = "\n".join(
+        f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}" + (f", {pack}" if pack else "")
+        for i, (name, pack) in enumerate(shown)
+    )
+    limit = MAX_ROW_LABEL if len(shown) + 1 > MAX_BUTTONS else MAX_LABEL
+    buttons: list[tuple[Action, str, int | None]] = [
+        (Action.PICK, _choice_label(i, name, pack, limit), i)
+        for i, (name, pack) in enumerate(shown)
+    ]
+    again = label(Action.SAY_AGAIN, lang)
+    buttons.append((Action.SAY_AGAIN, again, None))
+    return _plain(question, listed, _t(lang, "choice_tap", again=again)), buttons
+
+
 BUILDERS = {
     "held": _held,
     "readback": _readback,
@@ -892,6 +945,8 @@ BUILDERS = {
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
     "reorder_none": _fixed("reorder_none"),
+    "choice_ask": _choice_ask,
+    "choice_expired": _fixed("choice_expired"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -948,10 +1003,12 @@ def render(
         actions = _buttons(payload, role, default, kind)
         buttons = tuple((action, label(action, lang, duplicate)) for action in actions)
         options = tuple(None for _ in buttons)
-    if len(buttons) > MAX_BUTTONS or any(
-        label_units(text) > MAX_LABEL_UNITS for _, text in buttons
-    ):
+    as_list = kind in LIST_KINDS and len(buttons) > MAX_BUTTONS
+    most, longest = (MAX_OPTIONS, MAX_ROW_LABEL) if as_list else (MAX_BUTTONS, MAX_LABEL_UNITS)
+    if len(buttons) > most or any(label_units(text) > longest for _, text in buttons):
         raise ValueError("too many buttons or a label is too long")
+    if len({text for _, text in buttons}) != len(buttons):
+        raise ValueError("two buttons have the same label")
     for action, _ in buttons:
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")

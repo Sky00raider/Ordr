@@ -203,7 +203,8 @@ async def test_a_kind_with_no_handler_yet_says_not_built_and_keeps_the_prompt(
     world = ActWorld(tmp_path, monkeypatch)
     try:
         bare = Actions(world.gate, world.upi, KEY)
-        p = prompt(world, PromptKind.CHOICE)  # tap choices add it
+        del bare._prompt_handlers[PromptKind.CHOICE]  # every kind has one now
+        p = prompt(world, PromptKind.CHOICE)
         out = await bare.act(PARENT, "x1", Action.SAY_AGAIN.value, p)
         assert out == {"ok": False, "code": "not_built"}
         assert used(world, p) is None
