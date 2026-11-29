@@ -46,7 +46,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 7. Never replace the approver's existing cart without their tap.
 8. Right after approval, re-read the cart and check state, signature, hash, total, stock, caps. Any failure means zero order calls. Every state change is one atomic update.
 9. Re-read the order before showing payment. Never retry `checkout` blindly; check `get_orders`. Never set `confirmDuplicate` automatically. Unknown or mismatched result is `NEEDS_REVIEW`: no payment message, account blocked.
-10. Price ceiling is quoted total plus Rs 30 (demo: Rs 345, ceiling Rs 375). Prices and fees stay out of the cart hash.
+10. Price ceiling is quoted total plus Rs 30, never above the per-order cap or what is left of the monthly cap (demo: Rs 345, ceiling Rs 375). Only a total over a cap is refused. Prices and fees stay out of the cart hash.
 11. No tokens, phone numbers or family voice notes in the repo.
 
 **Build order:** priorities P0 to P3 in `docs/plan-phase1.md`. One PR per row. Only Niranjan changes `gate/db.py` tables. Required tests are in PRD section 8.

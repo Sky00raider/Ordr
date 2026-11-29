@@ -115,7 +115,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
 | 8. Re-read and check after approval | Unchanged |
 | 9. Re-read the order, no blind retry | Unchanged |
-| 10. Ceiling = quote + Rs 30 | Unchanged |
+| 10. Ceiling = quote + Rs 30 | Lowered to the per-order cap and to what is left of the monthly cap. Only a total over a cap is refused (a Rs 1,480 order under a Rs 1,500 cap gets a Rs 1,500 ceiling) |
 | 11. Nothing personal in the repo | Applies to family voice notes, labels and numbers. Voice dataset stays in the team Drive |
 
 ## 11. Phase 2: any MCP agent can connect (after Phase 1)

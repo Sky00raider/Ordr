@@ -10,7 +10,8 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
 - The kid's cart is never replaced without their tap. "Ours" means the live cart hash equals the
   hash of the latest mandate that has one. Anything else is treated as the kid's.
 - Caps and the price ceiling are checked on `max_total`, which the gate computes from the cart
-  it read back, never from the model.
+  it read back, never from the model: total + slack, lowered to the per-order cap and to what
+  is left of the monthly cap. Only a total over a cap is refused.
 - No store call runs inside a database transaction. One asyncio lock per store account covers
   prepare and fill.
 - Nothing here calls `checkout`.
@@ -397,9 +398,13 @@ class Gate:
     ) -> None:
         """Caps, duplicate check, then WAITING_FOR_CART to PREPARED with the read-back queued."""
         now = self.clock()
-        max_total = cart.total_paise + self.policy.surge_ceiling_paise
-        if max_total > self.policy.per_order_cap_paise:
+        # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
+        # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
+        if cart.total_paise > self.policy.per_order_cap_paise:
             raise GateError("over_cap", "per_order")
+        max_total = min(
+            cart.total_paise + self.policy.surge_ceiling_paise, self.policy.per_order_cap_paise
+        )
         try:  # every card must show every item line and the address, in full
             check_fits(
                 [
@@ -420,8 +425,11 @@ class Gate:
             raise GateError("order_too_large", type(exc).__name__) from exc
         digest = cart_hash(cart, store=self.store.store_id)
         with self.db.tx() as conn:
-            if self.spent_this_month(conn, row, now) + max_total > self.policy.monthly_cap_paise:
+            left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            if cart.total_paise > left:
                 raise GateError("over_cap", "per_month")
+            # Only ever lowers the ceiling, so the cards checked above still fit.
+            max_total = min(max_total, left)
             duplicate = self._is_duplicate(conn, row["store_account"], digest, now)
             cart_json = canonical_json(
                 {

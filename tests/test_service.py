@@ -515,15 +515,54 @@ async def test_over_the_per_order_cap_is_refused_and_aborted(w):
     assert w.outbox("readback") == []
 
 
-async def test_the_cap_is_checked_on_the_ceiling_not_the_total(w):
-    # Rs 1,485 is under the Rs 1,500 cap, but the Rs 30 ceiling takes it to Rs 1,515.
+TEA = ("sku_hillside_tea_250g", "spin_hillside_tea_250g")
+SUGAR = ("sku_sweetway_sugar_1kg", "spin_sweetway_sugar_1kg")
+
+
+async def test_a_total_just_under_the_cap_gets_the_cap_as_its_ceiling(w):
+    # Rs 1,485 under the Rs 1,500 cap. Total + Rs 30 would be Rs 1,515: lowered to the cap.
     await w.search("atta", "tea", "sugar")
-    tea = ("sku_hillside_tea_250g", "spin_hillside_tea_250g")
-    sugar = ("sku_sweetway_sugar_1kg", "spin_sweetway_sugar_1kg")
+    out = await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    row = w.row(out["mandate_id"])
+    assert out["status"] == "prepared"
+    assert (row["total_paise"], row["max_total_paise"]) == (148500, 150000)
+    [readback] = w.outbox("readback")
+    assert readback["max_total_paise"] == 150000
+
+
+async def test_a_total_exactly_at_the_cap_is_accepted_with_no_slack(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 148500})
+    await w.search("atta", "tea", "sugar")
+    out = await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    assert w.row(out["mandate_id"])["max_total_paise"] == 148500
+
+
+async def test_a_total_one_rupee_over_the_cap_is_refused(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 148400})
+    await w.search("atta", "tea", "sugar")
     with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA, 4), item(tea, 2), item(sugar, 2))
-    assert err.value.code == "over_cap"
-    assert STORE.get_cart()["cartTotalAmount"] == "1485.00"  # the store did fill it
+        await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    assert (err.value.code, err.value.reason) == ("over_cap", "per_order")
+    assert w.open_count() == 0
+    assert w.outbox("readback") == []
+
+
+async def test_the_ceiling_is_lowered_to_what_is_left_of_the_month(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"monthly_cap_paise": 100000})
+    await w.search("atta", "milk")
+    w.fake(State.PAID, max_total_paise=65000, total_paise=64000)
+    out = await w.prepare(item(ATTA), item(MILK))  # Rs 345, Rs 350 left: ceiling Rs 350
+    row = w.row(out["mandate_id"])
+    assert (row["total_paise"], row["max_total_paise"]) == (34500, 35000)
+
+
+async def test_a_total_over_what_is_left_of_the_month_is_refused(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"monthly_cap_paise": 100000})
+    await w.search("atta", "milk")
+    w.fake(State.PAID, max_total_paise=65600, total_paise=65000)  # Rs 344 left
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(ATTA), item(MILK))
+    assert (err.value.code, err.value.reason) == ("over_cap", "per_month")
     assert w.open_count() == 0
 
 
