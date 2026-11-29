@@ -281,6 +281,8 @@ class Incoming:
     text: str | None = None
     audio: bytes | None = None
     audio_type: str | None = None
+    audio_id: str | None = None
+    audio_duration: int | None = None
     action: Action | None = None
     ref: str | None = None
     option: int | None = None
