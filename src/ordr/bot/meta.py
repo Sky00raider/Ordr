@@ -25,6 +25,7 @@ from ordr.bot.channel import (
     decode_button,
     encode_button,
 )
+from ordr.bot.tts import MAX_VOICE_BYTES
 from ordr.contracts import Button, Incoming
 
 log = logging.getLogger("ordr.bot.meta")
@@ -168,7 +169,30 @@ class Meta:
         )
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
-        raise ChannelError("voice is not built yet", permanent=True)
+        if not audio or len(audio) > MAX_VOICE_BYTES:
+            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+        mime = (audio_type or "audio/ogg").split(";", 1)[0].strip().lower() or "audio/ogg"
+        try:
+            upload = await self._client.post(
+                f"{GRAPH}/{self.phone_id}/media",
+                headers={"Authorization": f"Bearer {self._token}"},
+                files={"file": ("voice.ogg", audio, mime)},
+                data={"messaging_product": "whatsapp", "type": mime},
+                timeout=SEND_TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise ChannelError(f"meta media upload failed: {type(exc).__name__}") from None
+        if upload.status_code != 200:
+            status = upload.status_code
+            permanent = 400 <= status < 500 and status not in (408, 429)
+            raise ChannelError(f"meta media upload answered {status}", permanent=permanent)
+        try:
+            media_id = upload.json().get("id")
+        except (ValueError, AttributeError):
+            media_id = None
+        if not isinstance(media_id, str) or not media_id:
+            raise ChannelError("meta media upload returned no id")
+        await self._send({"to": number, "type": "audio", "audio": {"id": media_id, "voice": True}})
 
     async def close(self) -> None:
         await self._client.aclose()
