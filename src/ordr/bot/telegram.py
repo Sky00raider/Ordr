@@ -17,12 +17,14 @@ import httpx
 
 from ordr.bot.channel import (
     TELEGRAM_DATA_BYTES,
+    AudioTooLarge,
     ChannelError,
     check_buttons,
     check_list_buttons,
     decode_button,
     encode_button,
 )
+from ordr.bot.speech import MAX_AUDIO_BYTES
 from ordr.contracts import Button, Incoming
 
 log = logging.getLogger("ordr.bot.telegram")
@@ -36,7 +38,9 @@ ALLOWED_UPDATES = ["message", "callback_query"]
 
 class Telegram:
     def __init__(self, token: str, client: httpx.AsyncClient | None = None) -> None:
-        self._base = f"{API}/bot{token.strip()}"
+        clean = token.strip()
+        self._base = f"{API}/bot{clean}"
+        self._file_base = f"{API}/file/bot{clean}"
         self._client = client or httpx.AsyncClient()
         self._tasks: set[asyncio.Task] = set()
 
@@ -102,6 +106,44 @@ class Telegram:
             },
             SEND_TIMEOUT,
         )
+
+    async def download_audio(
+        self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
+    ) -> tuple[bytes, str]:
+        """Fetch a voice note from Telegram via getFile, capped at `max_bytes`."""
+        if not media_id:
+            raise ChannelError("invalid file id", permanent=True)
+        result = await self._call("getFile", {"file_id": media_id}, SEND_TIMEOUT)
+        file_path = result.get("file_path") if isinstance(result, dict) else None
+        if (
+            not isinstance(file_path, str)
+            or not file_path
+            or file_path.startswith("/")
+            or ".." in file_path
+        ):
+            raise ChannelError("telegram getFile returned no file_path")
+        file_size = result.get("file_size") if isinstance(result, dict) else None
+        if isinstance(file_size, int) and not isinstance(file_size, bool) and file_size > max_bytes:
+            raise AudioTooLarge()
+        chunks: list[bytes] = []
+        size = 0
+        try:
+            async with self._client.stream(
+                "GET", f"{self._file_base}/{file_path}", timeout=SEND_TIMEOUT
+            ) as resp:
+                if resp.status_code != 200:
+                    permanent = 400 <= resp.status_code < 500 and resp.status_code not in (408, 429)
+                    raise ChannelError(
+                        f"telegram file download answered {resp.status_code}", permanent=permanent
+                    )
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise AudioTooLarge()
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise ChannelError(f"telegram file download failed: {type(exc).__name__}") from None
+        return b"".join(chunks), ""
 
     async def answer_callback(self, callback_id: str) -> None:
         """Stops the button's spinner. Best effort: a late answer must not stop anything."""
@@ -219,9 +261,28 @@ def _message(message: dict[str, Any]) -> list[Incoming]:
         return [Incoming(message_id=message_id, number=number, contact=found)]
     voice = message.get("voice") or message.get("audio")
     if isinstance(voice, dict):
-        # The audio itself is fetched in the voice step. Here it only marks "a voice note".
         kind = voice.get("mime_type") if isinstance(voice.get("mime_type"), str) else "audio/ogg"
-        return [Incoming(message_id=message_id, number=number, audio=b"", audio_type=kind)]
+        file_id = (
+            voice.get("file_id")
+            if isinstance(voice.get("file_id"), str) and voice.get("file_id")
+            else None
+        )
+        raw_dur = voice.get("duration")
+        duration = (
+            raw_dur
+            if isinstance(raw_dur, int) and not isinstance(raw_dur, bool) and raw_dur >= 0
+            else None
+        )
+        return [
+            Incoming(
+                message_id=message_id,
+                number=number,
+                audio=b"",
+                audio_type=kind,
+                audio_id=file_id,
+                audio_duration=duration,
+            )
+        ]
     return []
 
 

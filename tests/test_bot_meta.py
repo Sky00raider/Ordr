@@ -8,7 +8,7 @@ import httpx
 import pytest
 from bot_fakes import KID, MANDATE, PARENT
 
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import AudioTooLarge, ChannelError
 from ordr.bot.meta import Meta
 from ordr.contracts import LABELS, Action, Button
 
@@ -105,6 +105,55 @@ async def test_meta_parses_text_and_two_messages_in_one_payload_in_order():
         ("wamid.A", PARENT, "milk"),
         ("wamid.B", KID, "log"),
     ]
+
+
+async def test_meta_marks_audio_with_media_id_and_downloads_it():
+    body = wa_payload(
+        [
+            {
+                "from": PARENT,
+                "id": "wamid.V1",
+                "type": "audio",
+                "audio": {"id": "media_123", "mime_type": "audio/ogg; codecs=opus"},
+            }
+        ]
+    )
+    (got,) = await meta_client().parse(body)
+    assert got.audio == b""
+    assert got.audio_id == "media_123"
+    assert got.audio_type == "audio/ogg; codecs=opus"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/media_123"):
+            return httpx.Response(
+                200,
+                json={"url": "https://cdn.example/voice.ogg", "mime_type": "audio/ogg"},
+            )
+        if str(request.url) == "https://cdn.example/voice.ogg":
+            return httpx.Response(200, content=b"ogg-bytes")
+        return httpx.Response(404)
+
+    meta = meta_client(handler)
+    data, mime = await meta.download_audio("media_123")
+    assert data == b"ogg-bytes"
+    assert mime == "audio/ogg"
+
+    with pytest.raises(AudioTooLarge):
+        await meta.download_audio("media_123", max_bytes=4)
+    with pytest.raises(ChannelError):
+        await meta.download_audio("../bad")
+    with pytest.raises(ChannelError):
+        await meta.download_audio("media_é")
+
+    def size_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/media_big"):
+            return httpx.Response(
+                200, json={"url": "https://cdn.example/big.ogg", "file_size": 9999999}
+            )
+        raise AssertionError("should not download oversized file")
+
+    with pytest.raises(AudioTooLarge):
+        await meta_client(size_handler).download_audio("media_big", max_bytes=100)
 
 
 async def test_meta_parses_a_button_reply_as_a_press_and_never_as_text():

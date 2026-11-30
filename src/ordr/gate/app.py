@@ -1,4 +1,5 @@
-"""The gate process: MCP at /mcp and the webhook's /internal API, in one app on 127.0.0.1:8002.
+"""The gate process: MCP at /mcp and the webhook's /internal API, in one app on 127.0.0.1:8002,
+plus the public agent endpoint (`agent.py`) on 127.0.0.1:AGENT_PORT (8005), in the same process.
 
 Run it with `python -m ordr.gate.app`, one process only. MCP and /internal share ONE Gate and ONE
 Actions, because the per-account locks live there. A second process or worker would have its own
@@ -32,6 +33,7 @@ from ordr.config import Settings
 from ordr.contracts import MAX_OPTIONS, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
+from ordr.gate.agent import create_agent_app
 from ordr.gate.binding import WeakServerKey
 from ordr.gate.messages import (
     MAX_SAFE_PHRASE,
@@ -39,6 +41,7 @@ from ordr.gate.messages import (
     PROMPT_KINDS,
     MissingTemplate,
     render,
+    store_url_problem,
 )
 from ordr.gate.server import build_actions, mcp, set_gate
 from ordr.gate.service import IST, WeakInternalToken
@@ -49,6 +52,7 @@ log = logging.getLogger("ordr.gate")
 
 HOST = "127.0.0.1"  # never anything else. Port 8002 must not be tunnelled
 PORT = 8002
+TAKEN_PORTS = {8001: "the store", 8002: "the gate", 8003: "the bot", 8004: "the store app"}
 SWEEP_SECONDS = 5.0
 OUTBOX_BATCH = 50
 OUTBOX_SCAN = 200
@@ -59,8 +63,10 @@ FRESH_STATE: dict[str, State] = {
     "held": State.HELD,
     "readback": State.PREPARED,
     "kid_card": State.PARENT_CONFIRMED,
+    "still_waiting": State.PARENT_CONFIRMED,
     "replace_cart": State.WAITING_FOR_CART,
     "payment": State.PLACED_PENDING_PAYMENT,
+    "handoff_warn": State.HANDOFF_WARNED,  # Fill cart / Cancel
 }
 
 
@@ -85,6 +91,14 @@ def check_settings(settings: Settings) -> None:
         raise StartupError(f"SAFE_PHRASE must be at most {MAX_SAFE_PHRASE} characters")
     if settings.server_key.strip() == settings.internal_token.strip():
         raise StartupError("SERVER_KEY and INTERNAL_TOKEN must be different values")
+    if (problem := store_url_problem(settings.store_app_url)) is not None:
+        raise StartupError(f"STORE_APP_URL is unusable: {problem}")
+    port = settings.agent_port
+    if port != 0 and (port in TAKEN_PORTS or not 1024 <= port <= 65535):
+        why = TAKEN_PORTS.get(port, "out of range")
+        raise StartupError(f"AGENT_PORT must be 0 or a free port from 1024 to 65535 ({why})")
+    if (problem := store_url_problem(settings.agent_public_url)) is not None:
+        raise StartupError(f"AGENT_PUBLIC_URL is unusable: {problem}")
 
 
 def warn_if_no_household(db: gdb.Database) -> None:
@@ -97,8 +111,9 @@ def warn_if_no_household(db: gdb.Database) -> None:
 
 
 async def sweep_forever(actions: Actions, seconds: float) -> None:
-    """Close late payments, expire old mandates, release the queue. One failure never stops
-    the timer. The first run is at start, so held orders left from before a restart move on."""
+    """Close late payments, expire old mandates, remind the approver once, release the queue.
+    One failure never stops the timer. The first run is at start, so held orders left from
+    before a restart move on."""
     while True:
         try:
             await actions.sweep_payments()
@@ -109,6 +124,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             gdb.expire_invites(actions.db, actions.gate.clock())
         except Exception as exc:
             log.error("expiry sweep failed: %s", type(exc).__name__)
+        try:
+            actions.sweep_reminders()
+        except Exception as exc:
+            log.error("reminder sweep failed: %s", type(exc).__name__)
         try:
             await actions.gate.sweep_queue()
         except Exception as exc:
@@ -370,7 +389,16 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice", "join", "forget"]
+    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off"]
+
+
+class ReorderIn(BaseModel):
+    """`prepare`: the asker's whole message was a reorder phrase, so order at once if every
+    item is back. False: the phrase came with other words, which the model applies."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    prepare: bool
 
 
 class CommandIn(BaseModel):
@@ -380,6 +408,35 @@ class CommandIn(BaseModel):
 
     text: Annotated[str, Field(max_length=4096)] | None = None
     contact: Annotated[str, Field(max_length=64)] | None = None
+
+
+class ChoiceOptionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    sku_id: Annotated[str, Field(min_length=1, max_length=200)]
+    spin_id: Annotated[str, Field(min_length=1, max_length=200)]
+
+
+class ChoiceIn(BaseModel):
+    """The model's tap question and the item IDs it picked. Labels are not taken: the gate
+    writes them from the store's data."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    question: Annotated[str, Field(min_length=1, max_length=1000)]
+    options: Annotated[list[ChoiceOptionIn], Field(min_length=1, max_length=MAX_OPTIONS - 1)]
+
+
+@router.post("/choice")
+async def internal_choice(
+    body: ChoiceIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """A tap choice for this asker. See Actions.choice. The gate sends the question itself."""
+    actions: Actions = request.app.state.actions
+    options = [option.model_dump() for option in body.options]
+    return actions.choice(x_ordr_number or "", body.question, options)
 
 
 @router.post("/ask")
@@ -394,6 +451,17 @@ async def internal_ask(
     return actions.ask(x_ordr_number or "", body.kind)
 
 
+@router.post("/reorder")
+async def internal_reorder(
+    body: ReorderIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """ "Same as last time" from an asker. See Actions.reorder."""
+    actions: Actions = request.app.state.actions
+    return await actions.reorder(x_ordr_number or "", prepare=body.prepare)
+
+
 @router.post("/command")
 async def internal_command(
     body: CommandIn,
@@ -405,6 +473,39 @@ async def internal_command(
         return JSONResponse({"detail": "text or contact"}, status_code=422)
     actions: Actions = request.app.state.actions
     return actions.command(x_ordr_number or "", text=body.text, contact=body.contact)
+
+
+class EventIn(BaseModel):
+    """Something the bot saw and the log should show. A fixed list: never free text."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    event: Literal["question_blocked"]
+    why: Literal["digits", "link", "handle", "secret"]
+
+
+@router.post("/event")
+async def internal_event(
+    body: EventIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> Any:
+    """One audit row for an active asker's household. Only the kind of problem, never the
+    question: it may hold the very number or link that was blocked."""
+    actions: Actions = request.app.state.actions
+    with actions.db.tx() as conn:
+        member = gdb.member_for_number(conn, x_ordr_number)
+        if member is None or member["role"] != Role.PARENT.value:
+            return JSONResponse({"detail": "forbidden"}, status_code=403)
+        gdb.append_audit(
+            conn,
+            member["household_id"],
+            None,
+            body.event,
+            {"by": member["member_id"], "why": body.why},
+            now=actions.gate.clock(),
+        )
+    return {"ok": True}
 
 
 @router.get("/member")
@@ -475,15 +576,41 @@ def create_app(
     return app
 
 
+async def serve(app: FastAPI, agent_port: int) -> None:
+    """The gate app on PORT and, unless AGENT_PORT is 0, the agent app on its own port. One
+    process, one event loop, one Gate. When either server stops, both stop."""
+    configs = [uvicorn.Config(app, host=HOST, port=PORT, access_log=False, log_level="info")]
+    if agent_port:
+        agent_app = create_agent_app(app.state.actions.gate)
+        configs.append(
+            uvicorn.Config(
+                agent_app, host=HOST, port=agent_port, access_log=False, log_level="info"
+            )
+        )
+    servers = [uvicorn.Server(config) for config in configs]
+    tasks = [asyncio.create_task(server.serve()) for server in servers]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for server in servers:
+            server.should_exit = True
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        app = create_app()
+        settings = Settings()
+        app = create_app(settings)
     except StartupError as exc:
         print(f"The gate cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
-    uvicorn.run(app, host=HOST, port=PORT, workers=1, access_log=False, log_level="info")
+    if settings.agent_port:
+        log.info(
+            "agent endpoint on %s:%s (tunnel this one, never %s)", HOST, settings.agent_port, PORT
+        )
+    asyncio.run(serve(app, settings.agent_port))
 
 
 if __name__ == "__main__":

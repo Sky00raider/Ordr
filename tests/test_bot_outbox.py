@@ -149,3 +149,22 @@ async def test_outbox_routes_more_than_three_buttons_to_send_list():
     assert await Outbox(gate, channel).tick() is True
     assert channel.sent[0][0] == "list"
     assert len(channel.sent[0][3]) == 4
+
+
+async def test_outbox_routes_choice_ask_with_four_or_more_buttons_to_send_list():
+    from bot_fakes import PARENT, FakeChannel, FakeGate, row
+
+    from ordr.bot.outbox import Outbox
+
+    gate = FakeGate()
+    channel = FakeChannel()
+    prompt_id = "c" * 32
+    buttons = [
+        {"action": "pick", "ref": prompt_id, "label": f"Nandini Milk Pack {i}", "option": i}
+        for i in range(4)
+    ]
+    buttons.append({"action": "say_again", "ref": prompt_id, "label": "🎤 Say again"})
+    gate.rows = [row(1, PARENT, "Which milk?", buttons=buttons, kind="choice_ask")]
+    assert await Outbox(gate, channel).tick() is True
+    assert channel.sent[0][0] == "list"
+    assert len(channel.sent[0][3]) == 5

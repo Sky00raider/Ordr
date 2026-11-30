@@ -16,6 +16,7 @@
 - No hard-coded types such as "elder" or "cook". The approver gives each asker a **label** ("Amma", "Lakshmi, cook"). Cards say "Order from {label}".
 - Behaviour comes from each member's own settings: `lang` (`en` or `kn`) and `voice` (on or off). No special code per type of person.
 - In code the roles stay `parent` (asker) and `kid` (approver) for now. New docs say asker and approver.
+- **Askers are adults only.** Under-18 askers are out of scope: India's DPDP Rules 2025 (Rule 10) require verifiable parental consent for children's data and ban behavioural tracking of children, and item memory is a kind of tracking.
 
 **Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `status`, `created_at`, `joined_at`.
 - `status` is one of `invited`, `active`, `removed`, `expired`. Moves: invited to active (Join), removed (No, or the approver removes the invite) or expired (24 h), and active to removed. Nothing else (database trigger).
@@ -114,7 +115,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
 | 8. Re-read and check after approval | Unchanged |
 | 9. Re-read the order, no blind retry | Unchanged |
-| 10. Ceiling = quote + Rs 30 | Unchanged |
+| 10. Ceiling = quote + Rs 30 | Lowered to the per-order cap and to what is left of the monthly cap. Only a total over a cap is refused (a Rs 1,480 order under a Rs 1,500 cap gets a Rs 1,500 ceiling) |
 | 11. Nothing personal in the repo | Applies to family voice notes, labels and numbers. Voice dataset stays in the team Drive |
 
 ## 11. Phase 2: any MCP agent can connect (after Phase 1)

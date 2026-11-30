@@ -9,7 +9,7 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-CHANNELS = ("meta", "telegram", "vonage")
+CHANNELS = ("meta", "telegram", "vonage", "console")
 MAX_NUMBER_DIGITS = 20
 
 
@@ -22,10 +22,12 @@ class BotSettings(BaseSettings):
 
     internal_token: str = ""
     gate_url: str = "http://127.0.0.1:8002"
-    channel: str = "meta"  # meta, vonage or telegram
+    channel: str = "meta"  # meta, vonage, telegram, or console (dev only)
     # No numbers or languages here: the gate's members table says who is who, on every message.
     bot_db_path: Path = Path("bot.db")
     mcp_log_path: Path = Path("mcp_calls.jsonl")
+    # CHANNEL=console: the per-run key the terminal phones sign with. Made fresh at each start
+    console_key_path: Path = Path("console.key")
 
     telegram_bot_token: str = ""
 
@@ -41,6 +43,7 @@ class BotSettings(BaseSettings):
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
+    stt_api_key: str = ""
 
 
 def _digits_only(value: str) -> bool:
@@ -50,7 +53,7 @@ def _digits_only(value: str) -> bool:
 def check_settings(settings: BotSettings) -> None:
     """Refuse to start if a key the chosen channel needs is empty or a setting is unusable."""
     if settings.channel not in CHANNELS:
-        raise StartupError("CHANNEL must be meta, vonage or telegram")
+        raise StartupError("CHANNEL must be meta, vonage, telegram or console")
     needed = {
         "INTERNAL_TOKEN": settings.internal_token,
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,
@@ -70,7 +73,7 @@ def check_settings(settings: BotSettings) -> None:
             "VONAGE_SIGNATURE_SECRET": settings.vonage_signature_secret,
             "VONAGE_FROM": settings.vonage_from,
         }
-    else:
+    elif settings.channel == "telegram":
         needed["TELEGRAM_BOT_TOKEN"] = settings.telegram_bot_token
     empty = [name for name, value in needed.items() if not value.strip()]
     if empty:

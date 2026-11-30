@@ -95,18 +95,17 @@ def test_a_cart_that_fits_an_english_card_but_not_a_kannada_one_is_refused():
             for i in range(n)
         ]
 
-    def fits(lang, n):
+    def fits(lang, n):  # the read-back, worst case: every line usual, duplicate
         payload = {
             "mandate_id": "m",
-            "lines": cart(n),
+            "lines": [{**line, "usual": True} for line in cart(n)],
             "total_paise": 100 * n,
             "max_total_paise": 100 * n + 3000,
             "address_text": "Home",
-            "asker_label": "w" * messages.MAX_ASKER_LABEL,
             "is_duplicate": True,
         }
         try:
-            render("kid_card", Role.KID, payload, lang=lang, phrase="w" * messages.MAX_SAFE_PHRASE)
+            render("readback", Role.PARENT, payload, lang=lang)
         except MessageTooLong:
             return False
         return True

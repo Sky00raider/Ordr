@@ -34,8 +34,12 @@ class GateApi(Protocol):
         self, number: str, *, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]: ...
 
+    async def event(self, number: str, event: str, why: str) -> None: ...
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]: ...
+
     async def create_choice(
-        self, number: str, items: list[dict[str, str]]
+        self, number: str, question: str, options: list[dict[str, str]]
     ) -> dict[str, Any]: ...
 
 
@@ -113,10 +117,33 @@ class HttpGate:
         body = {"text": text} if contact is None else {"contact": contact}
         return _json(await self._request("POST", "/command", number=number, json=body))
 
-    async def create_choice(self, number: str, items: list[dict[str, str]]) -> dict[str, Any]:
-        """Ask the gate to create a choice prompt from search result item IDs."""
+    async def event(self, number: str, event: str, why: str) -> None:
+        """One audit row, such as `question_blocked`. Only the kind of problem, never text."""
+        await self._request("POST", "/event", number=number, json={"event": event, "why": why})
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time" from an asker. `prepare`: the whole message was the phrase, so
+        the gate orders at once if every item is back. It searches the store, so the long
+        timeout."""
+        response = await self._request(
+            "POST", "/reorder", number=number, json={"prepare": prepare}, timeout=ACT_TIMEOUT
+        )
+        found = _json(response)
+        if not isinstance(found, dict):
+            raise GateUnavailable("reorder answer was not usable")
+        return found
+
+    async def create_choice(
+        self, number: str, question: str, options: list[dict[str, str]]
+    ) -> dict[str, Any]:
+        """Ask the gate to create and queue a choice prompt from search result item IDs."""
         return _json(
-            await self._request("POST", "/choice", number=number, json={"items": items})
+            await self._request(
+                "POST",
+                "/choice",
+                number=number,
+                json={"question": question, "options": options},
+            )
         )
 
     async def close(self) -> None:

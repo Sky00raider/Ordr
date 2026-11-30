@@ -20,12 +20,14 @@ import httpx
 
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
+    AudioTooLarge,
     ChannelError,
     check_buttons,
     check_list_buttons,
     decode_button,
     encode_button,
 )
+from ordr.bot.speech import MAX_AUDIO_BYTES
 from ordr.contracts import Button, Incoming
 
 log = logging.getLogger("ordr.bot.meta")
@@ -203,6 +205,68 @@ class Meta:
             }
         )
 
+    async def download_audio(
+        self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
+    ) -> tuple[bytes, str]:
+        """Fetch a voice note from Meta's media endpoint, capped at `max_bytes`."""
+        if (
+            not media_id
+            or len(media_id) > 256
+            or not media_id.isascii()
+            or not all(c.isalnum() or c in "-_" for c in media_id)
+        ):
+            raise ChannelError("invalid media id", permanent=True)
+        try:
+            meta_resp = await self._client.get(
+                f"{GRAPH}/{media_id}",
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=SEND_TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise ChannelError(f"meta media lookup failed: {type(exc).__name__}") from None
+        if meta_resp.status_code != 200:
+            status = meta_resp.status_code
+            permanent = 400 <= status < 500 and status not in (408, 429)
+            raise ChannelError(f"meta media lookup answered {status}", permanent=permanent)
+        try:
+            info = meta_resp.json()
+        except ValueError:
+            raise ChannelError("meta media lookup returned invalid json") from None
+        url = info.get("url") if isinstance(info, dict) else None
+        if not isinstance(url, str) or not url.startswith("https://"):
+            raise ChannelError("meta media lookup returned no url")
+        file_size = info.get("file_size") if isinstance(info, dict) else None
+        if isinstance(file_size, int) and not isinstance(file_size, bool) and file_size > max_bytes:
+            raise AudioTooLarge()
+        mime = (
+            info.get("mime_type")
+            if isinstance(info.get("mime_type"), str) and info.get("mime_type")
+            else "audio/ogg"
+        )
+        chunks: list[bytes] = []
+        size = 0
+        try:
+            async with self._client.stream(
+                "GET",
+                url,
+                headers={"Authorization": f"Bearer {self._token}"},
+                timeout=SEND_TIMEOUT,
+                follow_redirects=False,
+            ) as resp:
+                if resp.status_code != 200:
+                    permanent = 400 <= resp.status_code < 500 and resp.status_code not in (408, 429)
+                    raise ChannelError(
+                        f"meta media download answered {resp.status_code}", permanent=permanent
+                    )
+                async for chunk in resp.aiter_bytes():
+                    size += len(chunk)
+                    if size > max_bytes:
+                        raise AudioTooLarge()
+                    chunks.append(chunk)
+        except httpx.HTTPError as exc:
+            raise ChannelError(f"meta media download failed: {type(exc).__name__}") from None
+        return b"".join(chunks), mime
+
     async def close(self) -> None:
         await self._client.aclose()
 
@@ -242,8 +306,14 @@ def _incoming(message: Any) -> Incoming | None:
     elif kind == "audio":
         audio = message.get("audio") or {}
         mime = audio.get("mime_type") if isinstance(audio.get("mime_type"), str) else "audio/ogg"
-        # Only marks "a voice note" for now. The file is fetched in the voice step.
-        return Incoming(message_id=message_id, number=sender, audio=b"", audio_type=mime)
+        media_id = audio.get("id") if isinstance(audio.get("id"), str) and audio.get("id") else None
+        return Incoming(
+            message_id=message_id,
+            number=sender,
+            audio=b"",
+            audio_type=mime,
+            audio_id=media_id,
+        )
     elif kind == "interactive":
         interactive = message.get("interactive") or {}
         itype = interactive.get("type")

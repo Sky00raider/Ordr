@@ -16,6 +16,7 @@ from ordr.bot.outbox import Outbox
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
 from ordr.bot.settings import BotSettings
+from ordr.bot.speech import SarvamStt, Transcriber
 from ordr.contracts import Channel
 
 
@@ -25,6 +26,7 @@ class Runtime:
     outbox: Outbox
     gate: HttpGate
     seen: SeenStore
+    stt: Transcriber | None = None
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -37,6 +39,8 @@ class Runtime:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self.gate.close()
+        if self.stt is not None:
+            await self.stt.close()
         self.seen.close()
 
 
@@ -53,15 +57,18 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         tools_for=tools_for,
         lang="en",  # only a fallback: each asker's language comes from the gate per message
         create_choice=gate.create_choice,
+        report=lambda number, why: gate.event(number, "question_blocked", why),
     )
     seen = SeenStore(settings.bot_db_path)
+    stt = SarvamStt(api_key=settings.stt_api_key) if settings.stt_api_key.strip() else None
     pipeline = Pipeline(
         seen=seen,
         gate=gate,
         channel=channel,
         llm=llm,
+        stt=stt,
     )
-    return Runtime(pipeline=pipeline, outbox=Outbox(gate, channel), gate=gate, seen=seen)
+    return Runtime(pipeline=pipeline, outbox=Outbox(gate, channel), gate=gate, seen=seen, stt=stt)
 
 
 def secrets_of(settings: BotSettings) -> list[str]:
@@ -76,4 +83,5 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_api_secret,
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
+        settings.stt_api_key,
     ]

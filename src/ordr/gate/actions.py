@@ -20,6 +20,13 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   approver's free text is never matched to a person: only "add", "remove", a contact card,
   and the label answering a pending add prompt are read.
 
+- Tap choices (PRD v1.5 s. 5): `choice` makes a choice prompt from item IDs the model picked.
+  Every option must be in this household's search cache (last 15 minutes) and in stock, or the
+  whole request is refused: nothing is dropped or swapped (rule 5). The model's question passes
+  the same filter as its text questions. The labels and the option list are written by code from
+  the store's name and pack. A Pick press resolves the option from the stored prompt, so the
+  model never supplies the chosen ID, and gets back one fixed sentence.
+
 - Item memory (PRD v1.5 s. 7): the asker's Confirm saves their items in the same transaction.
   "forget" only asks; the asker's own Forget tap deletes their rows. Removal deletes them too.
 
@@ -27,6 +34,25 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   is released if the account is free (`Gate.release_next`). "Not now" pauses releases for that
   account (`gdb.RELEASE_PAUSE`) in the same transaction, so the approver gets at most one
   Replace prompt per pause. The approver's card says how many orders are waiting.
+
+- Agent keys (PRD v1.5 s. 11): "connect AI" / "disconnect AI" from an active asker only asks.
+  The asker's own tap on the agent prompt makes or ends their key, and the approver is told.
+  The key is made in that press's transaction, only its hash is stored, and the plain key
+  goes back once in the press answer (`show_once`) for the bot to send as text. It is never in
+  the outbox, the prompt, the audit log or the stored press code, so a repeat shows nothing.
+
+- Approver reminder (PRD v1.5 s. 8): `sweep_reminders` sends one reminder per card, at most,
+  and changes no state. Reorder: `reorder` is the bot's entry for "same as last time".
+
+- Open in store (N8, PRD v1.4.2 s. 5): only when STORE_APP_URL is set; else the card has no
+  such button. Ordr never places this order, so there is no checkout call, no cap and no
+  ceiling on this path. If the live cart is the confirmed list, the mandate is HANDED_OFF at
+  once. Otherwise HANDOFF_WARNED: nothing is written to the cart until the approver taps Fill
+  cart (rule 7); Cancel goes back to the card. After Fill, a cart that does not match is still
+  handed off, but the approver is told what differs and it is never called ready. The link is
+  STORE_APP_URL, written by code. HANDED_OFF pauses queue releases (as "Not now") until the
+  store cart is seen empty or 30 minutes pass, and the handed-off cart counts as the
+  approver's own, so the next order asks before replacing it.
 
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
@@ -63,7 +89,15 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
-from ordr.gate.service import Gate, GateError, asker_label
+from ordr.gate.messages import (
+    LANGS,
+    MAX_CHOICE_OPTIONS,
+    MessageTooLong,
+    agent_key_text,
+    render,
+    store_url_problem,
+)
+from ordr.gate.service import Gate, GateError, asker_label, caller_for, compare_cart
 from ordr.gate.store_client import (
     PENDING_PAYMENT,
     UPI,
@@ -73,12 +107,17 @@ from ordr.gate.store_client import (
     StoreUnavailable,
 )
 from ordr.gate.upi import SimulatedUpi, UpiUnclear
+from ordr.untrusted import clean_product_text, question_problem
 
 log = logging.getLogger(__name__)
 
 # The store fails unpaid UPI orders after 5 minutes (our assumption, PRD section 7). The extra
 # 30 s lets it do that before we ask.
 PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
+
+# A tap-choice question, as for the model's text questions (bot `clip_question`).
+MAX_QUESTION = 300
+PACK_TEXT = 20  # characters of a pack size, as in search results for the model
 
 # The press did what its button says. Every other code is a refusal or a bad ending.
 OK_CODES = frozenset(
@@ -102,6 +141,14 @@ OK_CODES = frozenset(
         "reviewed",
         "forgotten",
         "kept",
+        "key_made",
+        "key_ended",
+        "no_key",
+        "picked",
+        "say_again",
+        "handed_off",
+        "handoff_warned",
+        "handoff_cancelled",
     }
 )
 # What a press that lost a race reports.
@@ -146,6 +193,8 @@ ASK_KINDS: dict[PromptKind, str] = {
     PromptKind.JOIN: "join_invite",
     PromptKind.FORGET: "forget_ask",
 }
+# The bot's ask words for agent keys, and the mode of the agent prompt each makes.
+AGENT_ASKS = {"agent_on": "connect", "agent_off": "disconnect"}
 PRESS_LANG = {Action.LANG_EN: "en", Action.LANG_KN: "kn"}
 PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
 
@@ -214,6 +263,37 @@ def _forget(
     return "forgotten", {}
 
 
+def choice_names(product: Mapping[str, Any]) -> tuple[str, str]:
+    """Name and pack of a cached product, cleaned like search results for the model. A name
+    that ends with its pack loses it, so the pack is not shown twice."""
+    name = clean_product_text(str(product.get("name", "")))
+    pack = clean_product_text(str(product.get("pack", "")), PACK_TEXT)
+    if pack and name.lower().endswith(pack.lower()) and len(name) > len(pack):
+        name = name[: -len(pack)].rstrip(" ,-")
+    return name, pack
+
+
+def pick_sentence(chosen: Mapping[str, str]) -> str:
+    """The fixed sentence the bot gives the model after a Pick (PRD v1.5 s. 5, plus spin_id)."""
+    what = f"{chosen['name']}, {chosen['pack']}" if chosen["pack"] else chosen["name"]
+    return f"The asker chose: {what}, sku {chosen['sku_id']}, spin {chosen['spin_id']}."
+
+
+def _choice_pairs(options: Any) -> list[tuple[str, str]] | None:
+    """(sku_id, spin_id) for 1 to MAX_CHOICE_OPTIONS distinct options, or None."""
+    if not isinstance(options, list) or not 1 <= len(options) <= MAX_CHOICE_OPTIONS:
+        return None
+    pairs: list[tuple[str, str]] = []
+    for raw in options:
+        if not isinstance(raw, Mapping) or set(raw) != {"sku_id", "spin_id"}:
+            return None
+        pair = (raw["sku_id"], raw["spin_id"])
+        if not all(isinstance(v, str) and v.strip() for v in pair) or pair in pairs:
+            return None
+        pairs.append(pair)
+    return pairs
+
+
 def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]:
     """This asker's open orders, and their held one."""
     return conn.execute(
@@ -235,14 +315,32 @@ def _result(code: str) -> dict[str, Any]:
     return {"ok": code in OK_CODES, "code": code}
 
 
+def _reorder_answer(code: str, **extra: Any) -> dict[str, Any]:
+    """A reorder that worked: the gate speaks next, or the model gets the items. Not a press."""
+    return {"ok": True, "code": code, **extra}
+
+
 class Actions:
-    def __init__(self, gate: Gate, upi: SimulatedUpi, server_key: str) -> None:
+    def __init__(
+        self,
+        gate: Gate,
+        upi: SimulatedUpi,
+        server_key: str,
+        store_app_url: str = "",
+        agent_public_url: str = "",
+    ) -> None:
         check_server_key(server_key)
+        if (problem := store_url_problem(store_app_url)) is not None:
+            raise ValueError(f"STORE_APP_URL: {problem}")
         self.gate = gate
         self.db = gate.db
         self.store = gate.store
         self.upi = upi
         self._key = server_key
+        # The store app's cart page for Open in store. Empty: the card has no such button.
+        self.store_app_url = store_app_url
+        # The public agent endpoint, as an outside agent reaches it. Shown with a new key.
+        self.agent_public_url = agent_public_url
         gate.before_prepare = self.sweep_payments
         self._handlers = {
             Action.CONFIRM: self._confirm,
@@ -254,10 +352,9 @@ class Actions:
             Action.REPLACE_CART: self._replace,
             Action.NOT_NOW: self._not_now,
             Action.REVIEWED: self._reviewed,
-            # Open in store is N8
-            Action.OPEN_IN_STORE: self._not_built,
-            Action.FILL_CART: self._not_built,
-            Action.CANCEL_FILL: self._not_built,
+            Action.OPEN_IN_STORE: self._open_in_store,
+            Action.FILL_CART: self._fill_for_handoff,
+            Action.CANCEL_FILL: self._cancel_fill,
         }
         assert set(self._handlers) == set(ACTION_ROLES)
         self._prompt_handlers: dict[PromptKind, PromptHandler] = {}
@@ -266,6 +363,8 @@ class Actions:
         self.register_prompt(PromptKind.JOIN, _join)
         self.register_prompt(PromptKind.REMOVE, self._remove)
         self.register_prompt(PromptKind.FORGET, _forget)
+        self.register_prompt(PromptKind.AGENT, self._agent_press)
+        self.register_prompt(PromptKind.CHOICE, self._pick)
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -300,6 +399,8 @@ class Actions:
         only asks the question: nothing changes until the member taps a button (rule 2). A new
         prompt makes any older one of the same kind not current.
         """
+        if kind in AGENT_ASKS:
+            return self._ask_agent(number, AGENT_ASKS[kind])
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -338,6 +439,169 @@ class Actions:
             prompt_id = gdb.create_prompt(conn, me, PromptKind.FORGET, now=self._now())
             gdb.enqueue_to(conn, me, "forget_ask", {"prompt_id": prompt_id, "n": n})
         return _result("asked")
+
+    # ----- agent keys (PRD v1.5 s. 11) --------------------------------------------------
+
+    def _ask_agent(self, number: str, mode: str) -> dict[str, Any]:
+        """ "connect AI" or "disconnect AI" from an active asker: the buttons, as a new prompt.
+        The words change nothing. Disconnect with no key: one fixed reply, no prompt."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        me = member["member_id"]
+        with self.db.tx() as conn:
+            has_key = gdb.has_agent_key(conn, me)
+            if mode == "disconnect" and not has_key:
+                gdb.enqueue_to(conn, me, "agent_none", {})
+                return _result("asked")
+            payload = {"mode": mode, "has_key": has_key}
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.AGENT, payload, now=self._now())
+            gdb.enqueue_to(conn, me, "agent_ask", {"prompt_id": prompt_id, **payload})
+        return _result("asked")
+
+    def _agent_press(
+        self,
+        conn: sqlite3.Connection,
+        prompt: sqlite3.Row,
+        member_id: str,
+        action: Action,
+        option: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        """The asker's own tap on their agent prompt. Get key on a connect prompt, Disconnect
+        on a disconnect prompt, Not now on either. Anything else changes nothing."""
+        member = gdb.get_member(conn, member_id)
+        if member is None or member["role"] != Role.PARENT.value:
+            raise PromptRefused("not_found")
+        mode = json.loads(prompt["payload_json"]).get("mode")
+        if action is Action.AGENT_CANCEL:
+            gdb.enqueue_to(conn, member_id, "kept", {})
+            return "kept", {}
+        approver = gdb.approver_of(conn, member["household_id"])
+        told = {"label": member["label"]}
+        if action is Action.NEW_KEY and mode == "connect":
+            key = gdb.create_agent_key(conn, member_id, self._now())
+            text = agent_key_text(key, member["lang"], self.agent_public_url)
+            if approver is not None:
+                gdb.enqueue_to(conn, approver["member_id"], "agent_connected", told)
+            return "key_made", {"show_once": text}
+        if action is Action.END_KEY and mode == "disconnect":
+            if not gdb.revoke_agent_key(conn, member_id, self._now()):
+                gdb.enqueue_to(conn, member_id, "agent_none", {})
+                return "no_key", {}
+            gdb.enqueue_to(conn, member_id, "agent_ended", {})
+            if approver is not None:
+                gdb.enqueue_to(conn, approver["member_id"], "agent_disconnected", told)
+            return "key_ended", {}
+        raise PromptRefused("not_found")
+
+    # ----- tap choices (PRD v1.5 s. 5) --------------------------------------------------
+
+    def choice(self, number: str, question: Any, options: Any) -> dict[str, Any]:
+        """The model's tap question to an asker, with the item IDs it picked. Never raises.
+
+        The bot calls this for its `ask_choice` step (not an Ordr MCP tool). The gate checks
+        every option against this household's search cache, writes the labels from store data,
+        makes the choice prompt and queues the question with its buttons or list. Codes:
+        `asked` (with `prompt_id`), `not_found` (not an active asker), `bad_question`,
+        `question_blocked`, `bad_options`, `item_not_from_search`, `out_of_stock`, `too_long`.
+        Refused: nothing is written, except the audit row for a blocked question.
+        """
+        try:
+            return self._choice(number, question, options)
+        except Exception as exc:  # no details: they could hold the asker's words
+            log.error("choice failed: %s", type(exc).__name__)
+            return _result("error")
+
+    def _choice(self, number: str, question: Any, options: Any) -> dict[str, Any]:
+        member = gdb.member_for_number(self.db.conn(), number)
+        if member is None or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        me, hid = member["member_id"], member["household_id"]
+        text = " ".join(question.split()) if isinstance(question, str) else ""
+        if not text or len(text) > MAX_QUESTION:
+            return _result("bad_question")
+        now = self._now()
+        why = question_problem(text)
+        if why is not None:  # only the kind of problem: the text may hold the very number
+            with self.db.tx() as conn:
+                append_audit(conn, hid, None, "question_blocked", {"by": me, "why": why}, now)
+            return _result("question_blocked")
+        pairs = _choice_pairs(options)
+        if pairs is None:
+            return _result("bad_options")
+        cutoff = gdb.iso(now - timedelta(minutes=self.gate.policy.search_result_ttl_minutes))
+        with self.db.tx() as conn:
+            chosen: list[dict[str, str]] = []
+            for sku_id, spin_id in pairs:
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ? AND seen_at >= ?",
+                    (hid, sku_id, spin_id, cutoff),
+                ).fetchone()
+                if seen is None:
+                    return _result("item_not_from_search")
+                product = json.loads(seen["payload_json"])
+                if product.get("in_stock") is not True:
+                    return _result("out_of_stock")
+                name, pack = choice_names(product)
+                if not name:
+                    return _result("bad_options")
+                chosen.append({"sku_id": sku_id, "spin_id": spin_id, "name": name, "pack": pack})
+            shown = {
+                "prompt_id": "0" * 32,
+                "question": text,
+                "options": [{"name": o["name"], "pack": o["pack"]} for o in chosen],
+            }
+            try:  # both languages: the asker may change theirs before it is sent
+                for lang in LANGS:
+                    render("choice_ask", Role.PARENT, shown, lang=lang)
+            except MessageTooLong:
+                return _result("too_long")
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.CHOICE, {"options": chosen}, now)
+            gdb.enqueue_to(conn, me, "choice_ask", {**shown, "prompt_id": prompt_id})
+        return {**_result("asked"), "prompt_id": prompt_id}
+
+    def _pick(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        """The asker's tap on a choice prompt. Pick: option n from the stored prompt, and the
+        fixed sentence for the model. Say again: nothing else; the bot starts over.
+
+        A Pick whose item has left the search window would only be refused by prepare_order,
+        so the prompt is used up here and the asker is asked to say it again.
+        """
+        if action is Action.SAY_AGAIN:
+            return "say_again", {}
+        options = json.loads(prompt["payload_json"]).get("options") or []
+        if not isinstance(option, int) or not 0 <= option < len(options):
+            raise PromptRefused("not_found")
+        chosen = options[option]
+        hid = gdb.get_member(conn, me)["household_id"]
+        now = self._now()
+        cutoff = gdb.iso(now - timedelta(minutes=self.gate.policy.search_result_ttl_minutes))
+        fresh = conn.execute(
+            "SELECT 1 FROM search_results WHERE household_id = ? AND sku_id = ? "
+            "AND spin_id = ? AND seen_at >= ?",
+            (hid, chosen["sku_id"], chosen["spin_id"], cutoff),
+        ).fetchone()
+        if fresh is None:
+            gdb.enqueue_to(conn, me, "choice_expired", {})
+            return "expired", {}
+        append_audit(
+            conn,
+            hid,
+            None,
+            "choice_picked",
+            {"prompt_id": prompt["prompt_id"], "option": option, "sku_id": chosen["sku_id"]},
+            now,
+        )
+        return "picked", {
+            "sku_id": chosen["sku_id"],
+            "spin_id": chosen["spin_id"],
+            "name": chosen["name"],
+            "pack": chosen["pack"],
+            "sentence": pick_sentence(chosen),
+        }
 
     # ----- the approver's words: add, a contact card, a label, remove -------------------
 
@@ -648,8 +912,10 @@ class Actions:
 
     # ----- before the kid approves -----------------------------------------------------
 
-    async def _not_built(self, mandate_id: str, by: str) -> str:
-        return "not_built"
+    def _card_buttons(self) -> list[str]:
+        """Approve and pay / Open in store / Reject. Open in store only with a store app link."""
+        middle = [Action.OPEN_IN_STORE.value] if self.store_app_url else []
+        return [Action.APPROVE.value, *middle, Action.REJECT.value]
 
     async def _confirm(self, mandate_id: str, by: str) -> str:
         now = self._now()
@@ -664,7 +930,7 @@ class Actions:
                 **card,
                 "asker_label": asker_label(conn, row["asker_id"]),
                 "waiting": gdb.held_count(conn, row["store_account"]),
-                "buttons": [Action.APPROVE.value, Action.REJECT.value],
+                "buttons": self._card_buttons(),
             }
             if not transition(
                 conn,
@@ -674,7 +940,6 @@ class Actions:
                 event="parent_confirmed",
                 data={"by": by},
                 outbox=[
-                    # No Open in store button until N8.
                     OutboxMsg(Role.KID, "kid_card", kid_card),
                     OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
                 ],
@@ -731,6 +996,128 @@ class Actions:
         with self.db.tx() as conn:
             done = gdb.mark_reviewed(conn, mandate_id, self._now())
         return "reviewed" if done else "not_current"
+
+    # ----- Open in store (N8, PRD v1.4.2 s. 5) ------------------------------------------
+    # Ordr never places this order: nothing here calls checkout, and caps and the ceiling do
+    # not apply. Store calls run under the account lock, outside any transaction.
+
+    async def _open_in_store(self, mandate_id: str, by: str) -> str:
+        """The approver wants to finish in the store app. Live cart is the confirmed list:
+        handed off now. Otherwise warn with Fill cart / Cancel and write nothing to the cart."""
+        if not self.store_app_url:
+            return "not_built"
+        async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if row["state"] != State.PARENT_CONFIRMED.value:
+                    return "not_current"
+                if gdb.expire_one(conn, row, self._now()):
+                    return "expired"
+            try:
+                live = await self.store.get_cart()
+            except StoreUnavailable:
+                with self.db.tx() as conn:
+                    enqueue(
+                        conn,
+                        row["household_id"],
+                        OutboxMsg(Role.KID, "handoff_failed", {"mandate_id": mandate_id}),
+                    )
+                return "store_error"
+            if live.lines and cart_hash(live, store=self.store.store_id) == row["cart_hash"]:
+                return self._hand_off(row, State.PARENT_CONFIRMED, live, by, filled=False)
+            return self._move(
+                mandate_id,
+                State.PARENT_CONFIRMED,
+                State.HANDOFF_WARNED,
+                "handoff_warned",
+                "handoff_warned",
+                data={
+                    "by": by,
+                    "live_items": [[ln.sku_id, ln.spin_id, ln.qty] for ln in live.lines],
+                },
+                tell={Role.KID: ("handoff_warn", {})},
+            )
+
+    async def _fill_for_handoff(self, mandate_id: str, by: str) -> str:
+        """The approver's Fill cart tap: the confirmed list replaces the whole store cart, then
+        it is read back. Handed off either way; "ready" only if it is exactly that list."""
+        if not self.store_app_url:
+            return "not_built"
+        async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if row["state"] != State.HANDOFF_WARNED.value:
+                    return "not_current"
+                if gdb.expire_one(conn, row, self._now()):
+                    return "expired"
+                household = gdb.get_household(conn, row["household_id"])
+            items = [tuple(i) for i in json.loads(row["cart_json"])["items"]]
+            try:
+                await self.store.update_cart(household["address_id"], items)
+                live = await self.store.get_cart()
+            except StoreUnavailable as exc:
+                # The cart may be half written. Back to the card: Approve re-reads it and
+                # refuses anything but the approved cart, with zero checkout calls.
+                return self._move(
+                    mandate_id,
+                    State.HANDOFF_WARNED,
+                    State.PARENT_CONFIRMED,
+                    "handoff_fill_failed",
+                    "store_error",
+                    data={"by": by, "detail": str(exc)},
+                    tell={Role.KID: ("handoff_failed", {})},
+                )
+            return self._hand_off(row, State.HANDOFF_WARNED, live, by, filled=True)
+
+    async def _cancel_fill(self, mandate_id: str, by: str) -> str:
+        """Cancel on the warning: the cart is untouched and the card works again."""
+        return self._move(
+            mandate_id,
+            State.HANDOFF_WARNED,
+            State.PARENT_CONFIRMED,
+            "handoff_cancelled",
+            "handoff_cancelled",
+            data={"by": by},
+            tell={Role.KID: ("handoff_cancelled", {})},
+        )
+
+    def _hand_off(self, row: sqlite3.Row, old: State, live: Cart, by: str, filled: bool) -> str:
+        """To HANDED_OFF, with the link. Releases pause in the same transaction, so the next
+        order does not take the cart the approver is checking out."""
+        now = self._now()
+        with self.db.tx() as conn:
+            household = gdb.get_household(conn, row["household_id"])
+            approver = gdb.approver_of(conn, row["household_id"])
+            confirmed = [
+                {"sku_id": sku, "spin_id": spin, "qty": qty}
+                for sku, spin, qty in json.loads(row["cart_json"])["items"]
+            ]
+            problem = compare_cart(confirmed, live, household)
+            link = {"url": self.store_app_url}
+            to_kid = (
+                OutboxMsg(Role.KID, "handoff_ready", link)
+                if problem is None
+                else OutboxMsg(Role.KID, "handoff_differs", {**link, "why": problem})
+            )
+            told = [to_kid]
+            if approver is not None:
+                told.append(
+                    OutboxMsg(Role.PARENT, "handed_off", {"approver_label": approver["label"]})
+                )
+            moved = transition(
+                conn,
+                row["id"],
+                old,
+                State.HANDED_OFF,
+                event="handed_off",
+                data={"by": by, "filled": filled, "ready": problem is None, "why": problem},
+                set_fields={"reason": "handed off to the store app"},
+                outbox=told,
+                now=now,
+            )
+            if moved:
+                gdb.pause_releases(conn, row["household_id"], row["store_account"], now)
+        return "handed_off" if moved else self._lost(row["id"])
 
     # ----- Approve ---------------------------------------------------------------------
 
@@ -1194,6 +1581,82 @@ class Actions:
             async with self.gate.account_lock(entry["store_account"]):
                 await self._sweep_one(entry["id"])
         return [entry["id"] for entry in due]
+
+    # ----- approver reminder (PRD v1.5 s. 8) -------------------------------------------
+
+    def sweep_reminders(self) -> list[str]:
+        """One reminder per card the approver has left `approver_reminder_minutes`: the same
+        card again, headed "Reminder", with the same Approve / Reject (same mandate_id, so only
+        one press can count), and "Still waiting for {approver}" to the asker.
+
+        Never a second reminder (`gdb.mark_reminded`), never a state change, never an approval.
+        Each mandate in its own transaction, so one failure does not stop the rest."""
+        now = self._now()
+        after = timedelta(minutes=self.gate.policy.approver_reminder_minutes)
+        due = gdb.reminders_due(self.db.conn(), now, after)
+        sent: list[str] = []
+        for entry in due:
+            try:
+                if self._remind(entry["id"], now):
+                    sent.append(entry["id"])
+            except Exception as exc:  # no details: they could hold a label
+                log.error("reminder failed: %s", type(exc).__name__)
+        return sent
+
+    def _remind(self, mandate_id: str, now: datetime) -> bool:
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if (
+                row["state"] != State.PARENT_CONFIRMED.value
+                or row["stop_requested_at"] is not None
+                or row["expires_at"] <= gdb.iso(now)
+            ):
+                return False
+            approver = gdb.approver_of(conn, row["household_id"])
+            if approver is None or not gdb.mark_reminded(conn, mandate_id, now):
+                return False
+            card = {
+                **_card(row),
+                "mandate_id": mandate_id,
+                "asker_label": asker_label(conn, row["asker_id"]),
+                "buttons": self._card_buttons(),
+                "reminder": True,
+            }
+            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
+            enqueue(
+                conn,
+                row["household_id"],
+                OutboxMsg(
+                    Role.PARENT,
+                    "still_waiting",
+                    {"mandate_id": mandate_id, "approver_label": approver["label"]},
+                ),
+            )
+            append_audit(conn, row["household_id"], mandate_id, "approver_reminded", {}, now)
+        return True
+
+    # ----- reorder (PRD v1.5 s. 7) -----------------------------------------------------
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time" from an asker. The bot calls this for the reorder words, never
+        the model. See `Gate.reorder`.
+
+        Answers: {"ok": true, "code": prepared | held | waiting_for_kid, "mandate_id"}: the gate
+        speaks next. {"ok": true, "code": "none"}: no paid order, the asker is told here.
+        {"ok": true, "code": "ask", "items", "missing"}: for the model. {"ok": false, "code"}:
+        a prepare_order error code, for the bot's fixed text."""
+        try:
+            caller = caller_for(gdb.member_for_number(self.db.conn(), number))
+            out = await self.gate.reorder(caller, prepare=prepare)
+        except GateError as exc:
+            return {"ok": False, "code": exc.code}
+        if out["status"] == "none":
+            with self.db.tx() as conn:
+                gdb.enqueue_to(conn, caller.member_id, "reorder_none", {})
+            return _reorder_answer("none")
+        if out["status"] == "ask":
+            return _reorder_answer("ask", items=out["items"], missing=out["missing"])
+        return _reorder_answer(out["status"], mandate_id=out["mandate_id"])
 
     async def _sweep_one(self, mandate_id: str) -> None:
         row = self._row(mandate_id)

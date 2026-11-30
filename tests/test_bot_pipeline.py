@@ -418,100 +418,214 @@ async def test_an_askers_contact_card_reaches_neither_the_model_nor_the_command_
     assert gate.commands == [] and gate.asks == [] and channel.sent == []
 
 
-async def test_pick_press_sends_fixed_sentence_to_model_and_say_again_resets(seen):
+async def test_pick_press_passes_gate_sentence_and_say_again_keeps_conversation(seen):
     llm = FakeReplier(answer=None)
     gate = FakeGate()
-    gate.act_result = {
-        "ok": True,
-        "code": "picked",
-        "name": "Nandini Toned Milk",
-        "pack": "500 ml",
-        "sku_id": "sku_nandini_toned_500ml",
-        "spin_id": "spin_nandini_toned_500ml",
-    }
+    sentence = "The asker chose: Nandini Toned Milk, 500 ml, sku s1, spin p1."
+    gate.act_result = {"ok": True, "code": "picked", "sentence": sentence}
     channel = FakeChannel()
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
 
     await pipeline.handle(
         Incoming(message_id="pk1", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
     )
-    assert llm.calls == [
-        (PARENT, "The asker chose: Nandini Toned Milk, 500 ml, sku sku_nandini_toned_500ml.")
-    ]
+    assert llm.calls == [(PARENT, sentence)]
 
     gate.act_result = {"ok": True, "code": "say_again"}
     await pipeline.handle(
         Incoming(message_id="sa1", number=PARENT, action=Action.SAY_AGAIN, ref="c" * 32)
     )
-    assert llm.reset_calls == [PARENT]
-    assert channel.texts(PARENT) == [texts.SAY_ORDER_AGAIN["en"]]
+    assert channel.texts(PARENT) == [texts.SAY_IT_AGAIN["en"]]
 
 
-async def test_stale_pick_press_sends_button_stale_and_never_reaches_model(seen):
+@pytest.mark.parametrize("code", ["expired", "not_current", "not_found"])
+async def test_choice_refusal_is_silent_and_never_reaches_model(seen, code):
     gate = FakeGate()
-    gate.act_result = {"ok": False, "code": "not_current"}
+    gate.act_result = {"ok": False, "code": code}
     channel = FakeChannel()
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier())
 
     await pipeline.handle(
-        Incoming(message_id="pk2", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
+        Incoming(message_id=f"pk_{code}", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
     )
-    assert channel.texts(PARENT) == [texts.BUTTON_STALE["en"]]
-
-
-async def test_pipeline_ask_choice_routes_long_labels_or_four_options_to_send_list(seen):
-    from bot_fakes import FakeAnthropic, FakeTools, response, tool_use
-
-    from ordr.bot.llm import Llm
-    from ordr.bot.mcp_tools import ToolResult
-
-    async def create_choice(number: str, items: list[dict[str, str]]) -> dict:
-        return {
-            "ok": True,
-            "code": "created",
-            "prompt_id": "p" * 32,
-            "options": [
-                {
-                    "option": i,
-                    "label": f"Nandini Toned Milk {i} 500"[:24],
-                    "name": "M",
-                    "pack": "500ml",
-                }
-                for i in range(len(items))
-            ],
-        }
-
-    client = FakeAnthropic(
-        [
-            response(
-                [
-                    tool_use(
-                        "c1",
-                        "ask_choice",
-                        {
-                            "question": "Which milk?",
-                            "options": [
-                                {"sku_id": "s1", "spin_id": "p1"},
-                                {"sku_id": "s2", "spin_id": "p2"},
-                            ],
-                        },
-                    )
-                ],
-                "tool_use",
-            )
-        ]
+    await pipeline.handle(
+        Incoming(message_id=f"sa_{code}", number=PARENT, action=Action.SAY_AGAIN, ref="c" * 32)
     )
-    llm = Llm(
-        client=client,
-        model="claude-opus-5-5",
-        tools_for=lambda _n: FakeTools(
-            {"search_products": ToolResult(True, data={"products": []})}
-        ),
-        lang="en",
-        create_choice=create_choice,
-    )
+    assert channel.sent == []
+
+
+async def test_parent_voice_note_transcribes_sends_i_heard_and_calls_llm(seen):
+    from bot_fakes import FakeTranscriber
+
+    llm = FakeReplier(answer="Which milk?")
+    stt = FakeTranscriber("two packets of milk")
+    gate = FakeGate()
     channel = FakeChannel()
-    pipeline = Pipeline(seen=seen, gate=FakeGate(), channel=channel, llm=llm)
-    await pipeline.handle(text("milk", PARENT, "m_list"))
-    # 21-char label exceeds 20-char reply button limit -> auto-routed to send_list.
-    assert channel.sent[0][0] == "list"
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm, stt=stt)
+
+    await pipeline.handle(
+        Incoming(
+            message_id="v1", number=PARENT, audio=b"", audio_id="media_1", audio_type="audio/ogg"
+        )
+    )
+    assert channel.downloads == ["media_1"]
+    assert stt.calls == [(b"fake-ogg-bytes", "audio/ogg", "en")]
+    assert llm.calls == [(PARENT, "two packets of milk")]
+    assert channel.texts(PARENT) == ["I heard: two packets of milk", "Which milk?"]
+
+
+async def test_parent_voice_note_in_kannada_uses_member_lang_and_routes_settings_word(seen):
+    from bot_fakes import FakeTranscriber
+
+    stt = FakeTranscriber("ಭಾಷೆ")
+    gate = FakeGate()
+    gate.members[PARENT]["lang"] = "kn"
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), stt=stt)
+
+    await pipeline.handle(
+        Incoming(
+            message_id="v2", number=PARENT, audio=b"", audio_id="media_2", audio_type="audio/ogg"
+        )
+    )
+    assert stt.calls[0][2] == "kn"
+    assert gate.asks == [(PARENT, "lang")]
+    assert channel.texts(PARENT) == ["ನಾನು ಕೇಳಿಸಿಕೊಂಡದ್ದು: ಭಾಷೆ"]
+
+
+async def test_parent_voice_note_over_60s_is_refused_without_stt(seen):
+    from bot_fakes import FakeTranscriber
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+
+    await pipeline.handle(
+        Incoming(
+            message_id="v3",
+            number=PARENT,
+            audio=b"",
+            audio_id="media_3",
+            audio_duration=61,
+        )
+    )
+    assert channel.downloads == []
+    assert stt.calls == []
+    assert channel.texts(PARENT) == [texts.VOICE_TOO_LONG["en"]]
+
+
+async def test_parent_voice_note_empty_or_stt_error_never_reaches_llm(seen):
+    from bot_fakes import FakeTranscriber
+
+    from ordr.bot.speech import SpeechError
+
+    stt = FakeTranscriber("   ")
+    channel = FakeChannel()
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+    await pipeline.handle(
+        Incoming(message_id="v4", number=PARENT, audio=b"raw", audio_type="audio/ogg")
+    )
+    assert channel.texts(PARENT) == [texts.VOICE_FAILED["en"]]
+
+    stt.error = SpeechError("stt answered 500")
+    await pipeline.handle(
+        Incoming(message_id="v5", number=PARENT, audio=b"raw", audio_type="audio/ogg")
+    )
+    assert channel.texts(PARENT)[-1] == texts.TRY_AGAIN["en"]
+
+
+async def test_kid_voice_note_never_downloads_or_reaches_stt(seen):
+    from bot_fakes import FakeTranscriber
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+    await pipeline.handle(Incoming(message_id="v6", number=KID, audio=b"", audio_id="media_kid"))
+    assert channel.downloads == []
+    assert stt.calls == []
+    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
+
+
+async def test_parent_voice_note_without_stt_sends_voice_soon(seen):
+    pipeline, _, channel, _ = make(seen)
+    await pipeline.handle(
+        Incoming(message_id="v7", number=PARENT, audio=b"", audio_id="media_none")
+    )
+    assert channel.downloads == []
+    assert channel.texts(PARENT) == [texts.VOICE_SOON["en"]]
+
+
+async def test_parent_ogg_opus_over_60s_without_duration_is_refused_without_stt(seen):
+    from bot_fakes import FakeTranscriber
+    from test_bot_speech import make_ogg_opus
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    channel.audio_bytes = make_ogg_opus(65)
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+    await pipeline.handle(Incoming(message_id="v8", number=PARENT, audio=b"", audio_id="media_65s"))
+    assert stt.calls == []
+    assert channel.texts(PARENT) == [texts.VOICE_TOO_LONG["en"]]
+
+
+async def test_download_error_distinguishes_too_large_from_other_errors(seen):
+    from bot_fakes import FakeTranscriber
+
+    from ordr.bot.channel import AudioTooLarge, ChannelError
+
+    stt = FakeTranscriber()
+    channel = FakeChannel()
+    pipeline = Pipeline(
+        seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
+    )
+
+    channel.download_error = AudioTooLarge()
+    await pipeline.handle(Incoming(message_id="v9", number=PARENT, audio=b"", audio_id="media_big"))
+    assert channel.texts(PARENT)[-1] == texts.VOICE_TOO_LONG["en"]
+
+    channel.download_error = ChannelError("meta media lookup answered 404", permanent=True)
+    await pipeline.handle(
+        Incoming(message_id="v10", number=PARENT, audio=b"", audio_id="media_404")
+    )
+    assert channel.texts(PARENT)[-1] == texts.TRY_AGAIN["en"]
+
+
+async def test_invited_voice_note_never_downloads_or_reaches_stt(seen):
+    from bot_fakes import FakeTranscriber
+
+    stt = FakeTranscriber()
+    gate = FakeGate()
+    gate.members[PARENT]["status"] = "invited"
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), stt=stt)
+    await pipeline.handle(
+        Incoming(message_id="v11", number=PARENT, audio=b"", audio_id="media_inv")
+    )
+    assert channel.downloads == []
+    assert stt.calls == []
+    assert gate.asks == [(PARENT, "join")]
+
+
+async def test_long_transcript_is_capped_before_i_heard(seen):
+    from bot_fakes import FakeTranscriber
+
+    from ordr.bot.pipeline import MAX_TRANSCRIPT_CHARS
+
+    stt = FakeTranscriber("a" * (MAX_TRANSCRIPT_CHARS + 500))
+    llm = FakeReplier(answer="Which milk?")
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=FakeGate(), channel=channel, llm=llm, stt=stt)
+    await pipeline.handle(
+        Incoming(message_id="v12", number=PARENT, audio=b"raw", audio_type="audio/ogg")
+    )
+    heard = channel.texts(PARENT)[0]
+    assert heard == "I heard: " + ("a" * MAX_TRANSCRIPT_CHARS)
+    assert len(llm.calls[0][1]) == MAX_TRANSCRIPT_CHARS

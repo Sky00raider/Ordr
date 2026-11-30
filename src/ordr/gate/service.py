@@ -8,9 +8,11 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
 - The mandate row is reserved before the store cart is touched. Every failure after that moves it
   to ABORTED, so the account is never stuck.
 - The kid's cart is never replaced without their tap. "Ours" means the live cart hash equals the
-  hash of the latest mandate that has one. Anything else is treated as the kid's.
+  hash of the latest mandate that has one, unless that mandate was handed off (Open in store).
+  Anything else is treated as the kid's.
 - Caps and the price ceiling are checked on `max_total`, which the gate computes from the cart
-  it read back, never from the model.
+  it read back, never from the model: total + slack, lowered to the per-order cap and to what
+  is left of the monthly cap. Only a total over a cap is refused.
 - No store call runs inside a database transaction. One asyncio lock per store account covers
   prepare and fill.
 - Nothing here calls `checkout`.
@@ -20,6 +22,10 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
   and then runs the normal path, so rule 7 and every check are unchanged. An unreviewed
   NEEDS_REVIEW refuses new orders instead: the last order may have been placed. After "Not
   now", releases pause (`gdb.RELEASE_PAUSE`) unless the store cart is seen empty.
+- Reorder (PRD v1.5 s. 7): "same as last time" takes this asker's newest PAID order and
+  searches each item again, like a release (rule 5, never a swap). Only when every item is back,
+  in stock, does it run the normal prepare_order. Otherwise nothing is ordered and the model
+  gets the found and missing items, to ask about.
 """
 
 import asyncio
@@ -40,6 +46,7 @@ from ordr.gate.binding import canonical_json, cart_hash
 from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
+from ordr.untrusted import clean_product_text
 
 log = logging.getLogger(__name__)
 
@@ -87,6 +94,9 @@ class GateError(Exception):
         self.reason = reason or code
 
 
+VIA_AGENT = "agent"
+
+
 class AccessDenied(GateError):
     """Bad internal token, unknown or removed number, or not an asker. Looks like `not_found`."""
 
@@ -102,20 +112,22 @@ class WeakInternalToken(Exception):
 class Caller:
     """Who is calling. Built by `caller_for` from a member row, never from a tool argument.
 
-    Today the row is found by number (`Gate.authenticate`). Phase 2 agent keys will find it by
-    key hash and use the same `caller_for`.
+    The row is found by number for the bot (`Gate.authenticate`) and by key hash for an
+    outside agent (`Gate.authenticate_key`). Both use `caller_for`. `via` is only recorded:
+    it changes no check, and an agent's order still needs the asker's Confirm tap.
     """
 
     household_id: str
     member_id: str
     role: Role
+    via: str = "whatsapp"
 
 
-def caller_for(member: sqlite3.Row | None) -> Caller:
+def caller_for(member: sqlite3.Row | None, via: str = "whatsapp") -> Caller:
     """An active asker only. Approvers act by buttons, never through the tools."""
     if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
         raise AccessDenied
-    return Caller(member["household_id"], member["member_id"], Role(member["role"]))
+    return Caller(member["household_id"], member["member_id"], Role(member["role"]), via)
 
 
 def _marks(states: Sequence[State]) -> str:
@@ -155,6 +167,12 @@ class Gate:
         if not hmac.compare_digest(sent, self._token):
             raise AccessDenied
         return caller_for(gdb.member_for_number(self.db.conn(), number))
+
+    def authenticate_key(self, key: str | None) -> Caller:
+        """An outside agent's key (Phase 2): the active asker whose live key it is, now.
+
+        The internal token is never a key: it has no key prefix and no row."""
+        return caller_for(gdb.member_for_key(self.db.conn(), key), via=VIA_AGENT)
 
     def account_lock(self, store_account: str) -> asyncio.Lock:
         return self._locks.setdefault(store_account, asyncio.Lock())
@@ -199,7 +217,7 @@ class Gate:
         for p in products:
             qty = usuals.get((p.sku_id, p.spin_id)) if p.in_stock else None
             marks = {"usual": True, "usual_qty": qty} if qty else {"usual": False}
-            out.append({**_product_dict(p), **marks})
+            out.append({**_for_model(_product_dict(p)), **marks})
         return {"products": out}
 
     # ----- prepare_order ---------------------------------------------------------------
@@ -296,7 +314,12 @@ class Gate:
                     conn,
                     household_id=household["id"],
                     asker_id=caller.member_id,
-                    request_json=canonical_json({"items": request}).decode("utf-8"),
+                    request_json=canonical_json(
+                        {
+                            "items": request,
+                            **({"via": VIA_AGENT} if caller.via == VIA_AGENT else {}),
+                        }
+                    ).decode("utf-8"),
                     ttl=timedelta(minutes=self.policy.mandate_ttl_minutes),
                     now=now,
                     held=held,
@@ -316,19 +339,26 @@ class Gate:
             return mandate_id, held
 
     def _is_ours(self, store_account: str, live: Cart) -> bool:
-        """An empty cart, or one whose hash is the latest Ordr cart for this account."""
+        """An empty cart, or one whose hash is the latest Ordr cart for this account.
+
+        A cart handed to the approver by Open in store is theirs from then on, even though Ordr
+        filled it: they may be checking it out in the store app right now (rule 7)."""
         if not live.lines:
             return True
         row = (
             self.db.conn()
             .execute(
-                "SELECT cart_hash FROM mandates WHERE store_account = ? AND cart_hash IS NOT NULL "
-                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                "SELECT cart_hash, state FROM mandates WHERE store_account = ? "
+                "AND cart_hash IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (store_account,),
             )
             .fetchone()
         )
-        return row is not None and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
+        return (
+            row is not None
+            and row["state"] != State.HANDED_OFF.value
+            and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
+        )
 
     def _ask_kid(self, household: sqlite3.Row, asker_id: str, mandate_id: str, live: Cart) -> None:
         """Queue Replace / Not now for the approver and a waiting notice for the asker."""
@@ -377,7 +407,7 @@ class Gate:
                 household["address_id"], [(i["sku_id"], i["spin_id"], i["qty"]) for i in request]
             )
             cart = await self.store.get_cart()
-            problem = _compare(request, cart, household)
+            problem = compare_cart(request, cart, household)
             if problem:
                 raise GateError("not_available", problem)
             self._prepare(row, household, request, cart)
@@ -397,9 +427,13 @@ class Gate:
     ) -> None:
         """Caps, duplicate check, then WAITING_FOR_CART to PREPARED with the read-back queued."""
         now = self.clock()
-        max_total = cart.total_paise + self.policy.surge_ceiling_paise
-        if max_total > self.policy.per_order_cap_paise:
+        # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
+        # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
+        if cart.total_paise > self.policy.per_order_cap_paise:
             raise GateError("over_cap", "per_order")
+        max_total = min(
+            cart.total_paise + self.policy.surge_ceiling_paise, self.policy.per_order_cap_paise
+        )
         try:  # every card must show every item line and the address, in full
             check_fits(
                 [
@@ -420,8 +454,11 @@ class Gate:
             raise GateError("order_too_large", type(exc).__name__) from exc
         digest = cart_hash(cart, store=self.store.store_id)
         with self.db.tx() as conn:
-            if self.spent_this_month(conn, row, now) + max_total > self.policy.monthly_cap_paise:
+            left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            if cart.total_paise > left:
                 raise GateError("over_cap", "per_month")
+            # Only ever lowers the ceiling, so the cards checked above still fit.
+            max_total = min(max_total, left)
             duplicate = self._is_duplicate(conn, row["store_account"], digest, now)
             cart_json = canonical_json(
                 {
@@ -466,13 +503,20 @@ class Gate:
                 "address_text": cart.address_text,
                 "is_duplicate": duplicate,
             }
+            via = json.loads(row["request_json"]).get("via")
+            if via == VIA_AGENT:  # the asker did not say this list: tell them who made it
+                readback["via_agent"] = True
             moved = transition(
                 conn,
                 row["id"],
                 State.WAITING_FOR_CART,
                 State.PREPARED,
                 event="prepared",
-                data={"total_paise": cart.total_paise, "is_duplicate": duplicate},
+                data={
+                    "total_paise": cart.total_paise,
+                    "is_duplicate": duplicate,
+                    **({"via": VIA_AGENT} if via == VIA_AGENT else {}),
+                },
                 set_fields={
                     "cart_json": cart_json,
                     "cart_hash": digest,
@@ -633,26 +677,36 @@ class Gate:
         return None
 
     async def _search_again(self, household: sqlite3.Row, items: list[dict]) -> bool:
-        """Rule 5 at release: each held item must be in a fresh store search, in stock.
+        """Rule 5 at release: each held item must be in a fresh store search, in stock."""
+        for item in items:
+            product, _ = await self._find_again(household, item)
+            if product is None:
+                return False
+        return True
+
+    async def _find_again(
+        self, household: sqlite3.Row, item: Mapping[str, Any]
+    ) -> tuple[StoreProduct | None, str]:
+        """One earlier item in a fresh store search: (the product, "found") if it is back and in
+        stock, else (None, why): "out_of_stock", "changed" (same sku_id, other spin_id) or
+        "not_found". Every search is recorded for this household (rule 5).
 
         Queries, in order: the product's name from this household's earlier search (without
         its pack size), then the asker's words. Never a swap: only the same sku_id and spin_id
         count, even if another product looks the same."""
-        for item in items:
-            found = False
-            for query in _queries_for(self.db.conn(), household["id"], item):
-                products = await self.store.search_products(household["address_id"], query)
-                with self.db.tx() as conn:
-                    _record_search(conn, household["id"], products, self.clock())
-                if any(
-                    p.sku_id == item["sku_id"] and p.spin_id == item["spin_id"] and p.in_stock
-                    for p in products
-                ):
-                    found = True
-                    break
-            if not found:
-                return False
-        return True
+        why = "not_found"
+        for query in _queries_for(self.db.conn(), household["id"], item):
+            products = await self.store.search_products(household["address_id"], query)
+            with self.db.tx() as conn:
+                _record_search(conn, household["id"], products, self.clock())
+            for p in products:
+                if p.sku_id == item["sku_id"] and p.spin_id == item["spin_id"]:
+                    if p.in_stock:
+                        return p, "found"
+                    why = "out_of_stock"
+                elif p.sku_id == item["sku_id"] and why == "not_found":
+                    why = "changed"
+        return None, why
 
     async def _end_pause_if_empty(self, household: sqlite3.Row) -> None:
         """If releases are paused and the store cart is now empty, end the pause. Caller holds
@@ -691,13 +745,96 @@ class Gate:
                 await self._end_pause_if_empty(household)
             await self.release_safely(account)
 
+    # ----- reorder (PRD v1.5 s. 7) -----------------------------------------------------
+
+    async def reorder(self, caller: Caller, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time": this asker's newest PAID order, each item searched again.
+
+        - No paid order: {"status": "none"}. Nothing else happens.
+        - `prepare` and every item back (same sku_id and spin_id, in stock): the normal
+          prepare_order with the same items and quantities. Queue, rule 7, caps, read-back and
+          Confirm are all unchanged. Its own result is returned.
+        - Otherwise nothing is ordered: {"status": "ask", "items": [...], "missing": [...]}.
+          The model asks about what is missing (never a swap) or applies the asker's change,
+          then calls prepare_order itself. The found items were just searched for this
+          household, so rule 5 holds for them.
+
+        Another asker's order, even in the same household, is never used. Raises GateError
+        ("store_error") if the store does not answer."""
+        conn = self.db.conn()
+        household = self._household(conn, caller)
+        last = conn.execute(
+            "SELECT id, request_json FROM mandates WHERE household_id = ? AND asker_id = ? "
+            "AND state = ? ORDER BY created_at DESC, rowid DESC LIMIT 1",
+            (household["id"], caller.member_id, State.PAID.value),
+        ).fetchone()
+        if last is None:
+            return {"status": "none"}
+        items = json.loads(last["request_json"])["items"]
+        found: list[dict[str, Any]] = []
+        missing: list[dict[str, Any]] = []
+        try:
+            for item in items:
+                product, why = await self._find_again(household, item)
+                if product is None:
+                    missing.append(_missing_item(self.db.conn(), household["id"], item, why))
+                else:
+                    found.append(
+                        {
+                            **_request_item(item),
+                            "heard_as": clean_product_text(str(item.get("heard_as", ""))),
+                            **_names(product.name, product.pack),
+                        }
+                    )
+        except StoreUnavailable as exc:
+            raise GateError("store_error", str(exc)) from exc
+        with self.db.tx() as tx:
+            append_audit(
+                tx,
+                household["id"],
+                None,
+                "reorder_searched",
+                {
+                    "by": caller.member_id,
+                    "from": last["id"],
+                    "found": len(found),
+                    "missing": len(missing),
+                },
+                self.clock(),
+            )
+        if prepare and not missing:
+            return await self.prepare_order(caller, [_request_item(item) for item in items])
+        return {"status": "ask", "items": found, "missing": missing}
+
     # ----- the other three tools -------------------------------------------------------
 
-    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, str]:
+    async def get_order_status(self, caller: Caller, mandate_id: str) -> dict[str, Any]:
+        """State and the item list of the caller's own order, so the model can change one item
+        ("make the milk 500 ml") instead of starting again. Names and packs come from this
+        household's search cache, cleaned like search results. No prices: the read-back has
+        them."""
         with self.db.tx() as conn:
             self._household(conn, caller)
             row = self._owned(conn, caller, mandate_id)
-        return {"mandate_id": row["id"], "state": row["state"]}
+            items = []
+            for item in json.loads(row["request_json"])["items"]:
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ?",
+                    (row["household_id"], item["sku_id"], item["spin_id"]),
+                ).fetchone()
+                product = json.loads(seen["payload_json"]) if seen else {}
+                items.append(
+                    {
+                        "sku_id": item["sku_id"],
+                        "spin_id": item["spin_id"],
+                        "qty": item["qty"],
+                        "heard_as": clean_product_text(item.get("heard_as", "")),
+                        "name": clean_product_text(product.get("name", "")),
+                        "pack": clean_product_text(product.get("pack", ""), 20),
+                    }
+                )
+        return {"mandate_id": row["id"], "state": row["state"], "items": items}
 
     async def abort_order(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:
@@ -714,7 +851,7 @@ class Gate:
                     state,
                     State.ABORTED,
                     event="aborted",
-                    data={"by": caller.member_id},
+                    data={"by": caller.member_id, "via": caller.via},
                     set_fields={"reason": "stopped by asker"},
                     outbox=outbox,
                     now=self.clock(),
@@ -792,6 +929,40 @@ def _queries_for(conn: sqlite3.Connection, household_id: str, item: Mapping[str,
     return queries[:3]
 
 
+def _request_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    """An earlier order's line as prepare_order takes it: IDs, quantity and the asker's words."""
+    return {
+        "sku_id": item["sku_id"],
+        "spin_id": item["spin_id"],
+        "qty": item["qty"],
+        "heard_as": item.get("heard_as", ""),
+    }
+
+
+def _names(name: Any, pack: Any) -> dict[str, str]:
+    """Store text for the model, cleaned like search results."""
+    return {"name": clean_product_text(str(name)), "pack": clean_product_text(str(pack), 20)}
+
+
+def _missing_item(
+    conn: sqlite3.Connection, household_id: str, item: Mapping[str, Any], why: str
+) -> dict[str, Any]:
+    """A line that is not back, for the model to ask about. No IDs: it cannot be ordered as it
+    is. Name and pack from this household's search cache, if it still has them."""
+    seen = conn.execute(
+        "SELECT payload_json FROM search_results WHERE household_id = ? AND sku_id = ? "
+        "AND spin_id = ?",
+        (household_id, item["sku_id"], item["spin_id"]),
+    ).fetchone()
+    product = json.loads(seen["payload_json"]) if seen else {}
+    return {
+        "qty": item["qty"],
+        "heard_as": clean_product_text(str(item.get("heard_as", ""))),
+        **_names(product.get("name", ""), product.get("pack", "")),
+        "why": why,
+    }
+
+
 def _dump(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
 
@@ -806,6 +977,17 @@ def _product_dict(p: StoreProduct) -> dict[str, Any]:
         "price_paise": p.price_paise,
         "in_stock": p.in_stock,
         "max_qty": p.max_qty,
+    }
+
+
+def _for_model(product: dict[str, Any]) -> dict[str, Any]:
+    """A product as the model sees it: name and brand without links, handles or long digit runs,
+    80 characters at most. The search cache keeps the store's own text (re-search, choice
+    labels and cards use it)."""
+    return {
+        **product,
+        "name": clean_product_text(product["name"]),
+        "brand": clean_product_text(product["brand"]),
     }
 
 
@@ -827,7 +1009,7 @@ def _merge_request(items: Sequence[Mapping[str, Any]]) -> list[dict]:
     return [{**line, "heard_as": "; ".join(line["heard_as"])} for _, line in sorted(merged.items())]
 
 
-def _compare(request: list[dict], cart: Cart, household: sqlite3.Row) -> str | None:
+def compare_cart(request: list[dict], cart: Cart, household: sqlite3.Row) -> str | None:
     """Why the read-back differs from the request, or None if it is exactly the request."""
     if cart.address_id != household["address_id"]:
         return "wrong_address"
