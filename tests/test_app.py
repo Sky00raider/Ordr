@@ -259,7 +259,7 @@ async def test_the_asker_gets_their_own_language_and_the_approver_gets_english(t
         kid = next(r for r in await live.drain() if r["kind"] == "kid_card")
         assert kid["lang"] == "en" and "Safe phrase" in kid["text"]
         assert kid["speak"] is False  # approver messages are not spoken
-        assert kid["text"].startswith("Order from Amma.")
+        assert kid["text"].startswith("Order from Amma:")
 
 
 # ----- who may call -----------------------------------------------------------------------
@@ -275,11 +275,76 @@ async def test_a_wrong_or_missing_token_gets_403_on_every_internal_route(live):
             ("GET", "/internal/outbox", None),
             ("POST", "/internal/outbox/ack", {"ids": [1]}),
             ("GET", "/internal/log", None),
+            ("POST", "/internal/event", {"event": "question_blocked", "why": "digits"}),
         ]:
             response = await live.call(method, path, number=PARENT, token=token, json=body)
             assert response.status_code == 403, (path, token, response.text)
     assert live.state(mandate_id) == "PREPARED"
     assert len(await live.outbox()) == 1  # nothing was acknowledged either
+
+
+async def test_a_blocked_question_is_one_audit_row_with_no_text(live):
+    body = {"event": "question_blocked", "why": "digits"}
+    response = await live.call("POST", "/internal/event", number=PARENT, json=body)
+    assert response.json() == {"ok": True}
+    [row] = (
+        live.db.conn()
+        .execute(
+            "SELECT household_id, mandate_id, event, data_json FROM audit_log "
+            "WHERE event = 'question_blocked'"
+        )
+        .fetchall()
+    )
+    parent = gdb.member_for_number(live.db.conn(), PARENT)
+    assert (row["household_id"], row["mandate_id"], row["event"]) == (
+        parent["household_id"],
+        None,
+        "question_blocked",
+    )
+    assert json.loads(row["data_json"]) == {"by": parent["member_id"], "why": "digits"}
+    assert gdb.verify_chain(live.db.conn())
+    # The approver's log shows it. Never the asker's number.
+    text = (await live.call("GET", "/internal/log", number=KID)).text
+    assert "question_blocked" in text and "why=digits" in text and PARENT not in text
+
+
+@pytest.mark.parametrize(
+    ("number", "body", "status"),
+    [
+        (KID, {"event": "question_blocked", "why": "digits"}, 403),  # only an asker
+        (STRANGER, {"event": "question_blocked", "why": "digits"}, 403),
+        (PARENT, {"event": "prepared", "why": "digits"}, 422),  # a fixed list of events
+        (PARENT, {"event": "question_blocked", "why": "call 9876543210"}, 422),  # never text
+        (PARENT, {"event": "question_blocked", "why": "digits", "text": "x"}, 422),
+    ],
+)
+async def test_the_event_route_takes_only_fixed_words_from_an_asker(live, number, body, status):
+    response = await live.call("POST", "/internal/event", number=number, json=body)
+    assert response.status_code == status
+    assert "question_blocked" not in live.events()
+
+
+@pytest.mark.parametrize(
+    ("token", "body", "status"),
+    [
+        ("x" * 40, {"prepare": True}, 403),
+        (TOKEN, {"prepare": "yes"}, 422),  # a plain true or false only
+        (TOKEN, {"prepare": True, "items": []}, 422),  # never items from the bot
+        (TOKEN, {}, 422),
+    ],
+)
+async def test_the_reorder_route_needs_the_token_and_only_a_flag(live, token, body, status):
+    response = await live.call("POST", "/internal/reorder", number=PARENT, token=token, json=body)
+    assert response.status_code == status
+    assert "reorder_searched" not in live.events()
+
+
+async def test_the_reorder_route_answers_an_asker_and_refuses_anyone_else(live):
+    mine = await live.call("POST", "/internal/reorder", number=PARENT, json={"prepare": True})
+    assert mine.json() == {"ok": True, "code": "none"}  # no paid order yet
+    for number in (KID, STRANGER):
+        other = await live.call("POST", "/internal/reorder", number=number, json={"prepare": True})
+        assert other.json() == {"ok": False, "code": "not_found"}
 
 
 async def test_mcp_refuses_a_wrong_token_the_kids_number_and_strangers(live):

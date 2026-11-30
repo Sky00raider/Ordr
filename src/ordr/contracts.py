@@ -96,6 +96,10 @@ class Action(StrEnum):
     REMOVE_MEMBER = "remove_member"  # carries `option`, the index of the asker in the prompt
     FORGET = "forget"  # clear this asker's item memory
     KEEP = "keep"
+    # Phase 2 agent keys (PRD v1.5 s. 11): an asker's own tap makes or ends their key
+    NEW_KEY = "new_key"
+    END_KEY = "end_key"
+    AGENT_CANCEL = "agent_cancel"
 
 
 class PromptKind(StrEnum):
@@ -108,6 +112,7 @@ class PromptKind(StrEnum):
     ADD = "add"  # answered by the approver's next text (the label), not a button
     REMOVE = "remove"
     FORGET = "forget"  # "forget": clear the asker's item memory (PRD v1.5 s. 7)
+    AGENT = "agent"  # "connect AI" / "disconnect AI": make or end the asker's agent key
 
 
 _ORDER_ACTIONS = (
@@ -144,6 +149,9 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.REMOVE_MEMBER: PromptKind.REMOVE,
     Action.FORGET: PromptKind.FORGET,
     Action.KEEP: PromptKind.FORGET,
+    Action.NEW_KEY: PromptKind.AGENT,
+    Action.END_KEY: PromptKind.AGENT,
+    Action.AGENT_CANCEL: PromptKind.AGENT,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -189,6 +197,9 @@ LABELS: dict[Action, str] = {
     Action.SAY_AGAIN: "🎤 Say again",
     Action.FORGET: "🗑 Forget",
     Action.KEEP: "↩ Keep",
+    Action.NEW_KEY: "🔑 Get key",
+    Action.END_KEY: "🔌 Disconnect",
+    Action.AGENT_CANCEL: "↩ Not now",
 }
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
@@ -212,6 +223,9 @@ LABELS_KN: dict[Action, str] = {
     Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
     Action.FORGET: "🗑 ಮರೆತುಬಿಡಿ",
     Action.KEEP: "↩ ಇರಲಿ",
+    Action.NEW_KEY: "🔑 ಕೀ ಪಡೆಯಿರಿ",
+    Action.END_KEY: "🔌 ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ",
+    Action.AGENT_CANCEL: "↩ ಈಗ ಬೇಡ",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "🔁 Order again",
@@ -290,6 +304,8 @@ class Incoming:
     text: str | None = None
     audio: bytes | None = None
     audio_type: str | None = None
+    audio_id: str | None = None
+    audio_duration: int | None = None
     action: Action | None = None
     ref: str | None = None
     option: int | None = None
@@ -302,6 +318,10 @@ class Channel(Protocol):
     async def send_text(self, number: str, text: str) -> None: ...
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None: ...
+
+    async def download_audio(
+        self, media_id: str, *, max_bytes: int = 5 * 1024 * 1024
+    ) -> tuple[bytes, str]: ...
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None: ...
 

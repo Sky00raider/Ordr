@@ -26,7 +26,7 @@
 
 Built by **DataBaes** for wHACKiest 2026, Track 1: Make MCP Matter.
 
-> **Status:** working prototype. The demo store, the approval gate, the button presses, the checks, the simulated payment, the messages and the chat bot for typed orders are built, with tests. Kannada voice and Open in store come next.
+> **Status:** working prototype. The demo store, the approval gate, the button presses, the checks, the simulated payment, the messages and the chat bot for typed orders are built, with tests. Open in store is built on the gate side; the store app's cart page plugs in next. Kannada voice comes next.
 
 ## Try it
 No WhatsApp, no API key and no accounts needed. Python 3.11 or newer.
@@ -48,7 +48,6 @@ Run the tests with `pytest` (about 3 minutes).
 If you can't use a shopping app, someone else has to order for you, item by item. They take the call or the list, ask back, search each item, fill the cart and pay.
 
 - **Elders** who find apps confusing. 66% of urban elders find technology confusing (HelpAge India 2025, 10 cities).
-- **Kids** with no store account and no UPI.
 - **Cooks and house help** who know what is needed but do not pay.
 
 The person who wants it is not the person who can buy it. Ordr calls them the **asker** and the **approver**.
@@ -63,7 +62,7 @@ Letting an AI fill someone else's cart has to be safe. In Swiggy Instamart's pub
 5. Ordr re-reads the live cart. If it is not exactly what was approved, nothing is ordered.
 6. The approver pays with their own UPI PIN (simulated in the demo).
 
-In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. If the asker is under 18, a parent sets it up, consents and approves.
+In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. Askers are adults only for now.
 
 ```mermaid
 flowchart LR
@@ -109,7 +108,8 @@ Stores already publish MCP servers, so an AI can search products and fill a cart
 | Chat bot for typed orders, AI item matching | Built, with tests. Item matching accuracy not measured |
 | WhatsApp through Vonage's sandbox | Built. One full order and one blocked order run live on two phones |
 | WhatsApp through Meta's API, Telegram | Built, with tests. Not run live end to end |
-| Kannada voice notes, household defaults, Open in store | Next |
+| Open in store: hand the confirmed cart to the approver in the store app. Ordr places no order on this path | Built on the gate, with tests. Needs the store app's cart page |
+| Kannada voice notes, household defaults | Next |
 
 ## How it stays safe
 - The AI gets five tools and no `checkout`.

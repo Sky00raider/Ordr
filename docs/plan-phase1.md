@@ -31,6 +31,22 @@ Nothing is cut. Work top to bottom. P0 blocks others, so it goes first.
 | P3 | Kannada wording check, every message | Farzin | Wording final |
 | Last | ONDC check on Paytm or Magicpin for pincode 560054 (roadmap line only) | Farzin | Nothing |
 
+### Audit fixes (from Arya's red-team audit, 29 Nov)
+Checked against the code. These go before row 6 for Niranjan and alongside P0 for the others.
+
+| P | Item | Owner | Why |
+|---|---|---|---|
+| P0 | **Channel check:** confirm Vonage sandbox limits (reported 100 messages a month, 1 per second). Make Telegram or Meta the main demo channel, tested end to end on two phones. Vonage only as backup, with a fresh account for demo day | Joel | `.env` uses `CHANNEL=vonage`. A cap hit on stage ends the demo |
+| P0 | **Hardening PR:** (1) ceiling = min(total + Rs 30, per-order cap), today a Rs 1,480 order is refused under a Rs 1,500 cap; (2) filter on clarifying questions: no digit runs of 6 or more, URLs, UPI handles, "OTP" / "PIN", else a fixed text; cap product names in search results at 80 characters and strip digits runs and URLs; (3) test that 12 realistic items fit every card in both languages, shorten boilerplate if not; (4) keep the model conversation until the order ends, and give the model the current draft, so "make the milk 500 ml" edits the basket instead of replacing it | Niranjan | Bugs and injection paths found in the audit |
+| P1 | Measure voice note to read-back time. Compare Haiku and Opus on speed and match rate | Arya | Over 15 s looks broken on stage |
+| P1 | Sarvam: TTS Opus needs an explicit sample rate (16000), not the 22,050 Hz default; notes over 30 s go to batch or are split | Arya | Known Sarvam failures |
+| P1 | Fixed tunnel URL (named Cloudflare tunnel or ngrok static domain) | Joel | Quick tunnels change URL on restart |
+| P1 | Team Anthropic API key with a spending limit, plus a backup key | Niranjan | The borrowed key can run out mid-demo |
+| P2 | Meta adapter also parses template button replies (`button.payload`), and the outbox handles the 24 h window error by telling the asker | Arya | Needed for real use after 24 h |
+| P2 | Tag the 24 Nov submission commit as `v0.1-round1` so judges can see what was built when | Niranjan | Honest about pre-built work |
+
+**Not doing, and the answer if asked:** filling the cart only after Confirm (a big redesign; roadmap). Store-added Rs 0 freebies (Ordr blocks any cart change by design). Real vendor UPI links and OAuth (vendor pages are the vendor's, not Ordr's; live access pending). Model aborting after approval (already impossible: `abort_order` stops at `HANDOFF_WARNED`).
+
 ## How we work
 - **One pull request per row.** Small, reviewed and merged the same day. Niranjan reviews Arya's and Joel's. Arya reviews Niranjan's.
 - **Only Niranjan changes `gate/db.py` tables.** Need a column? Ask.
@@ -141,6 +157,13 @@ Niranjan reviews.
 ```
 
 ### Notes for Arya: changes already made in your folder
+
+**Open in store (#34):** no bot change needed. Please check that the store link in `handoff_ready` can be tapped on Meta and on Telegram (not tested yet).
+
+**Console channel (#39):** new dev-only `CHANNEL=console` (port 8006, loopback only, signed). New files `src/ordr/bot/console.py` and `src/ordr/bot/phone.py`; small edits to `settings.py` (new channel) and `__main__.py` (runs it). Expect a small conflict there in #30. Use it to test voice out without WhatsApp: `/voice <file>` sends a voice note.
+
+**Your open PRs (30 Nov morning):** #26 (matching) is merged. #29 (tap choices) and #30 (voice out) have merge conflicts with main, so CI does not run on them. Do #30 first: `git merge origin/main`, fix conflicts, full `pytest`, push. Then #29: merge main again and apply the tap-choice contract below (the gate now sends the question and buttons). Main changed `llm.py`, `pipeline.py`, `gate_client.py` and the channel adapters since you branched.
+
 Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contracts.py`; each PR description lists the details.
 - **Members (#14):** the pipeline looks up every sender through `GET /internal/member` and routes by role. No fixed numbers in `.env`. `Llm.reply` takes `lang` per call. Presses still go straight to the gate; texts wait their turn per person.
 - **One `ref` per press (#15):** `mandate_id` is now `ref` everywhere. Order buttons carry the mandate_id, all others a prompt_id. Choice taps are `pick:{prompt_id}:{n}`. The gate holds choice prompts and resolves the pick; you need a small gate endpoint to create a choice prompt from the model's item IDs (Niranjan builds it when you start tap choices).
@@ -148,9 +171,35 @@ Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contract
 - **Joining (#18):** incoming messages have a `contact` field (Meta `wa_id`, Telegram `contact.user_id`). Invited numbers reach the gate, never the model. Approver command words ("add", "remove", Kannada too) go to the gate. A new `remove` button carries an option, like `pick`. The remove list is sent as several 3-button messages: when you build list messages for tap choices, use them for remove too. Vonage contact cards are not built.
 - **Queue (#20):** new state `HELD` in `contracts.py`. New error code `queue_full` (3 orders already waiting); its entry in `mcp_tools.py` and its text in `texts.py` are already added. `prepare_order` can return `status: held`; the bot needs no change for it.
 - **Item memory (#22):** new `FORGET` prompt kind and `forget` / `keep` buttons in `contracts.py`. "forget" / "ಮರೆತುಬಿಡಿ" added to `ASK_WORDS` in `texts.py`. `pipeline.py` ignores "forget" from the approver. The search mark `household_default` is now `usual`, plus `usual_qty`. New rules in the `llm.py` prompt, including: if two results for the same item are marked usual, ask which.
+- **Hardening (audit fixes):** the model's question passes `clip_question` and then `question_problem` from `ordr/untrusted.py` (6+ digits, links, `@`, OTP / PIN). A blocked one becomes the fixed `NOT_UNDERSTOOD` text, is dropped from history, and the bot posts `question_blocked` to `/internal/event` (`Llm(report=...)`). Run your `ask_choice` question text through `question_problem` too. After `prepare_order` the conversation is now kept until the order ends: each turn, code calls `get_order_status` (now returns `items`) and adds an "Ordr note" text block before the asker's words. Product names in search results are cleaned and cut to 80 characters.
+- **Reorder and reminder (row 7):** `texts.py` has `REORDER_PHRASES` and `reorder_kind()`: "exact" (the whole message is the phrase, "please" / "ದಯವಿಟ್ಟು" allowed) or "contains" (the phrase plus other words). `pipeline.py` checks it for askers only, after "I heard" and the ask words, and calls the new `HttpGate.reorder(number, prepare=exact)` (`POST /internal/reorder`). The gate finds the asker's last PAID order and searches every item again. Exact and everything back: the gate prepares it and the bot calls `Llm.track(number, mandate_id)`, so "make the tea 2" edits that order. Otherwise the model gets `Llm.reply(..., note=reorder_note(items, missing))`: a second "Ordr note" block, `same_as_last_time`, holding only known fields, plus a new prompt rule: never swap a missing item, ask once. `Llm.reply` and the `Replier` protocol take a new `note` argument and have a `track` method; `_with_user` takes a list of notes. A refusal uses `prepare_failed`. Add phrase variants heard in Farzin's voice notes to `REORDER_PHRASES` (exact match only). The approver reminder needs no bot change: it is a `kid_card` with `reminder: true` plus a new `still_waiting` message, both through the outbox.
+- **Tap choices, gate side (row 3):** the gate now makes the choice prompt, writes the labels and sends the question itself, through the outbox. Final contract:
+  - `POST /internal/choice` (token, `x-ordr-number`), body `{"question": str, "options": [{"sku_id", "spin_id"}]}`. 1 to 9 options (a WhatsApp list has 10 rows and Say again takes one). Strict: no other fields, no labels.
+  - The gate checks: an active asker; the question squeezed, 1 to 300 characters, then `question_problem` (blocked: one `question_blocked` audit row with `why`, no text); every option in this household's search cache in the last 15 min and in stock, no repeats. One bad option refuses the whole request. Nothing is dropped or swapped.
+  - Reply: `{"ok": true, "code": "asked", "prompt_id"}`. Refusals: `not_found`, `bad_question`, `question_blocked`, `bad_options`, `item_not_from_search`, `out_of_stock`, `too_long` (the message would pass 1024 characters), `error`.
+  - The gate queues a `choice_ask` row for the asker: the question, every option numbered in full ("1. Nandini Toned Milk, 500 ml"), then "Tap one. If none is right, tap 🎤 Say again." (`en`, `kn`). `speak` is on, so voice-on askers hear every option. Buttons: one `pick` per option (`ref` = prompt_id, `option` = 0 to 8), then `say_again` (no option). 1 or 2 options: buttons, labels at most 20 units. 3 or more: list rows, at most 24 units. Labels are "{n}. {name}" with the pack kept whole at the end, cut with "…" to fit. They always differ.
+  - Press `pick`: `{"ok": true, "code": "picked", "sku_id", "spin_id", "name", "pack", "sentence"}`. `sentence` is "The asker chose: {name}, {pack}, sku {sku_id}, spin {spin_id}." Press `say_again`: `{"ok": true, "code": "say_again"}`. A pick after the item's search is over 15 min old: `expired`; the gate has already queued a fixed `choice_expired` text and used up the prompt. Used, expired or older prompt: `not_current`. Wrong option or wrong person: `not_found`. A repeated message ID returns only the code.
+- **Changes PR #29 needs for this contract:**
+  1. `GateApi.create_choice(number, question, options)` sends `{"question", "options"}` (the key is `options`, not `items`). Allow 1 to 9 options (#29 has 2 to 9; 1 is "Did you mean this?").
+  2. On `asked` the bot sends nothing: the gate sends the question through the outbox, as after `prepare_order`. Drop the bot-built buttons, the label checks and the label cutting in `_run_ask_choice`; the reply has no `options`. Still count the question round and close the tool call with `{"status": "choice_shown"}`.
+  3. `question_blocked` and `bad_question`: send `NOT_UNDERSTOOD`, as for a blocked text question. The gate has already logged it, so do not post a second `/internal/event`. `bad_options`, `item_not_from_search`, `out_of_stock`, `too_long`: return the code to the model as a tool error so it can search again or ask with fewer options.
+  4. `pick`: give the model `result["sentence"]` as it is. Drop the fallback that builds the sentence from name, pack and sku (it has no spin_id). `expired`: send nothing (the gate's text is in the outbox). `not_current` and `not_found`: send nothing.
+  5. Outbox rows of kind `choice_ask` with 4 or more entries already go to `send_list` through `needs_list`. No change, but test it with a gate-shaped row.
+  6. The two-round limit stays in the bot. Suggestion: on `say_again`, keep the conversation (the other items are in it) and send a fixed "Please say it again." The full reset and "Please say the order again" can stay for the third round only.
 
 ## Prompt: Joel (Claude Code)
 Paste into a fresh Claude Code window in the repo.
+
+**Meta WhatsApp setup (first job, 30 Nov). WhatsApp is the only channel; Vonage sandbox caps at 100 messages a month, so it is backup only.**
+The Meta token in `.env` fails: "Sessions for the user are not allowed because the user is not a confirmed user."
+1. Confirm the Facebook account that owns the Meta app (email or phone confirmation in Facebook settings).
+2. developers.facebook.com, the app, WhatsApp, API Setup: add both demo phones as recipients (up to 5), each confirmed with a code.
+3. Token that never expires: Business Settings, System users, add an admin system user, assign the app and the WhatsApp account, Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`, expiry Never. The API Setup page token dies after 24 h.
+4. Fixed public URL for port 8003 (Cloudflare named tunnel or ngrok static domain). WhatsApp, Configuration: callback `https://<domain>/webhook`, verify token = `META_VERIFY_TOKEN`, subscribe to `messages`.
+5. Send Niranjan the new token, phone ID and app secret privately (never in a group chat or git). Set `CHANNEL=meta`. Both phones send "hi" to the test number.
+Done when: a button tap and a voice note from a real phone reach the bot.
+
+**Before the store app, first job:** the channel check and fixed tunnel URL in "Audit fixes" above. Check Vonage's sandbox message limits in its docs, then get Telegram (or Meta) working end to end on two phones as the main demo channel.
 
 ```
 Read CLAUDE.md, docs/PRD-v1.5-changes.md (section 9), docs/Ordr-PRD-v1.4.md (section 7) and
@@ -184,6 +233,15 @@ Rules: no tokens, numbers or recordings in git. Never tunnel port 8002 or the st
 full test suite before each PR.
 ```
 
+### Notes for Joel: Open in store (row 6, gate side done)
+- The gate links to one URL from `.env`: `STORE_APP_URL`. Give me the store app's cart page as a stable public URL (its own tunnel, never 8002). It must be `http` or `https`, no spaces, at most 200 characters. No login and no query values needed: the page shows the demo store account's cart.
+- When the approver taps 🛒 Open in store, the gate makes sure the store cart is exactly the confirmed list (filling it only after their 🛒 Fill cart tap), then sends the link. The approver edits and checks out in the app. Ordr places no order on this path.
+- The app must show the same cart `get_cart` returns, and checking out there must empty the cart: the gate waits for an empty cart (or 30 minutes) before the next asker's order takes it.
+- Test sheet lines: Open in store with the cart unchanged (link at once), after adding an item in the app (warning, Fill cart, link), Cancel (card works again), and checking out in the app with a second order waiting.
+
+### Notes for Arya: Open in store
+New outbox kinds, all code-written, with no bot change needed: `handoff_ready`, `handoff_differs` (both hold the link in the text), `handoff_warn` (🛒 Fill cart / ❌ Cancel, order buttons with the mandate_id), `handoff_cancelled`, `handoff_failed` (approver), and `handed_off` (asker, spoken for voice-on askers). The approver's card can have 3 buttons: Approve and pay, Open in store, Reject. Check that Meta and Telegram show the link as tappable.
+
 ## Checklist: Farzin
 No coding needed. Keep all audio and personal details in the team Drive, never in git.
 
@@ -206,7 +264,7 @@ No coding needed. Keep all audio and personal details in the team Drive, never i
 - [ ] Ideas for the store app name: 3 to 5, nothing that sounds like Swiggy, Zepto or Blinkit.
 
 **P3**
-- [ ] Kannada strings added during the build so far, check these first: card heading "{label} ಅವರಿಂದ ಆರ್ಡರ್", Replace question, Join / No and remove texts, "ಸೇರಿಸಿ", "ತೆಗೆದುಹಾಕಿ", "ಭಾಷೆ", "ಧ್ವನಿ", "(ನಿಮ್ಮ ಎಂದಿನದು)", "ಮರೆತುಬಿಡಿ", "ಇರಲಿ", the four forget messages, the queue messages, and all button labels (`LABELS_KN` in `contracts.py`).
+- [ ] Kannada strings added during the build so far, check these first: card heading "{label} ಅವರಿಂದ ಆರ್ಡರ್", Replace question, Join / No and remove texts, "ಸೇರಿಸಿ", "ತೆಗೆದುಹಾಕಿ", "ಭಾಷೆ", "ಧ್ವನಿ", "(ಎಂದಿನದು)", the two duplicate warnings (`dup_parent`, `dup_kid`), the approver total line (`total_kid`), "ಮರೆತುಬಿಡಿ", "ಇರಲಿ", the four forget messages, the queue messages, the reminder heading "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್", "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ" (`still_waiting`), the "no paid order yet" text (`reorder_none`), the Kannada reorder phrases (`REORDER_PHRASES` in `src/ordr/bot/texts.py`: add what people really say), the tap-choice question footer (`choice_ask`) and the "please say the item again" text after an expired pick, the Open in store texts (`card_close_store`, `handoff_ready`, `handoff_differs`, `handoff_not_ordr`, `handoff_warn`, `handoff_cancelled`, `handoff_failed`, `handed_off`, and the reasons in `HANDOFF_WHY`; `card_close_store` is short on purpose so 12 items fit), the "connect AI" / "disconnect AI" Kannada words, buttons and messages (Phase 2, PR #36), the AI read-back opening line, and all button labels (`LABELS_KN` in `contracts.py`).
 - [ ] Kannada wording check: go through every Kannada message in `src/ordr/gate/messages.py` (Niranjan sends a list) with a native speaker. Mark anything unnatural, with a better version.
 
 **Last**

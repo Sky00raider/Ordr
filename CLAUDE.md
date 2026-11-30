@@ -46,7 +46,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 7. Never replace the approver's existing cart without their tap.
 8. Right after approval, re-read the cart and check state, signature, hash, total, stock, caps. Any failure means zero order calls. Every state change is one atomic update.
 9. Re-read the order before showing payment. Never retry `checkout` blindly; check `get_orders`. Never set `confirmDuplicate` automatically. Unknown or mismatched result is `NEEDS_REVIEW`: no payment message, account blocked.
-10. Price ceiling is quoted total plus Rs 30 (demo: Rs 345, ceiling Rs 375). Prices and fees stay out of the cart hash.
+10. Price ceiling is quoted total plus Rs 30, never above the per-order cap or what is left of the monthly cap (demo: Rs 345, ceiling Rs 375). Only a total over a cap is refused. Prices and fees stay out of the cart hash.
 11. No tokens, phone numbers or family voice notes in the repo.
 
 **Build order:** priorities P0 to P3 in `docs/plan-phase1.md`. One PR per row. Only Niranjan changes `gate/db.py` tables. Required tests are in PRD section 8.
@@ -72,6 +72,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 | `docs/PRD-v1.5-changes.md` | Changes for the finals: roles, members, voice first, languages, queue, store app, Phase 2. Wins over v1.4.2 |
 | `docs/plan-phase1.md` | Priorities, owners, checkpoints, prompts for each person |
 | `docs/TRD.md` | Tech stack, architecture, interfaces. Read before coding. Sections 1 and 10 replaced by `plan-phase1.md` |
+| `docs/agent-guide.md` | Phase 2: agent keys, the 8005 endpoint, Claude Code and Desktop setup |
 | `README.md` | Public summary for judges |
 | Local only, not in git: `docs/research/elder-research.md`, `elder-deep-research.md` | Problem evidence, voice, privacy law |
 | Local only: `docs/research/vendor-mcp-access.md` | Swiggy, Zepto, Zomato, ONDC access |

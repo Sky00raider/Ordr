@@ -7,5 +7,6 @@
   "mandate_ttl_minutes": 60,
   "search_result_ttl_minutes": 15,
   "backup_approver_after_minutes": null,
+  "approver_reminder_minutes": 10,
   "allowed_payment": ["UPI"]
 }

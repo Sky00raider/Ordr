@@ -171,3 +171,10 @@ def test_tts_api_key_is_in_secrets_of():
 
     settings = good(tts_api_key="sarvam-tts-secret-123")
     assert "sarvam-tts-secret-123" in secrets_of(settings)
+
+
+def test_stt_api_key_is_in_secrets_of():
+    from ordr.bot.runtime import secrets_of
+
+    settings = good(stt_api_key="sarvam-secret-123")
+    assert "sarvam-secret-123" in secrets_of(settings)

@@ -14,7 +14,8 @@ Rules kept here:
   raised, and `check_fits` makes the gate refuse such a cart before it is prepared. Only a
   receipt may drop item lines (with a "more items" line) to fit.
 - At most 3 buttons, at most 20 characters each, in the reader's language. Duplicate carts get
-  the duplicate labels.
+  the duplicate labels. A choice with 3 or more options is a list instead: up to 10 rows (9
+  options and Say again), at most 24 characters each.
 - Every language, every role: the approver reads their own language too (PRD v1.5 s. 4).
 - An unknown kind, reason or code raises MissingTemplate. There is no generic fallback.
 """
@@ -39,11 +40,30 @@ LANGS = ("kn", "en")
 BODY_LIMIT = 1024
 MAX_BUTTONS = 3
 MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units
+MAX_ROW_LABEL = 24  # a WhatsApp list row title, counted by label_units
+MAX_CHOICE_OPTIONS = MAX_OPTIONS - 1  # a list has 10 rows and Say again takes one
+CHOICE_NAME = 60  # characters of a product name in the numbered list in the text
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
 MAX_HELD = 3  # the most held orders a card can count, as gate.db.MAX_HELD
 MAX_ORDER_ID = 40  # characters, checked when checkout answers
+MAX_STORE_URL = 200  # characters of STORE_APP_URL, checked at start
+
+
+def store_url_problem(url: str) -> str | None:
+    """Why STORE_APP_URL cannot be used as the Open in store link, or None. Empty is allowed:
+    it means no Open in store button. The link is written by code from settings, never by the
+    model, and is shown as it is."""
+    if url == "":
+        return None
+    if url != url.strip() or any(c.isspace() for c in url):
+        return "has spaces"
+    if len(url) > MAX_STORE_URL:
+        return f"longer than {MAX_STORE_URL} characters"
+    if not url.lower().startswith(("http://", "https://")) or len(url.split("://", 1)[1]) < 1:
+        return "not an http or https link"
+    return None
 
 
 class MissingTemplate(KeyError):
@@ -74,10 +94,11 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} item",
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
-        "usual": "(your usual)",
+        "usual": "(usual)",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
+        # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
-        "want it again.",
+        "want it again. To cancel, tap {stop}.",
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
         "approve. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
@@ -90,13 +111,33 @@ T: dict[str, dict[str, str]] = {
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
-        "card_head": "Order from {label}. Please check it:",
+        "card_head": "Order from {label}:",
+        "card_head_reminder": "Reminder: order from {label}:",
+        "still_waiting": "Still waiting for {approver}. To cancel, tap {stop}.",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
+        # A duplicate's card ends with this line instead of card_close (shorter).
         "dup_kid": "Warning: this matches an order placed recently. Tap {approve} only if you "
-        "want two.",
+        "want two. {reject} cancels it.",
         "card_close": "{approve} places the order at the store. You then pay by UPI. {reject} "
         "cancels it.",
+        # With the Open in store button (STORE_APP_URL set). Short, so 12 items still fit. A
+        # duplicate's card keeps dup_kid: the button label says what it does.
+        "card_close_store": "{approve}: order now, then pay by UPI. {open}: change it in the "
+        "store app. {reject}: cancel.",
+        # Open in store (PRD v1.4.2 s. 5). Ordr does not place the order on this path.
+        "handoff_ready": "Your store cart has this order, ready for you. Open the store app to "
+        "change it and pay there:",
+        "handoff_differs": "Your store cart is not exactly the confirmed list: {why}. It is not "
+        "ready. Check it in the store app before you pay:",
+        "handoff_not_ordr": "Ordr will not place this order. You check out in the store app.",
+        "handoff_warn": "Your store cart is not the list your family confirmed. {fill} replaces "
+        "the whole cart with that list. {cancel} keeps your cart as it is.",
+        "handoff_cancelled": "Cancelled. Your store cart was not changed. The order card above "
+        "still works.",
+        "handoff_failed": "The store did not answer properly. Nothing was ordered. Please try "
+        "again in a minute.",
+        "handed_off": "{approver} will finish this order in the store app. Ordr will not place it.",
         "rejected_parent": "Your family rejected this order. Nothing was ordered.",
         "rejected_kid": "You rejected this order. Nothing was ordered.",
         "stopped_parent": "Stopped. Nothing was ordered.",
@@ -154,9 +195,33 @@ T: dict[str, dict[str, str]] = {
         "forget_ask": "Ordr remembers {n} things you ordered before, so it can pick them again. "
         "Tap {forget} to clear them all, or {keep}.",
         "forget_none": "Ordr has nothing saved for you.",
+        "choice_tap": "Tap one. If none is right, tap {again}.",
+        "choice_expired": "These choices are too old now. Please say the item again.",
         "forgotten": "Done. Ordr has forgotten your usual items. It will ask again next time.",
         "kept": "Kept. Nothing changed.",
+        "reorder_none": "I have no paid order from you yet, so there is nothing to repeat. "
+        "Tell me what you need.",
         "removed": "Removed {label}. Their messages and taps no longer count.",
+        "agent_connect": "You can connect an AI assistant, such as Claude, to Ordr. It can search "
+        "the store and make a list. It cannot buy: the list comes here for you to tap Confirm, "
+        "and your family approves and pays. Tap {new} to get a key, or {cancel}.",
+        "agent_reconnect": "You already have an AI key. A new key stops the old one at once. Tap "
+        "{new} for a new key, or {cancel}.",
+        "agent_disconnect": "Your AI assistant is connected. Tap {end} to stop its key now, or "
+        "{cancel}.",
+        "agent_none": "No AI assistant is connected.",
+        "agent_ended": "Disconnected. The old key no longer works.",
+        "agent_connected": "{label} connected an AI assistant to Ordr. It can make lists for "
+        "{label} to confirm. It cannot buy: you still approve and pay.",
+        "agent_disconnected": "{label} disconnected their AI assistant.",
+        # The read-back head for a list an outside agent made. It replaces readback_head, so
+        # it costs almost no room: keep it about as long.
+        "readback_head_agent": "Your AI made this list. Please check it:",
+        "agent_key": "Your AI key. It is shown only this once. Do not share it with anyone. "
+        "Ordr staff will never ask for it.",
+        "agent_key_url": "Ordr's AI address: {url}",
+        "agent_key_no_url": "Ask the person who set up Ordr for the AI address.",
+        "agent_key_end": "To stop this key, send: disconnect AI",
         "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
         "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
     },
@@ -169,9 +234,10 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
-        "usual": "(ನಿಮ್ಮ ಎಂದಿನದು)",
+        "usual": "(ಎಂದಿನದು)",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
-        "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ.",
+        "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
+        "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
@@ -183,11 +249,26 @@ T: dict[str, dict[str, str]] = {
         "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
-        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್. ದಯವಿಟ್ಟು ಪರಿಶೀಲಿಸಿ:",
-        "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಪಾವತಿಸಬೇಕಾಗಬಹುದು.",
-        "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚೆಗೆ ಮಾಡಿದ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ.",
+        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head_reminder": "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "still_waiting": "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಆಗಬಹುದು.",
+        "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
+        "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
         "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ. "
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
+        "card_close_store": "{approve}: ಈಗ ಆರ್ಡರ್, ನಂತರ UPI ಪಾವತಿ. {open}: ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಿಸಿ. "
+        "{reject}: ರದ್ದು.",
+        "handoff_ready": "ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಸಿದ್ಧವಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಮತ್ತು ಪಾವತಿಸಲು ಅಂಗಡಿ ಆ್ಯಪ್ ತೆರೆಯಿರಿ:",
+        "handoff_differs": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಸರಿಯಾಗಿ ಇಲ್ಲ: {why}. ಇದು ಇನ್ನೂ "
+        "ಸಿದ್ಧವಾಗಿಲ್ಲ. ಪಾವತಿಸುವ ಮೊದಲು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೋಡಿ:",
+        "handoff_not_ordr": "ಈ ಆರ್ಡರ್ ಅನ್ನು Ordr ಮಾಡುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೀವೇ ಪಾವತಿಸಿ.",
+        "handoff_warn": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಇಲ್ಲ. {fill} ಒತ್ತಿದರೆ ಇಡೀ "
+        "ಕಾರ್ಟ್ ಆ ಪಟ್ಟಿಯಿಂದ ಬದಲಾಗುತ್ತದೆ. ಕಾರ್ಟ್ ಹಾಗೆಯೇ ಇರಿಸಲು {cancel} ಒತ್ತಿ.",
+        "handoff_cancelled": "ರದ್ದುಮಾಡಲಾಗಿದೆ. ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಬದಲಾಗಿಲ್ಲ. ಮೇಲಿನ ಆರ್ಡರ್ ಕಾರ್ಡ್ ಇನ್ನೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ.",
+        "handoff_failed": "ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "handed_off": "{approver} ಅವರು ಈ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಪೂರ್ಣಗೊಳಿಸುತ್ತಾರೆ. Ordr "
+        "ಇದನ್ನು ಆರ್ಡರ್ ಮಾಡುವುದಿಲ್ಲ.",
         "rejected_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "rejected_kid": "ನೀವು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
@@ -238,9 +319,30 @@ T: dict[str, dict[str, str]] = {
         "forget_ask": "ನೀವು ಹಿಂದೆ ಆರ್ಡರ್ ಮಾಡಿದ {n} ವಸ್ತುಗಳನ್ನು Ordr ನೆನಪಿಟ್ಟುಕೊಂಡಿದೆ. ಎಲ್ಲವನ್ನೂ ಅಳಿಸಲು "
         "{forget} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {keep} ಒತ್ತಿ.",
         "forget_none": "Ordr ನಿಮಗಾಗಿ ಏನನ್ನೂ ನೆನಪಿಟ್ಟುಕೊಂಡಿಲ್ಲ.",
+        "choice_tap": "ಒಂದನ್ನು ಒತ್ತಿ. ಯಾವುದೂ ಸರಿ ಇಲ್ಲದಿದ್ದರೆ, {again} ಒತ್ತಿ.",
+        "choice_expired": "ಈ ಆಯ್ಕೆಗಳು ಹಳೆಯದಾಗಿವೆ. ದಯವಿಟ್ಟು ವಸ್ತುವನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
         "forgotten": "ಆಯಿತು. ನಿಮ್ಮ ಎಂದಿನ ವಸ್ತುಗಳನ್ನು Ordr ಮರೆತಿದೆ. ಮುಂದಿನ ಸಲ ಮತ್ತೆ ಕೇಳುತ್ತದೆ.",
         "kept": "ಹಾಗೆಯೇ ಇದೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "reorder_none": "ನಿಮ್ಮಿಂದ ಇನ್ನೂ ಯಾವುದೇ ಪಾವತಿಯಾದ ಆರ್ಡರ್ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಮತ್ತೆ ಮಾಡಲು ಏನೂ ಇಲ್ಲ. "
+        "ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
         "removed": "{label} ಅವರನ್ನು ತೆಗೆಯಲಾಗಿದೆ. ಅವರ ಸಂದೇಶ ಮತ್ತು ಬಟನ್ ಒತ್ತುವಿಕೆ ಇನ್ನು ಲೆಕ್ಕಕ್ಕಿಲ್ಲ.",
+        "agent_connect": "Claude ನಂತಹ AI ಸಹಾಯಕವನ್ನು Ordr ಗೆ ಸಂಪರ್ಕಿಸಬಹುದು. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಹುಡುಕಿ "
+        "ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ಪಟ್ಟಿ ಇಲ್ಲಿಗೆ ಬರುತ್ತದೆ, ನೀವು ಒಪ್ಪಬೇಕು, ನಂತರ "
+        "ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಕೀ ಪಡೆಯಲು {new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_reconnect": "ನಿಮಗೆ ಈಗಾಗಲೇ AI ಕೀ ಇದೆ. ಹೊಸ ಕೀ ಹಳೆಯದನ್ನು ತಕ್ಷಣ ನಿಲ್ಲಿಸುತ್ತದೆ. ಹೊಸ ಕೀಗೆ "
+        "{new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_disconnect": "ನಿಮ್ಮ AI ಸಹಾಯಕ ಸಂಪರ್ಕದಲ್ಲಿದೆ. ಅದರ ಕೀ ನಿಲ್ಲಿಸಲು {end} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_none": "ಯಾವುದೇ AI ಸಹಾಯಕ ಸಂಪರ್ಕದಲ್ಲಿಲ್ಲ.",
+        "agent_ended": "ಸಂಪರ್ಕ ತೆಗೆಯಲಾಗಿದೆ. ಹಳೆಯ ಕೀ ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
+        "agent_connected": "{label} ಅವರು Ordr ಗೆ AI ಸಹಾಯಕವನ್ನು ಸಂಪರ್ಕಿಸಿದ್ದಾರೆ. ಅದು {label} ಅವರು "
+        "ಒಪ್ಪಲು ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ನೀವೇ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತೀರಿ.",
+        "agent_disconnected": "{label} ಅವರು ತಮ್ಮ AI ಸಹಾಯಕದ ಸಂಪರ್ಕ ತೆಗೆದಿದ್ದಾರೆ.",
+        "readback_head_agent": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ. ಪರಿಶೀಲಿಸಿ:",
+        "agent_key": "ನಿಮ್ಮ AI ಕೀ. ಇದನ್ನು ಈ ಒಂದು ಸಲ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ. ಯಾರೊಂದಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ. "
+        "Ordr ಇದನ್ನು ಎಂದಿಗೂ ಕೇಳುವುದಿಲ್ಲ.",
+        "agent_key_url": "Ordr ನ AI ವಿಳಾಸ: {url}",
+        "agent_key_no_url": "AI ವಿಳಾಸಕ್ಕಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
+        "agent_key_end": "ಈ ಕೀ ನಿಲ್ಲಿಸಲು ಕಳುಹಿಸಿ: disconnect AI",
         "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
         "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
         "ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
@@ -376,6 +478,34 @@ BLOCKED: dict[str, dict[str, str]] = {
     },
 }
 
+# handoff_differs: why the store cart is not the confirmed list -> {lang: text}. The reasons
+# are the ones `service.compare_cart` can give.
+HANDOFF_WHY: dict[str, dict[str, str]] = {
+    "item_dropped": {"en": "an item is missing", "kn": "ಒಂದು ವಸ್ತು ಇಲ್ಲ"},
+    "quantity_reduced": {
+        "en": "a quantity is lower",
+        "kn": "ಒಂದು ವಸ್ತುವಿನ ಪ್ರಮಾಣ ಕಡಿಮೆ ಇದೆ",
+    },
+    "quantity_changed": {
+        "en": "a quantity is different",
+        "kn": "ಒಂದು ವಸ್ತುವಿನ ಪ್ರಮಾಣ ಬೇರೆ ಇದೆ",
+    },
+    "extra_item": {"en": "there is an extra item", "kn": "ಹೆಚ್ಚುವರಿ ವಸ್ತು ಇದೆ"},
+    "wrong_address": {
+        "en": "the delivery address is different",
+        "kn": "ತಲುಪಿಸುವ ವಿಳಾಸ ಬೇರೆ ಇದೆ",
+    },
+    "wrong_address_text": {
+        "en": "the delivery address is different",
+        "kn": "ತಲುಪಿಸುವ ವಿಳಾಸ ಬೇರೆ ಇದೆ",
+    },
+    "out_of_stock": {"en": "an item is out of stock", "kn": "ಒಂದು ವಸ್ತು ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ"},
+    "not_serviceable": {
+        "en": "the store cannot deliver now",
+        "kn": "ಅಂಗಡಿ ಈಗ ತಲುಪಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ",
+    },
+}
+
 # The language question is shown in both languages, whatever the reader has now: they may be
 # choosing because they cannot read the current one.
 CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
@@ -393,6 +523,7 @@ FRESH_ORDER_KINDS = (
     "order_failed",
     "kid_card",
     "sent_to_kid",
+    "still_waiting",
     "rejected",
     "stopped",
     "blocked",
@@ -401,6 +532,12 @@ FRESH_ORDER_KINDS = (
     "receipt",
     "unpaid",
     "needs_review",
+    "handoff_ready",
+    "handoff_differs",
+    "handoff_warn",
+    "handoff_cancelled",
+    "handoff_failed",
+    "handed_off",
 )
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
@@ -411,6 +548,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "order_failed": BOTH,
     "kid_card": frozenset({Role.KID}),
     "sent_to_kid": frozenset({Role.PARENT}),
+    "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
     "blocked": BOTH,
@@ -419,6 +557,12 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "receipt": BOTH,
     "unpaid": BOTH,
     "needs_review": BOTH,
+    "handoff_ready": frozenset({Role.KID}),
+    "handoff_differs": frozenset({Role.KID}),
+    "handoff_warn": frozenset({Role.KID}),
+    "handoff_cancelled": frozenset({Role.KID}),
+    "handoff_failed": frozenset({Role.KID}),
+    "handed_off": frozenset({Role.PARENT}),
     "choose_lang": BOTH,
     "lang_set": BOTH,
     "choose_voice": BOTH,
@@ -428,6 +572,14 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": frozenset({Role.PARENT}),
+    "agent_ask": frozenset({Role.PARENT}),
+    "agent_none": frozenset({Role.PARENT}),
+    "agent_ended": frozenset({Role.PARENT}),
+    "agent_connected": frozenset({Role.KID}),
+    "agent_disconnected": frozenset({Role.KID}),
+    "reorder_none": frozenset({Role.PARENT}),
+    "choice_ask": frozenset({Role.PARENT}),
+    "choice_expired": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -458,9 +610,13 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "join_invite": PromptKind.JOIN,
     "remove_choose": PromptKind.REMOVE,
     "forget_ask": PromptKind.FORGET,
+    "agent_ask": PromptKind.AGENT,
+    "choice_ask": PromptKind.CHOICE,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
-OPTION_KINDS = frozenset({"remove_choose"})
+OPTION_KINDS = frozenset({"remove_choose", "choice_ask"})
+# Kinds that become a list message when they have more than 3 buttons.
+LIST_KINDS = frozenset({"choice_ask"})
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -614,17 +770,15 @@ def _buttons(
 def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    draft = _card(
-        p, lang, _t(lang, "readback_head"), _t(lang, "total_parent", total=total, max=ceiling)
-    )
+    # A list an outside agent made says so first: the asker did not say it themselves.
+    head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
+    draft = _card(p, lang, _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling))
     # A product this asker confirmed before is always marked, so a remembered choice is seen.
     for i, raw in enumerate(p["lines"]):
         if raw.get("usual") is True:
             draft.items[i] = f"{draft.items[i]} {_t(lang, 'usual')}"
     labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
-    if dup:
-        draft.end.append(_t(lang, "dup_parent", **labels))
-    draft.end.append(_t(lang, "readback_close", **labels))
+    draft.end.append(_t(lang, "dup_parent" if dup else "readback_close", **labels))
     return draft, [Action.CONFIRM, Action.STOP]
 
 
@@ -641,17 +795,66 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    head = _t(lang, "card_head", label=_asker(p))
+    # The one reminder (PRD v1.5 s. 8) is this same card, same buttons, with its own head. It
+    # leaves out the queue line (already on the first card), so it is never longer than it.
+    reminder = p.get("reminder") is True
+    head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
     labels = {"approve": label(Action.APPROVE, lang, dup), "reject": label(Action.REJECT, lang)}
-    waiting = _whole(p.get("waiting", 0), "waiting")  # held orders in the queue (v1.5 s. 6)
+    # Held orders in the queue (v1.5 s. 6).
+    waiting = 0 if reminder else _whole(p.get("waiting", 0), "waiting")
     if waiting:
         key = "card_waiting_one" if waiting == 1 else "card_waiting_many"
         draft.mid.append(_t(lang, key, n=waiting))
-    if dup:
-        draft.end.append(_t(lang, "dup_kid", **labels))
-    draft.end.append(_t(lang, "card_close", **labels))
+    close = "dup_kid" if dup else "card_close"
+    # With Open in store, the usual card's text names it too. A duplicate's card keeps its
+    # warning, which leaves no room: the button label says what it does.
+    if not dup and Action.OPEN_IN_STORE.value in (p.get("buttons") or ()):
+        close = "card_close_store"
+        labels["open"] = label(Action.OPEN_IN_STORE, lang)
+    draft.end.append(_t(lang, close, **labels))
     return draft, [Action.APPROVE, Action.REJECT]
+
+
+def _store_url(p: Mapping[str, Any]) -> str:
+    """The Open in store link from the payload, written there by code from STORE_APP_URL."""
+    url = p.get("url")
+    if not isinstance(url, str) or not url or store_url_problem(url) is not None:
+        raise ValueError("url must be a usable http or https link")
+    return url
+
+
+def _with_link(text: str, p: Mapping[str, Any], lang: str) -> _Draft:
+    """The text, then the link as a paragraph of its own, then "Ordr will not place it"."""
+    return _Draft(
+        head=text, items=[], mid=[_store_url(p)], address=None, end=[_t(lang, "handoff_not_ordr")]
+    )
+
+
+def _handoff_ready(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _with_link(_t(lang, "handoff_ready"), p, lang), []
+
+
+def _handoff_differs(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    try:
+        why = HANDOFF_WHY[p["why"]][lang]
+    except KeyError as exc:
+        raise MissingTemplate(f"handoff_differs/{p.get('why')}/{lang}") from exc
+    return _with_link(_t(lang, "handoff_differs", why=why), p, lang), []
+
+
+def _handoff_warn(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "handoff_warn",
+        fill=label(Action.FILL_CART, lang),
+        cancel=label(Action.CANCEL_FILL, lang),
+    )
+    return _plain(text), [Action.FILL_CART, Action.CANCEL_FILL]
+
+
+def _handed_off(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "handed_off", approver=_name(p, "approver_label"))), []
 
 
 def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -696,6 +899,14 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     return _plain(_t(lang, "held", stop=label(Action.STOP, lang))), [Action.STOP]
+
+
+def _still_waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The asker's side of the one reminder (PRD v1.5 s. 8)."""
+    text = _t(
+        lang, "still_waiting", approver=_name(p, "approver_label"), stop=label(Action.STOP, lang)
+    )
+    return _plain(text), [Action.STOP]
 
 
 def _waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -793,6 +1004,38 @@ def _forget_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(text), [Action.FORGET, Action.KEEP]
 
 
+def _agent_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """ "connect AI" or "disconnect AI" from an asker. Only the asker's own tap makes or ends
+    a key (rule 2). The key is never in this message: see `agent_key_text`."""
+    mode = p["mode"]
+    cancel = label(Action.AGENT_CANCEL, lang)
+    if mode == "disconnect":
+        text = _t(lang, "agent_disconnect", end=label(Action.END_KEY, lang), cancel=cancel)
+        return _plain(text), [Action.END_KEY, Action.AGENT_CANCEL]
+    if mode != "connect":
+        raise ValueError("mode must be connect or disconnect")
+    key = "agent_reconnect" if p.get("has_key") is True else "agent_connect"
+    text = _t(lang, key, new=label(Action.NEW_KEY, lang), cancel=cancel)
+    return _plain(text), [Action.NEW_KEY, Action.AGENT_CANCEL]
+
+
+def agent_key_text(key: str, lang: str, url: str = "") -> str:
+    """The one message that holds an agent key. Sent once, as text, straight from the press
+    answer: never written to the outbox, never spoken, never logged."""
+    if lang not in LANGS:
+        raise MissingTemplate(f"language {lang}")
+    if not key.isascii() or not key.strip() or any(c.isspace() for c in key):
+        raise ValueError("bad key")
+    where = _t(lang, "agent_key_url", url=url) if url else _t(lang, "agent_key_no_url")
+    parts = [_t(lang, "agent_key"), key, where]
+    if url:
+        parts.append(
+            f'claude mcp add --transport http ordr {url} --header "Authorization: Bearer {key}"'
+        )
+    parts.append(_t(lang, "agent_key_end"))
+    return "\n\n".join(parts)
+
+
 def _name(payload: Mapping[str, Any], key: str = "label") -> str:
     """A member's label from the payload. One line, at most MAX_ASKER_LABEL characters."""
     text = _clean(payload[key], key)
@@ -841,6 +1084,46 @@ def _remove_choose(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
     return _plain(_t(lang, "remove_choose"), listed), buttons
 
 
+def _choice_label(n: int, name: str, pack: str, limit: int) -> str:
+    """ "2. Nandini Toned… 1 L": the number, the name cut to fit, the pack kept whole. The
+    number keeps cut labels apart."""
+    head, tail = f"{n + 1}. ", f" {pack}" if pack else ""
+    text = f"{head}{name}{tail}"
+    cut = name
+    while label_units(text) > limit and cut:
+        cut = cut[:-1].rstrip()
+        text = f"{head}{cut}…{tail}" if cut else f"{head}{pack}"
+    while label_units(text) > limit:  # a pack too long on its own
+        text = text[:-2] + "…"
+    return text
+
+
+def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The model's question, every option numbered in full, and one button or list row per
+    option plus Say again. Names and packs are store text from the prompt (rule 3)."""
+    options = p["options"]
+    if not isinstance(options, list) or not 1 <= len(options) <= MAX_CHOICE_OPTIONS:
+        raise ValueError("options must be a list of 1 to 9")
+    question = _clean(p["question"], "question")
+    shown = []
+    for raw in options:
+        name = _clean(raw["name"], "name")
+        pack = " ".join(str(raw.get("pack") or "").split())
+        shown.append((name, pack))
+    listed = "\n".join(
+        f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}" + (f", {pack}" if pack else "")
+        for i, (name, pack) in enumerate(shown)
+    )
+    limit = MAX_ROW_LABEL if len(shown) + 1 > MAX_BUTTONS else MAX_LABEL
+    buttons: list[tuple[Action, str, int | None]] = [
+        (Action.PICK, _choice_label(i, name, pack, limit), i)
+        for i, (name, pack) in enumerate(shown)
+    ]
+    again = label(Action.SAY_AGAIN, lang)
+    buttons.append((Action.SAY_AGAIN, again, None))
+    return _plain(question, listed, _t(lang, "choice_tap", again=again)), buttons
+
+
 BUILDERS = {
     "held": _held,
     "readback": _readback,
@@ -849,6 +1132,7 @@ BUILDERS = {
     "order_failed": _order_failed,
     "kid_card": _kid_card,
     "sent_to_kid": _sent_to_kid,
+    "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,
     "blocked": _blocked,
@@ -857,6 +1141,12 @@ BUILDERS = {
     "receipt": _receipt,
     "unpaid": _unpaid,
     "needs_review": _needs_review,
+    "handoff_ready": _handoff_ready,
+    "handoff_differs": _handoff_differs,
+    "handoff_warn": _handoff_warn,
+    "handoff_cancelled": _fixed("handoff_cancelled"),
+    "handoff_failed": _fixed("handoff_failed"),
+    "handed_off": _handed_off,
     "choose_lang": _choose_lang,
     "lang_set": _lang_set,
     "choose_voice": _choose_voice,
@@ -867,6 +1157,14 @@ BUILDERS = {
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
+    "agent_ask": _agent_ask,
+    "agent_none": _fixed("agent_none"),
+    "agent_ended": _fixed("agent_ended"),
+    "agent_connected": _fixed("agent_connected"),
+    "agent_disconnected": _fixed("agent_disconnected"),
+    "reorder_none": _fixed("reorder_none"),
+    "choice_ask": _choice_ask,
+    "choice_expired": _fixed("choice_expired"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -923,10 +1221,12 @@ def render(
         actions = _buttons(payload, role, default, kind)
         buttons = tuple((action, label(action, lang, duplicate)) for action in actions)
         options = tuple(None for _ in buttons)
-    if len(buttons) > MAX_BUTTONS or any(
-        label_units(text) > MAX_LABEL_UNITS for _, text in buttons
-    ):
+    as_list = kind in LIST_KINDS and len(buttons) > MAX_BUTTONS
+    most, longest = (MAX_OPTIONS, MAX_ROW_LABEL) if as_list else (MAX_BUTTONS, MAX_LABEL_UNITS)
+    if len(buttons) > most or any(label_units(text) > longest for _, text in buttons):
         raise ValueError("too many buttons or a label is too long")
+    if len({text for _, text in buttons}) != len(buttons):
+        raise ValueError("two buttons have the same label")
     for action, _ in buttons:
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")
@@ -944,14 +1244,16 @@ def check_fits(
 ) -> None:
     """Raise MessageTooLong unless every message that shows this cart fits, worst case.
 
-    Worst case: every line marked usual, duplicate warning on, longest safe-phrase, asker label
+    Worst case: every line marked usual, duplicate warning on (and off, for the card, whose
+    usual close is longer), the Open in store button, longest safe-phrase, asker label
     and order ID allowed, and the paid total at the ceiling. Read-back, sent-to-kid, kid card
-    and payment, each in both languages. Call before the cart is accepted, so no card is ever
-    shortened.
+    (and its reminder) and payment, each in both languages. Call before the cart is accepted,
+    so no card is ever shortened.
     """
     card = {
         "mandate_id": "0" * 32,
         "lines": [{**line, "usual": True} for line in lines],
+        "via_agent": True,
         "fees_paise": dict(fees_paise),
         "total_paise": total_paise,
         "max_total_paise": max_total_paise,
@@ -966,10 +1268,15 @@ def check_fits(
         **card,
         "asker_label": "w" * MAX_ASKER_LABEL,
         "waiting": MAX_HELD,
-        "buttons": ["approve", "reject"],
+        # With Open in store: its sentence makes the card longest, whether STORE_APP_URL is set
+        # or not, so a cart accepted now still fits if the link is added later.
+        "buttons": ["approve", "open_in_store", "reject"],
     }
     for lang in LANGS:
-        render("kid_card", Role.KID, kid, lang=lang, phrase=phrase)
+        for dup in (True, False):
+            shown = {**kid, "is_duplicate": dup}
+            render("kid_card", Role.KID, shown, lang=lang, phrase=phrase)
+            render("kid_card", Role.KID, {**shown, "reminder": True}, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
         "order_id": "9" * MAX_ORDER_ID,

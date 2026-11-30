@@ -7,6 +7,7 @@ from typing import Any
 from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateUnavailable
 from ordr.bot.mcp_tools import ToolResult
+from ordr.bot.speech import SpeechError
 from ordr.bot.tts import TtsError
 from ordr.contracts import Action, Button, Incoming
 
@@ -33,6 +34,10 @@ class FakeChannel:
         self.permanent = False
         self.voices: list[tuple[str, bytes, str]] = []
         self.voice_error: ChannelError | None = None
+        self.audio_bytes: bytes = b"fake-ogg-bytes"
+        self.audio_type: str = "audio/ogg"
+        self.download_error: ChannelError | None = None
+        self.downloads: list[str] = []
 
     def _maybe_fail(self, number: str) -> None:
         if number in self.fail_for or self.fail > 0:
@@ -54,6 +59,12 @@ class FakeChannel:
             raise self.voice_error
         self.voices.append((number, audio, audio_type))
         self.sent.append(("voice", number, audio_type, None))
+
+    async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
+        self.downloads.append(media_id)
+        if self.download_error is not None:
+            raise self.download_error
+        return self.audio_bytes, self.audio_type
 
     def verify(self, headers: dict[str, str], body: bytes) -> bool:
         return True
@@ -82,6 +93,24 @@ class FakeSpeaker:
         pass
 
 
+class FakeTranscriber:
+    """Records STT calls and returns a scripted transcript or raises `SpeechError`."""
+
+    def __init__(self, transcript: str = "two packets of milk") -> None:
+        self.transcript = transcript
+        self.calls: list[tuple[bytes, str, str]] = []
+        self.error: SpeechError | None = None
+
+    async def transcribe(self, audio: bytes, audio_type: str, lang: str) -> str:
+        self.calls.append((audio, audio_type, lang))
+        if self.error is not None:
+            raise self.error
+        return self.transcript
+
+    async def close(self) -> None:
+        pass
+
+
 class FakeGate:
     """Stands in for the gate's /internal API."""
 
@@ -92,6 +121,7 @@ class FakeGate:
         self.act_error: Exception | None = None
         self.rows: list[dict[str, Any]] = []
         self.acked: list[int] = []
+        self.events: list[tuple[str, str, str]] = []
         self.log_text = (
             "Ordr log, newest last. Times are IST.\n2026-11-24 10:00:00  prepared  abcd1234\n"
         )
@@ -120,6 +150,13 @@ class FakeGate:
         self.ask_error = False
         self.commands: list[tuple[str, str | None, str | None]] = []
         self.command_code = "not_command"
+        self.reorders: list[tuple[str, bool]] = []
+        self.reorder_result: dict[str, Any] = {
+            "ok": True,
+            "code": "prepared",
+            "mandate_id": MANDATE,
+        }
+        self.reorder_error = False
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -163,6 +200,16 @@ class FakeGate:
         self.commands.append((number, text, contact))
         return {"ok": self.command_code != "not_command", "code": self.command_code}
 
+    async def event(self, number: str, event: str, why: str) -> None:
+        self.events.append((number, event, why))
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """`reorder_result` is what the gate answers. Edit per test."""
+        self.reorders.append((number, prepare))
+        if self.reorder_error:
+            raise GateUnavailable("down")
+        return dict(self.reorder_result)
+
 
 class FakeReplier:
     """The model side of the pipeline. `gate` makes `reply` wait until set. `boom` raises."""
@@ -175,10 +222,18 @@ class FakeReplier:
         self.gate: asyncio.Event | None = None
         self.finished = 0
         self.boom = False
+        self.notes: list[str | None] = []
+        self.tracked: list[tuple[str, str]] = []
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+    def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None:
         self.calls.append((number, text))
         self.langs.append(lang)
+        self.notes.append(note)
         self.started.set()
         if self.gate is not None:
             await self.gate.wait()
@@ -189,9 +244,17 @@ class FakeReplier:
 
 
 class ForbiddenReplier:
-    """Fails the test if the model is ever reached."""
+    """Fails the test if the model is ever reached. Following a gate-made order is allowed."""
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None:
+    def __init__(self) -> None:
+        self.tracked: list[tuple[str, str]] = []
+
+    def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None:
         raise AssertionError("the model was reached")
 
 

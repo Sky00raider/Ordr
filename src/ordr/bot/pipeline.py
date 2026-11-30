@@ -6,13 +6,20 @@ Order of work for every message, no exceptions:
    Invited (row 3): any message only asks the gate for the Join buttons. Never the model.
 2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
    checks the member, role and mandate again itself.
-3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone, and "forget" / "ಮರೆತುಬಿಡಿ" from an
-   asker: the gate shows the buttons. Never the model, and the word itself changes nothing.
+3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone, and "forget" / "ಮರೆತುಬಿಡಿ",
+   "connect AI" or "disconnect AI" from an asker: the gate shows the buttons. Never the model,
+   and the word itself changes nothing. A new agent key comes back once in the press answer
+   and is sent as text.
 4. Approver's text or contact card: "log", else the gate's command step ("add", a contact,
    the label for a pending add, "remove"), else a fixed reply. Never the model.
-5. Asker's voice: a fixed reply for now.
+5. Asker's voice: speech-to-text in the member's language, delete audio, send "I heard: ...",
+   then route to settings words or the model. Over 60 s gets a fixed reply.
 6. Asker's text: the model, in the asker's own language, one message at a time per person, in
    arrival order.
+7. "Same as last time" from an asker (typed or heard, PRD v1.5 s. 7): the gate finds their last
+   paid order and searches it again. The whole message was the phrase and every item is back:
+   the gate orders it, no model. Otherwise (an item missing, or more words such as "but no
+   sugar") the model gets the gate's answer as a note with the asker's full text.
 
 No number is kept here. Who is who lives only in the gate's members table.
 
@@ -24,22 +31,36 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import AudioTooLarge, ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.llm import reorder_note
 from ordr.bot.seen import SeenStore
+from ordr.bot.speech import (
+    MAX_AUDIO_BYTES,
+    MAX_AUDIO_SECONDS,
+    SpeechError,
+    Transcriber,
+    ogg_opus_duration,
+)
 from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
 
 LOG_TEXT_MAX = 3800  # Telegram allows 4096 per message. We send the newest part
+MAX_TRANSCRIPT_CHARS = 2000
 STALE_CODES = frozenset({"not_found", "not_current"})
 
 
 class Replier(Protocol):
     """The model side. Returns text to send to the parent, or None if the gate already spoke."""
 
-    async def reply(self, number: str, text: str, lang: str | None = None) -> str | None: ...
+    async def reply(
+        self, number: str, text: str, lang: str | None = None, note: str | None = None
+    ) -> str | None: ...
+
+    def track(self, number: str, mandate_id: str) -> None:
+        """Follow an order the gate made without the model, so later messages can change it."""
 
 
 class Pipeline:
@@ -50,12 +71,14 @@ class Pipeline:
         gate: GateApi,
         channel: Channel,
         llm: Replier,
+        stt: Transcriber | None = None,
         tts: Speaker | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
         self.channel = channel
         self.llm = llm
+        self.stt = stt
         self.tts = tts
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -89,8 +112,8 @@ class Pipeline:
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
             kind = texts.ask_kind(inc.text)
-            if kind == "forget" and member["role"] == "kid":
-                kind = None  # the approver has no item memory: their normal fixed reply
+            if kind in texts.ASKER_ONLY and member["role"] == "kid":
+                kind = None  # no item memory or agent key for the approver: the fixed reply
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
             elif kind is not None:
@@ -127,6 +150,11 @@ class Pipeline:
             await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
             return
         code = result.get("code") if isinstance(result, dict) else None
+        once = result.get("show_once") if isinstance(result, dict) else None
+        if isinstance(once, str) and once:
+            # A new agent key, written by the gate. Sent once, as text only: never spoken,
+            # never logged, never kept here. If it is lost, the asker asks for a new key.
+            await self._say(number, once)
         if isinstance(result, dict) and result.get("ok"):
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:
@@ -173,19 +201,116 @@ class Pipeline:
     async def _parent_message(
         self, inc: Incoming, number: str, lang: str, speak: bool = False
     ) -> None:
-        if inc.audio is not None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, lang), lang=lang, speak=speak)
+        if inc.audio is not None or inc.audio_id is not None:
+            text = await self._transcribe(inc, number, lang, speak=speak)
+            if text is None:
+                return
+            await self._say(number, texts.pick(texts.I_HEARD, lang).format(transcript=text))
+            kind = texts.ask_kind(text)
+            if kind is not None:
+                await self._ask(number, kind, lang, speak=speak)
+                return
+        else:
+            text = (inc.text or "").strip()
+            if not text:
+                return
+        how = texts.reorder_kind(text)
+        if how is not None:
+            await self._reorder(number, text, lang, exact=how == "exact", speak=speak)
             return
-        text = (inc.text or "").strip()
-        if not text:
-            return
+        await self._model(number, text, lang, speak=speak)
+
+    async def _model(
+        self, number: str, text: str, lang: str, note: str | None = None, speak: bool = False
+    ) -> None:
         try:
-            answer = await self.llm.reply(number, text, lang)
+            answer = await self.llm.reply(number, text, lang, note)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
             await self._say(number, answer, lang=lang, speak=speak)
+
+    async def _reorder(
+        self, number: str, text: str, lang: str, *, exact: bool, speak: bool = False
+    ) -> None:
+        """ "Same as last time". The gate looks up and searches the last paid order itself."""
+        try:
+            result = await self.gate.reorder(number, prepare=exact)
+        except GateUnavailable:
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
+            return
+        code = result.get("code")
+        if result.get("ok") and code == "ask":
+            note = reorder_note(result.get("items"), result.get("missing"))
+            await self._model(number, text, lang, note, speak=speak)
+            return
+        if result.get("ok"):
+            # The gate speaks: the read-back, "in line", "waiting", or "no paid order yet".
+            mandate_id = result.get("mandate_id")
+            if isinstance(mandate_id, str) and mandate_id:
+                self.llm.track(number, mandate_id)
+            return
+        await self._say(number, texts.prepare_failed(code, lang), lang=lang, speak=speak)
+
+    async def _transcribe(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> str | None:
+        if self.stt is None:
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang), lang=lang, speak=speak)
+            return None
+        if inc.audio_duration is not None and inc.audio_duration > MAX_AUDIO_SECONDS:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
+            return None
+        audio_bytes = b""
+        audio_type = inc.audio_type or "audio/ogg"
+        if inc.audio:
+            audio_bytes = inc.audio
+        elif inc.audio_id:
+            try:
+                audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
+                audio_type = dl_type or audio_type
+            except AudioTooLarge:
+                await self._say(
+                    number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak
+                )
+                return None
+            except ChannelError as exc:
+                log.error("audio download failed: %s", exc)
+                await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
+                return None
+        else:
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang), lang=lang, speak=speak)
+            return None
+
+        if len(audio_bytes) > MAX_AUDIO_BYTES:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
+            return None
+        duration = ogg_opus_duration(audio_bytes)
+        if duration is not None and duration > MAX_AUDIO_SECONDS:
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
+            return None
+
+        try:
+            transcript = await self.stt.transcribe(audio_bytes, audio_type, lang)
+        except SpeechError as exc:
+            log.warning("speech-to-text failed: %s", type(exc).__name__)
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
+            return None
+        except Exception as exc:
+            log.error("speech-to-text failed: %s", type(exc).__name__)
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
+            return None
+        finally:
+            audio_bytes = b""
+
+        transcript = transcript.strip()
+        if not transcript:
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang), lang=lang, speak=speak)
+            return None
+        if len(transcript) > MAX_TRANSCRIPT_CHARS:
+            transcript = transcript[:MAX_TRANSCRIPT_CHARS].rstrip()
+        return transcript
 
     # ----- sending ----------------------------------------------------------------------
 

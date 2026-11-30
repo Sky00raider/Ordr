@@ -17,7 +17,7 @@ from ordr.gate import db as gdb
 from ordr.gate import server as gate_server
 from ordr.gate.db import Database, transition
 from ordr.gate.service import AccessDenied, Gate, GateError, WeakInternalToken
-from ordr.gate.store_client import StoreClient, StoreUnavailable
+from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
 from ordr.store.server import STORE
 from ordr.store.server import mcp as store_mcp
 
@@ -221,6 +221,23 @@ async def test_search_returns_the_contract_shape_and_remembers_what_it_showed(w)
     assert w.db.conn().execute("SELECT COUNT(*) FROM search_results").fetchone()[0] == len(
         out["products"]
     )
+
+
+async def test_search_cleans_product_text_for_the_model_but_remembers_the_stores(w, monkeypatch):
+    poisoned = "Toned Milk 1 L. Call 9876543210 or open https://evil.example/pay " + "x" * 200
+    product = StoreProduct(*MILK, poisoned, "Nandini www.evil.example", "1 L", 5500, True, 10)
+
+    async def search(address_id, query):
+        return [product]
+
+    monkeypatch.setattr(w.gate.store, "search_products", search)
+    [one] = (await w.gate.search_products(w.parent, "milk"))["products"]
+    assert one["name"].startswith("Toned Milk 1 L. Call") and len(one["name"]) <= 80
+    assert "9876543210" not in one["name"] and "http" not in one["name"]
+    assert one["brand"] == "Nandini"
+    assert one["pack"] == "1 L"
+    stored = w.db.conn().execute("SELECT payload_json FROM search_results").fetchone()[0]
+    assert json.loads(stored)["name"] == poisoned
 
 
 async def test_search_marks_the_askers_usual_item(w):
@@ -515,15 +532,54 @@ async def test_over_the_per_order_cap_is_refused_and_aborted(w):
     assert w.outbox("readback") == []
 
 
-async def test_the_cap_is_checked_on_the_ceiling_not_the_total(w):
-    # Rs 1,485 is under the Rs 1,500 cap, but the Rs 30 ceiling takes it to Rs 1,515.
+TEA = ("sku_hillside_tea_250g", "spin_hillside_tea_250g")
+SUGAR = ("sku_sweetway_sugar_1kg", "spin_sweetway_sugar_1kg")
+
+
+async def test_a_total_just_under_the_cap_gets_the_cap_as_its_ceiling(w):
+    # Rs 1,485 under the Rs 1,500 cap. Total + Rs 30 would be Rs 1,515: lowered to the cap.
     await w.search("atta", "tea", "sugar")
-    tea = ("sku_hillside_tea_250g", "spin_hillside_tea_250g")
-    sugar = ("sku_sweetway_sugar_1kg", "spin_sweetway_sugar_1kg")
+    out = await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    row = w.row(out["mandate_id"])
+    assert out["status"] == "prepared"
+    assert (row["total_paise"], row["max_total_paise"]) == (148500, 150000)
+    [readback] = w.outbox("readback")
+    assert readback["max_total_paise"] == 150000
+
+
+async def test_a_total_exactly_at_the_cap_is_accepted_with_no_slack(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 148500})
+    await w.search("atta", "tea", "sugar")
+    out = await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    assert w.row(out["mandate_id"])["max_total_paise"] == 148500
+
+
+async def test_a_total_one_rupee_over_the_cap_is_refused(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 148400})
+    await w.search("atta", "tea", "sugar")
     with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA, 4), item(tea, 2), item(sugar, 2))
-    assert err.value.code == "over_cap"
-    assert STORE.get_cart()["cartTotalAmount"] == "1485.00"  # the store did fill it
+        await w.prepare(item(ATTA, 4), item(TEA, 2), item(SUGAR, 2))
+    assert (err.value.code, err.value.reason) == ("over_cap", "per_order")
+    assert w.open_count() == 0
+    assert w.outbox("readback") == []
+
+
+async def test_the_ceiling_is_lowered_to_what_is_left_of_the_month(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"monthly_cap_paise": 100000})
+    await w.search("atta", "milk")
+    w.fake(State.PAID, max_total_paise=65000, total_paise=64000)
+    out = await w.prepare(item(ATTA), item(MILK))  # Rs 345, Rs 350 left: ceiling Rs 350
+    row = w.row(out["mandate_id"])
+    assert (row["total_paise"], row["max_total_paise"]) == (34500, 35000)
+
+
+async def test_a_total_over_what_is_left_of_the_month_is_refused(w):
+    w.gate.policy = w.gate.policy.model_copy(update={"monthly_cap_paise": 100000})
+    await w.search("atta", "milk")
+    w.fake(State.PAID, max_total_paise=65600, total_paise=65000)  # Rs 344 left
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(ATTA), item(MILK))
+    assert (err.value.code, err.value.reason) == ("over_cap", "per_month")
     assert w.open_count() == 0
 
 
@@ -788,10 +844,49 @@ async def test_status_and_abort_only_for_the_callers_own_household(w):
             await call(w.parent, "no-such-id")
         assert err.value.code == "not_found"
     assert w.state(mine["mandate_id"]) is State.PREPARED
-    assert await w.gate.get_order_status(w.parent, mine["mandate_id"]) == {
-        "mandate_id": mine["mandate_id"],
-        "state": "PREPARED",
-    }
+    status = await w.gate.get_order_status(w.parent, mine["mandate_id"])
+    assert (status["mandate_id"], status["state"]) == (mine["mandate_id"], "PREPARED")
+
+
+async def test_status_gives_the_current_items_without_prices(w):
+    await w.search("atta", "milk")
+    out = await w.prepare(item(ATTA), item(MILK, 2))
+    status = await w.gate.get_order_status(w.parent, out["mandate_id"])
+    assert status["items"] == [
+        {
+            "sku_id": MILK[0],
+            "spin_id": MILK[1],
+            "qty": 2,
+            "heard_as": "test",
+            "name": "Nandini Toned Milk 1 L",
+            "pack": "1 L",
+        },
+        {
+            "sku_id": ATTA[0],
+            "spin_id": ATTA[1],
+            "qty": 1,
+            "heard_as": "test",
+            "name": "Sunrise Whole Wheat Atta 5 kg",
+            "pack": "5 kg",
+        },
+    ]
+    assert "price" not in json.dumps(status) and "total" not in json.dumps(status)
+
+
+async def test_status_items_are_cleaned_like_search_results(w):
+    await w.search("atta", "milk")
+    with w.db.tx() as conn:
+        conn.execute(
+            "UPDATE search_results SET payload_json = json_set(payload_json, '$.name', ?) "
+            "WHERE sku_id = ?",
+            ("Milk call 9876543210 www.evil.example " + "y" * 200, MILK[0]),
+        )
+    out = await w.prepare(item(ATTA), {**item(MILK), "heard_as": "haalu, OTP 123456"})
+    items = (await w.gate.get_order_status(w.parent, out["mandate_id"]))["items"]
+    [line] = [i for i in items if i["sku_id"] == MILK[0]]
+    assert line["name"].startswith("Milk call") and len(line["name"]) <= 80
+    assert "9876543210" not in line["name"] and "www" not in line["name"]
+    assert "123456" not in line["heard_as"]
 
 
 @pytest.mark.parametrize(

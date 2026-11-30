@@ -34,6 +34,10 @@ class GateApi(Protocol):
         self, number: str, *, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]: ...
 
+    async def event(self, number: str, event: str, why: str) -> None: ...
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -108,6 +112,22 @@ class HttpGate:
         """The approver's text or shared contact. The gate answers through its outbox."""
         body = {"text": text} if contact is None else {"contact": contact}
         return _json(await self._request("POST", "/command", number=number, json=body))
+
+    async def event(self, number: str, event: str, why: str) -> None:
+        """One audit row, such as `question_blocked`. Only the kind of problem, never text."""
+        await self._request("POST", "/event", number=number, json={"event": event, "why": why})
+
+    async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
+        """ "Same as last time" from an asker. `prepare`: the whole message was the phrase, so
+        the gate orders at once if every item is back. It searches the store, so the long
+        timeout."""
+        response = await self._request(
+            "POST", "/reorder", number=number, json={"prepare": prepare}, timeout=ACT_TIMEOUT
+        )
+        found = _json(response)
+        if not isinstance(found, dict):
+            raise GateUnavailable("reorder answer was not usable")
+        return found
 
     async def close(self) -> None:
         await self._client.aclose()
