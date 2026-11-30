@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     store_mcp_url: str = "http://127.0.0.1:8001/mcp"
     # People, numbers and languages are not here: they are members, made by `python -m ordr.setup`.
     safe_phrase: str = ""  # one approver per household for now, so one phrase
+    # The demo store app's cart page, for "Open in store" (N8). Empty: no Open in store button.
+    store_app_url: str = ""
     channel: str = "meta"
     webhook_secret: str = ""
     llm_api_key: str = ""

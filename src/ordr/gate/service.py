@@ -8,7 +8,8 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
 - The mandate row is reserved before the store cart is touched. Every failure after that moves it
   to ABORTED, so the account is never stuck.
 - The kid's cart is never replaced without their tap. "Ours" means the live cart hash equals the
-  hash of the latest mandate that has one. Anything else is treated as the kid's.
+  hash of the latest mandate that has one, unless that mandate was handed off (Open in store).
+  Anything else is treated as the kid's.
 - Caps and the price ceiling are checked on `max_total`, which the gate computes from the cart
   it read back, never from the model: total + slack, lowered to the per-order cap and to what
   is left of the monthly cap. Only a total over a cap is refused.
@@ -322,19 +323,26 @@ class Gate:
             return mandate_id, held
 
     def _is_ours(self, store_account: str, live: Cart) -> bool:
-        """An empty cart, or one whose hash is the latest Ordr cart for this account."""
+        """An empty cart, or one whose hash is the latest Ordr cart for this account.
+
+        A cart handed to the approver by Open in store is theirs from then on, even though Ordr
+        filled it: they may be checking it out in the store app right now (rule 7)."""
         if not live.lines:
             return True
         row = (
             self.db.conn()
             .execute(
-                "SELECT cart_hash FROM mandates WHERE store_account = ? AND cart_hash IS NOT NULL "
-                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                "SELECT cart_hash, state FROM mandates WHERE store_account = ? "
+                "AND cart_hash IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1",
                 (store_account,),
             )
             .fetchone()
         )
-        return row is not None and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
+        return (
+            row is not None
+            and row["state"] != State.HANDED_OFF.value
+            and row["cart_hash"] == cart_hash(live, store=self.store.store_id)
+        )
 
     def _ask_kid(self, household: sqlite3.Row, asker_id: str, mandate_id: str, live: Cart) -> None:
         """Queue Replace / Not now for the approver and a waiting notice for the asker."""
@@ -383,7 +391,7 @@ class Gate:
                 household["address_id"], [(i["sku_id"], i["spin_id"], i["qty"]) for i in request]
             )
             cart = await self.store.get_cart()
-            problem = _compare(request, cart, household)
+            problem = compare_cart(request, cart, household)
             if problem:
                 raise GateError("not_available", problem)
             self._prepare(row, household, request, cart)
@@ -978,7 +986,7 @@ def _merge_request(items: Sequence[Mapping[str, Any]]) -> list[dict]:
     return [{**line, "heard_as": "; ".join(line["heard_as"])} for _, line in sorted(merged.items())]
 
 
-def _compare(request: list[dict], cart: Cart, household: sqlite3.Row) -> str | None:
+def compare_cart(request: list[dict], cart: Cart, household: sqlite3.Row) -> str | None:
     """Why the read-back differs from the request, or None if it is exactly the request."""
     if cart.address_id != household["address_id"]:
         return "wrong_address"

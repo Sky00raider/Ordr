@@ -26,7 +26,7 @@
 
 Built by **DataBaes** for wHACKiest 2026, Track 1: Make MCP Matter.
 
-> **Status:** working prototype. The demo store, the approval gate, the button presses, the checks, the simulated payment, the messages and the chat bot for typed orders are built, with tests. Kannada voice and Open in store come next.
+> **Status:** working prototype. The demo store, the approval gate, the button presses, the checks, the simulated payment, the messages and the chat bot for typed orders are built, with tests. Open in store is built on the gate side; the store app's cart page plugs in next. Kannada voice comes next.
 
 ## Try it
 No WhatsApp, no API key and no accounts needed. Python 3.11 or newer.
@@ -108,7 +108,8 @@ Stores already publish MCP servers, so an AI can search products and fill a cart
 | Chat bot for typed orders, AI item matching | Built, with tests. Item matching accuracy not measured |
 | WhatsApp through Vonage's sandbox | Built. One full order and one blocked order run live on two phones |
 | WhatsApp through Meta's API, Telegram | Built, with tests. Not run live end to end |
-| Kannada voice notes, household defaults, Open in store | Next |
+| Open in store: hand the confirmed cart to the approver in the store app. Ordr places no order on this path | Built on the gate, with tests. Needs the store app's cart page |
+| Kannada voice notes, household defaults | Next |
 
 ## How it stays safe
 - The AI gets five tools and no `checkout`.

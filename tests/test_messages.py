@@ -13,6 +13,7 @@ from ordr.gate.messages import (
     BLOCKED,
     BODY_LIMIT,
     FAILED,
+    HANDOFF_WHY,
     KIND_ROLES,
     LANGS,
     PROMPT_KINDS,
@@ -25,6 +26,7 @@ from ordr.gate.messages import (
 
 GATE = Path(__file__).parent.parent / "src" / "ordr" / "gate"
 PHRASE = "purple tiger"
+STORE_URL = "https://store-app.example/cart"
 ADDRESS = "12, 3rd Cross, Jayanagar 4th Block, Bengaluru 560011"
 LINES = [
     {"name": "Sunrise Atta", "pack": "5 kg", "qty": 1, "unit_price_paise": 27000},
@@ -76,6 +78,12 @@ def payload(kind: str, **more) -> dict:
             "question": "Which milk?",
             "options": [{"name": "Nandini Toned Milk", "pack": "500 ml"}],
         },
+        "handoff_ready": {"mandate_id": "m1", "url": STORE_URL},
+        "handoff_differs": {"mandate_id": "m1", "url": STORE_URL, "why": "item_dropped"},
+        "handoff_warn": {"mandate_id": "m1"},
+        "handoff_cancelled": {"mandate_id": "m1"},
+        "handoff_failed": {"mandate_id": "m1"},
+        "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
@@ -219,6 +227,12 @@ def _all_cases():
         role = Role.PARENT if kind == "readback" else Role.KID
         cases.append((kind, role, lang, {"is_duplicate": True}))
     cases.append(("needs_review", Role.KID, "en", {"order_id": None}))
+    for why, lang in itertools.product(HANDOFF_WHY, LANGS):
+        cases.append(("handoff_differs", Role.KID, lang, {"why": why}))
+    three = ["approve", "open_in_store", "reject"]
+    for dup, reminder, lang in itertools.product((False, True), (False, True), LANGS):
+        more = {"buttons": three, "is_duplicate": dup, "reminder": reminder}
+        cases.append(("kid_card", Role.KID, lang, more))
     return [c for c in cases if c[1] in KIND_ROLES[c[0]]]
 
 

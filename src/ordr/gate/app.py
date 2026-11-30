@@ -39,6 +39,7 @@ from ordr.gate.messages import (
     PROMPT_KINDS,
     MissingTemplate,
     render,
+    store_url_problem,
 )
 from ordr.gate.server import build_actions, mcp, set_gate
 from ordr.gate.service import IST, WeakInternalToken
@@ -62,6 +63,7 @@ FRESH_STATE: dict[str, State] = {
     "still_waiting": State.PARENT_CONFIRMED,
     "replace_cart": State.WAITING_FOR_CART,
     "payment": State.PLACED_PENDING_PAYMENT,
+    "handoff_warn": State.HANDOFF_WARNED,  # Fill cart / Cancel
 }
 
 
@@ -86,6 +88,8 @@ def check_settings(settings: Settings) -> None:
         raise StartupError(f"SAFE_PHRASE must be at most {MAX_SAFE_PHRASE} characters")
     if settings.server_key.strip() == settings.internal_token.strip():
         raise StartupError("SERVER_KEY and INTERNAL_TOKEN must be different values")
+    if (problem := store_url_problem(settings.store_app_url)) is not None:
+        raise StartupError(f"STORE_APP_URL is unusable: {problem}")
 
 
 def warn_if_no_household(db: gdb.Database) -> None:
