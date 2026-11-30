@@ -53,9 +53,14 @@ async def test_sarvam_tts_sends_key_language_and_decodes_opus():
     assert mime == "audio/ogg"
     headers, payload = seen[0]
     assert headers["api-subscription-key"] == API_KEY
-    assert payload["target_language_code"] == "kn-IN"
+    # Field names from Sarvam's REST reference (docs.sarvam.ai, text-to-speech/convert).
+    assert payload["text"] == "ನಿಮ್ಮ ಆರ್ಡರ್"
+    assert payload["language_code"] == "kn-IN"
     assert payload["model"] == "bulbul:v4-flash"
-    assert payload["audio_format"] == "opus"
+    assert payload["output_audio_codec"] == "opus"
+    assert payload["speech_sample_rate"] == 16000  # opus is refused at the 22050 default
+    assert payload["speaker"] == "chaitra_kn_conversation"
+    assert not {"inputs", "target_language_code", "audio_format"} & payload.keys()
 
 
 async def test_sarvam_tts_raises_tts_error_without_leaking_key():

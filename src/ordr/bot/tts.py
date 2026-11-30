@@ -22,6 +22,11 @@ log = logging.getLogger("ordr.bot.tts")
 SARVAM_TTS_URL = "https://api.sarvam.ai/text-to-speech"
 DEFAULT_TTS_MODEL = "bulbul:v4-flash"
 LANG_CODES = {"en": "en-IN", "kn": "kn-IN"}
+# A Kannada persona for Kannada. English keeps the model's default speaker.
+SPEAKERS = {"kn": "chaitra_kn_conversation"}
+# Opus (an OGG file, a WhatsApp voice note) works only at 8000, 16000, 24000 or 48000 Hz.
+# Sarvam's default is 22050, which it refuses for opus.
+SAMPLE_RATE = 16000
 MAX_TTS_CHARS = 1500
 MAX_VOICE_BYTES = 5 * 1024 * 1024
 
@@ -199,11 +204,13 @@ class SarvamTts:
                 SARVAM_TTS_URL,
                 headers={"api-subscription-key": self._api_key},
                 json={
-                    "inputs": [clipped],
-                    "target_language_code": lang_code,
+                    "text": clipped,
+                    "language_code": lang_code,
                     "model": self.model,
-                    "audio_format": "opus",
-                },
+                    "output_audio_codec": "opus",
+                    "speech_sample_rate": SAMPLE_RATE,
+                }
+                | ({"speaker": SPEAKERS[lang]} if lang in SPEAKERS else {}),
                 timeout=self._timeout,
             )
         except httpx.HTTPError as exc:
