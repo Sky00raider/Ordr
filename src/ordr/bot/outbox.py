@@ -10,7 +10,8 @@ import asyncio
 import logging
 from typing import Any
 
-from ordr.bot.channel import ChannelError
+from ordr.bot import texts
+from ordr.bot.channel import ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Action, Button, Channel
@@ -60,7 +61,12 @@ class Outbox:
                 await self.channel.send_voice(number, audio, mime)
             except (TtsError, ChannelError) as exc:
                 log.warning("voice note skipped: %s", type(exc).__name__)
-        if buttons:
+        if needs_list(buttons):
+            lang = str(row.get("lang") or "en")
+            await self.channel.send_list(
+                number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
+            )
+        elif buttons:
             await self.channel.send_buttons(number, text, buttons)
         else:
             await self.channel.send_text(number, text)

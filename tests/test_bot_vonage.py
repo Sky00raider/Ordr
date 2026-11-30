@@ -726,3 +726,30 @@ async def test_no_secret_number_text_or_body_reaches_a_log(caplog):
         "not joined",
     ):
         assert forbidden not in caplog.text
+
+
+async def test_vonage_send_list_sends_interactive_list():
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(202, json={"message_uuid": "v1"})
+
+    vonage = Vonage(
+        api_key=API_KEY,
+        api_secret="sec",
+        signature_secret="sig",
+        sender="14157386102",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    prompt_id = "p" * 32
+    rows = [Button(Action.PICK, prompt_id, f"Milk {i}", i) for i in range(4)]
+    await vonage.send_list(PARENT, "Which milk?", rows, list_button="Choose")
+    assert sent[0]["message_type"] == "custom"
+    assert sent[0]["custom"]["interactive"]["type"] == "list"
+    assert len(sent[0]["custom"]["interactive"]["action"]["sections"][0]["rows"]) == 4
+
+    with pytest.raises(ChannelError):
+        await vonage.send_list(
+            PARENT, "x", [Button(Action.PICK, prompt_id, f"M{i}", i) for i in range(11)]
+        )

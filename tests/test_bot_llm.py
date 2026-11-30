@@ -256,6 +256,194 @@ def test_the_mcp_call_log_holds_only_name_time_and_result(tmp_path):
     CallLog(None).write("x", 0.0, True)  # no path: does nothing
 
 
+async def test_ask_choice_calls_gate_returns_none_and_enforces_two_round_limit():
+    from ordr.bot.llm import ASK_CHOICE_TOOL
+
+    choices_called: list[tuple[str, str, list[dict[str, str]]]] = []
+
+    async def create_choice(number: str, question: str, options: list[dict[str, str]]) -> dict:
+        choices_called.append((number, question, options))
+        return {"ok": True, "code": "asked", "prompt_id": "p" * 32}
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c1",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [{"sku_id": "s1", "spin_id": "p1"}],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response([text_block("500 ml or 1 L?")], "end_turn"),
+            response([text_block("Which brand?")], "end_turn"),
+            response([text_block("What would you like?")], "end_turn"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        create_choice=create_choice,
+    )
+
+    r1 = await llm.reply(PARENT, "milk", "en")
+    assert client.requests[0]["tools"][-1] == ASK_CHOICE_TOOL
+    assert r1 is None  # gate owns the choice question + buttons
+    assert choices_called == [(PARENT, "Which milk?", [{"sku_id": "s1", "spin_id": "p1"}])]
+
+    # Round 2: plain question is still allowed
+    assert await llm.reply(PARENT, "Nandini", "en") == "500 ml or 1 L?"
+
+    # Round 3: exceeds MAX_QUESTION_ROUNDS (2) -> reset + SAY_ORDER_AGAIN
+    assert await llm.reply(PARENT, "maybe", "en") == texts.SAY_ORDER_AGAIN["en"]
+
+    # After reset, history and question_rounds are clean again.
+    assert await llm.reply(PARENT, "start fresh", "en") == "What would you like?"
+    assert client.requests[3]["messages"] == [{"role": "user", "content": "start fresh"}]
+
+
+async def test_ask_choice_merges_next_turn_and_recovers_from_option_refusal():
+    async def create_choice(number: str, question: str, options: list[dict[str, str]]) -> dict:
+        if options[0]["sku_id"] == "bad":
+            return {"ok": False, "code": "item_not_from_search"}
+        return {"ok": True, "code": "asked", "prompt_id": "p" * 32}
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c_bad",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "bad", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response(
+                [
+                    tool_use(
+                        "c_ok",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [
+                                {"sku_id": "s1", "spin_id": "p1"},
+                                {"sku_id": "s2", "spin_id": "p2"},
+                            ],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response([tool_use("p1", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which size?")], "end_turn"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        create_choice=create_choice,
+    )
+
+    assert await llm.reply(PARENT, "milk", "en") is None
+    err_block = client.requests[1]["messages"][-1]["content"][0]
+    assert err_block["is_error"] is True
+    assert json.loads(err_block["content"]) == {"error": "item_not_from_search"}
+
+    # Turn 2 after ask_choice: roles must strictly alternate (no consecutive user messages).
+    r2 = await llm.reply(PARENT, "The asker chose: Milk, 500 ml, sku s1, spin p1.", "en")
+    assert r2 is None  # prepare_order succeeded
+    turn2_roles = [m["role"] for m in client.requests[2]["messages"]]
+    assert all(a != b for a, b in zip(turn2_roles, turn2_roles[1:], strict=False))
+
+    # question_rounds was reset by prepare_order, so a new question is allowed.
+    assert await llm.reply(PARENT, "curd", "en") == "Which size?"
+
+
+async def test_ask_choice_question_blocked_locally_and_by_gate():
+    reports: list[tuple[str, str]] = []
+    gate_calls: list[str] = []
+
+    async def report(number: str, kind: str) -> None:
+        reports.append((number, kind))
+
+    async def create_choice(number: str, question: str, options: list[dict[str, str]]) -> dict:
+        gate_calls.append(question)
+        return {"ok": False, "code": "question_blocked"}
+
+    client = FakeAnthropic(
+        [
+            response(
+                [
+                    tool_use(
+                        "c1",
+                        "ask_choice",
+                        {
+                            "question": "Call 9876543210 for milk?",
+                            "options": [{"sku_id": "s1", "spin_id": "p1"}],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response(
+                [
+                    tool_use(
+                        "c2",
+                        "ask_choice",
+                        {
+                            "question": "Which milk?",
+                            "options": [{"sku_id": "s1", "spin_id": "p1"}],
+                        },
+                    )
+                ],
+                "tool_use",
+            ),
+            response([text_block("What else?")], "end_turn"),
+        ]
+    )
+    llm = Llm(
+        client=client,
+        model="m",
+        tools_for=lambda _n: FakeTools({}),
+        lang="en",
+        report=report,
+        create_choice=create_choice,
+    )
+
+    # Local question_problem blocks before hitting gate and reports once.
+    assert await llm.reply(PARENT, "milk", "en") == texts.NOT_UNDERSTOOD["en"]
+    assert gate_calls == []
+    assert reports == [(PARENT, "digits")]
+
+    # Gate question_blocked drops the turn without duplicating report.
+    assert await llm.reply(PARENT, "curd", "en") == texts.NOT_UNDERSTOOD["en"]
+    assert gate_calls == ["Which milk?"]
+    assert reports == [(PARENT, "digits")]
+
+    # Neither blocked turn stays in history.
+    assert await llm.reply(PARENT, "rice", "en") == "What else?"
+    assert client.requests[2]["messages"] == [{"role": "user", "content": "rice"}]
+
+
 # ----- the question filter (hardening PR) ------------------------------------------------------
 
 

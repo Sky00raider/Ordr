@@ -20,6 +20,7 @@ from ordr.bot.channel import (
     AudioTooLarge,
     ChannelError,
     check_buttons,
+    check_list_buttons,
     decode_button,
     encode_button,
 )
@@ -106,6 +107,25 @@ class Telegram:
             status = response.status_code
             permanent = 400 <= status < 500 and status not in (408, 429)
             raise ChannelError(f"telegram sendVoice answered {status}", permanent=permanent)
+
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        if not text or len(text) > MAX_TEXT:
+            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+        check_list_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES, list_button=list_button)
+        keyboard = [
+            [{"text": button.label, "callback_data": encode_button(button)}] for button in buttons
+        ]
+        await self._call(
+            "sendMessage",
+            {
+                "chat_id": _chat_id(number),
+                "text": text,
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+            SEND_TIMEOUT,
+        )
 
     async def download_audio(
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES

@@ -40,6 +40,7 @@ from ordr.bot.channel import (
     MAX_BUTTON_BODY,
     ChannelError,
     check_buttons,
+    check_list_buttons,
     decode_button,
     encode_button,
 )
@@ -214,6 +215,23 @@ class Console:
                 "a button message body is empty or over 1024 characters", permanent=True
             )
         check_buttons(buttons, id_bytes=BUTTON_ID_BYTES)
+        self._put(
+            number,
+            {
+                "kind": "buttons",
+                "text": text,
+                "buttons": [{"id": encode_button(b), "label": b.label} for b in buttons],
+            },
+        )
+
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        if not text or len(text) > MAX_BUTTON_BODY:
+            raise ChannelError(
+                "a list message body is empty or over 1024 characters", permanent=True
+            )
+        check_list_buttons(buttons, id_bytes=BUTTON_ID_BYTES, list_button=list_button)
         self._put(
             number,
             {

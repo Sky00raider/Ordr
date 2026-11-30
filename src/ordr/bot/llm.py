@@ -49,7 +49,42 @@ MAX_REPLY_CHARS = 300
 MAX_TOKENS = 16000
 IDLE_SECONDS = 30 * 60  # a conversation untouched this long starts again
 MAX_HISTORY = 80
+MAX_QUESTION_ROUNDS = 2
+MIN_CHOICE_OPTIONS = 1
+MAX_CHOICE_OPTIONS = 9
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+ChoiceCreator = Callable[[str, str, list[dict[str, str]]], Awaitable[dict[str, Any]]]
+
+ASK_CHOICE_TOOL: dict[str, Any] = {
+    "name": "ask_choice",
+    "description": (
+        "Ask the parent to tap one of 1 to 9 products from search_products results. "
+        "Labels are written by Ordr from store data."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "question": {"type": "string"},
+            "options": {
+                "type": "array",
+                "minItems": MIN_CHOICE_OPTIONS,
+                "maxItems": MAX_CHOICE_OPTIONS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "sku_id": {"type": "string"},
+                        "spin_id": {"type": "string"},
+                    },
+                    "required": ["sku_id", "spin_id"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        "required": ["question", "options"],
+        "additionalProperties": False,
+    },
+}
 
 SYSTEM = """\
 You help one parent order groceries and household essentials from a store, through Ordr. \
@@ -77,6 +112,8 @@ Offer the closest in-stock option from search results and ask.
 - If the request is unclear (more than one sensible product, size or brand, and no usual mark \
 settles it), do not guess. Ask about all unclear items together in ONE short question, in the \
 language the parent wrote, at most 300 characters. Use words the parent used for the products.
+- If the ask_choice tool is available and 1 to 9 search results fit an unclear item, call \
+ask_choice with their exact sku_id and spin_id values instead of listing options in text.
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
@@ -132,6 +169,7 @@ class _Conversation:
     # The order this conversation made, until it ends. Kept when the history is cut, so the
     # model still gets the current items from the gate.
     mandate_id: str | None = None
+    question_rounds: int = 0
 
 
 @dataclass
@@ -141,6 +179,8 @@ class _Outcome:
     text: str | None
     commit: list[Any] | None  # history to keep, or None to keep the old one
     blocked: str | None = None  # why a question was not sent ("digits", "link", ...)
+    reset: bool = False
+    asked: bool = False
 
 
 def clip_question(text: str) -> str | None:
@@ -168,6 +208,7 @@ class Llm:
         lang: str,
         clock: Callable[[], float] = time.monotonic,
         report: Callable[[str, str], Awaitable[None]] | None = None,
+        create_choice: ChoiceCreator | None = None,
     ) -> None:
         """`report(number, why)` writes a `question_blocked` audit row. Optional, never raises
         into the turn."""
@@ -177,6 +218,7 @@ class Llm:
         self.tools_for = tools_for
         self.lang = lang
         self.clock = clock
+        self.create_choice = create_choice
         self._conversations: dict[str, _Conversation] = {}
 
     # ----- public -----------------------------------------------------------------------
@@ -203,10 +245,22 @@ class Llm:
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
             return texts.pick(texts.TRY_AGAIN, lang)
-        if outcome.commit is not None:
+        if outcome.reset:
+            conv.messages = []
+            conv.mandate_id = None
+            conv.question_rounds = 0
+        elif outcome.commit is not None:
             # A cut could leave a tool result without its tool call, so a long one starts again.
             # The order itself is kept (`mandate_id`): its items come back in the next note.
-            conv.messages = outcome.commit if len(outcome.commit) <= MAX_HISTORY else []
+            if len(outcome.commit) <= MAX_HISTORY:
+                conv.messages = outcome.commit
+                if outcome.asked:
+                    conv.question_rounds += 1
+            else:
+                conv.messages = []
+                conv.question_rounds = 0
+        elif outcome.asked:
+            conv.question_rounds += 1
         conv.last_used = self.clock()
         if outcome.blocked is not None and self.report is not None:
             try:
@@ -241,6 +295,8 @@ class Llm:
             definitions = await tools.list_tools()
             allowed = {tool["name"] for tool in definitions}
             model_tools = [_strict(tool) for tool in definitions]
+            if self.create_choice is not None:
+                model_tools.append(ASK_CHOICE_TOOL)
             for _ in range(MAX_ROUNDS):
                 response = await self.client.beta.messages.create(
                     model=self.model,
@@ -259,12 +315,56 @@ class Llm:
                 if response.stop_reason == "tool_use" and calls:
                     # Keep the model's turn exactly as it came, thinking blocks included.
                     messages.append({"role": "assistant", "content": response.content})
+                    choice_call = (
+                        next((c for c in calls if c.name == "ask_choice"), None)
+                        if self.create_choice is not None
+                        else None
+                    )
+                    if choice_call is not None:
+                        if conv.question_rounds >= MAX_QUESTION_ROUNDS:
+                            return _Outcome(
+                                texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True
+                            )
+                        status, detail = await self._run_ask_choice(number, choice_call)
+                        if status == "ok":
+                            # Close every tool_use in this turn so history stays valid.
+                            results = [
+                                {
+                                    "type": "tool_result",
+                                    "tool_use_id": c.id,
+                                    "content": json.dumps({"status": "choice_shown"})
+                                    if c.id == choice_call.id
+                                    else json.dumps({"error": "ask_choice ended this turn"}),
+                                    "is_error": c.id != choice_call.id,
+                                }
+                                for c in calls
+                            ]
+                            messages.append({"role": "user", "content": results})
+                            return _Outcome(None, messages, asked=True)
+                        if status == "blocked_local":
+                            return _Outcome(
+                                texts.pick(texts.NOT_UNDERSTOOD, lang), None, blocked=detail
+                            )
+                        if status == "blocked_gate":
+                            return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), None)
+                        results = [
+                            {
+                                "type": "tool_result",
+                                "tool_use_id": c.id,
+                                "content": json.dumps({"error": detail or "bad_choice"}),
+                                "is_error": True,
+                            }
+                            for c in calls
+                        ]
+                        messages.append({"role": "user", "content": results})
+                        continue
                     results, prepared, failure = await self._run_tools(tools, allowed, calls)
                     messages.append({"role": "user", "content": results})
                     if prepared is not None:
                         # The gate sends the read-back. The model's words are dropped. The
                         # conversation stays, so the asker can still change this order.
                         conv.mandate_id = prepared
+                        conv.question_rounds = 0
                         return _Outcome(None, messages)
                     if failure is not None:
                         return _Outcome(texts.prepare_failed(failure, lang), messages)
@@ -284,8 +384,47 @@ class Llm:
                     log.warning("question blocked: %s", problem)
                     fixed = texts.pick(texts.NOT_UNDERSTOOD, lang)
                     return _Outcome(fixed, None, blocked=problem)
-                return _Outcome(reply, messages)
+                if conv.question_rounds >= MAX_QUESTION_ROUNDS:
+                    return _Outcome(texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True)
+                return _Outcome(reply, messages, asked=True)
         return again  # too many rounds
+
+    async def _run_ask_choice(self, number: str, call: Any) -> tuple[str, str | None]:
+        assert self.create_choice is not None
+        args = _arguments(call.input)
+        question = clip_question(str(args.get("question") or ""))
+        if not question:
+            return "tool_error", "question must be a short question ending with ?"
+        problem = question_problem(question)
+        if problem is not None:
+            log.warning("choice question blocked: %s", problem)
+            return "blocked_local", problem
+        raw_options = args.get("options")
+        if not isinstance(raw_options, list) or not (
+            MIN_CHOICE_OPTIONS <= len(raw_options) <= MAX_CHOICE_OPTIONS
+        ):
+            return "tool_error", "options must have 1 to 9 items"
+        clean: list[dict[str, str]] = []
+        seen_ids: set[tuple[str, str]] = set()
+        for opt in raw_options:
+            if not isinstance(opt, dict):
+                return "tool_error", "each option must be an object"
+            sku = opt.get("sku_id")
+            spin = opt.get("spin_id")
+            if not isinstance(sku, str) or not sku or not isinstance(spin, str) or not spin:
+                return "tool_error", "each option needs sku_id and spin_id"
+            pair = (sku, spin)
+            if pair in seen_ids:
+                return "tool_error", "duplicate option"
+            seen_ids.add(pair)
+            clean.append({"sku_id": sku, "spin_id": spin})
+        res = await self.create_choice(number, question, clean)
+        if isinstance(res, dict) and res.get("ok"):
+            return "ok", None
+        code = str(res.get("code") if isinstance(res, dict) else "internal")
+        if code in ("question_blocked", "bad_question"):
+            return "blocked_gate", code
+        return "tool_error", code
 
     async def _current_order(self, tools: Tools, conv: _Conversation) -> str | None:
         """The note on this conversation's order, from the gate. If the order has ended, or the
@@ -300,7 +439,11 @@ class Llm:
             state = None
         items = data.get("items")
         if state is None or state not in TRANSITIONS or not isinstance(items, list):
-            conv.messages, conv.mandate_id = [], None  # ended, or unknown: start again
+            conv.messages, conv.mandate_id, conv.question_rounds = (
+                [],
+                None,
+                0,
+            )  # ended, or unknown: start again
             return None
         order = {"state": state.value, "can_change": state in CHANGEABLE, "items": items}
         return NOTE_HEAD + json.dumps({"current_order": order}, ensure_ascii=False)

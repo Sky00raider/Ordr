@@ -155,3 +155,52 @@ async def test_outbox_speaks_before_buttons_when_speak_true_and_falls_back_on_tt
     assert await outbox.tick() is True
     assert channel.texts(PARENT)[-1] == "Order is in line."
     assert 3 in gate.acked
+
+
+async def test_outbox_routes_more_than_three_buttons_to_send_list():
+    from bot_fakes import FakeChannel, FakeGate, row
+
+    from ordr.bot.outbox import Outbox
+
+    gate = FakeGate()
+    channel = FakeChannel()
+    prompt_id = "r" * 32
+    gate.rows = [
+        row(
+            1,
+            KID,
+            "Choose who to remove:",
+            buttons=[
+                {
+                    "action": "remove_member",
+                    "ref": prompt_id,
+                    "label": f"❌ {i + 1}. A",
+                    "option": i,
+                }
+                for i in range(4)
+            ],
+            kind="remove_choose",
+        )
+    ]
+    assert await Outbox(gate, channel).tick() is True
+    assert channel.sent[0][0] == "list"
+    assert len(channel.sent[0][3]) == 4
+
+
+async def test_outbox_routes_choice_ask_with_four_or_more_buttons_to_send_list():
+    from bot_fakes import PARENT, FakeChannel, FakeGate, row
+
+    from ordr.bot.outbox import Outbox
+
+    gate = FakeGate()
+    channel = FakeChannel()
+    prompt_id = "c" * 32
+    buttons = [
+        {"action": "pick", "ref": prompt_id, "label": f"Nandini Milk Pack {i}", "option": i}
+        for i in range(4)
+    ]
+    buttons.append({"action": "say_again", "ref": prompt_id, "label": "🎤 Say again"})
+    gate.rows = [row(1, PARENT, "Which milk?", buttons=buttons, kind="choice_ask")]
+    assert await Outbox(gate, channel).tick() is True
+    assert channel.sent[0][0] == "list"
+    assert len(channel.sent[0][3]) == 5

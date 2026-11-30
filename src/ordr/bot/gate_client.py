@@ -38,6 +38,10 @@ class GateApi(Protocol):
 
     async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]: ...
 
+    async def create_choice(
+        self, number: str, question: str, options: list[dict[str, str]]
+    ) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -128,6 +132,19 @@ class HttpGate:
         if not isinstance(found, dict):
             raise GateUnavailable("reorder answer was not usable")
         return found
+
+    async def create_choice(
+        self, number: str, question: str, options: list[dict[str, str]]
+    ) -> dict[str, Any]:
+        """Ask the gate to create and queue a choice prompt from search result item IDs."""
+        return _json(
+            await self._request(
+                "POST",
+                "/choice",
+                number=number,
+                json={"question": question, "options": options},
+            )
+        )
 
     async def close(self) -> None:
         await self._client.aclose()

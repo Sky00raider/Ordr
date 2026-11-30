@@ -469,6 +469,42 @@ async def test_pipeline_speaks_stale_and_gate_down_errors_for_voice_on_asker(see
     assert tts.calls[-1] == (texts.GATE_DOWN["en"], "en")
 
 
+async def test_pick_press_passes_gate_sentence_and_say_again_keeps_conversation(seen):
+    llm = FakeReplier(answer=None)
+    gate = FakeGate()
+    sentence = "The asker chose: Nandini Toned Milk, 500 ml, sku s1, spin p1."
+    gate.act_result = {"ok": True, "code": "picked", "sentence": sentence}
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
+
+    await pipeline.handle(
+        Incoming(message_id="pk1", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
+    )
+    assert llm.calls == [(PARENT, sentence)]
+
+    gate.act_result = {"ok": True, "code": "say_again"}
+    await pipeline.handle(
+        Incoming(message_id="sa1", number=PARENT, action=Action.SAY_AGAIN, ref="c" * 32)
+    )
+    assert channel.texts(PARENT) == [texts.SAY_IT_AGAIN["en"]]
+
+
+@pytest.mark.parametrize("code", ["expired", "not_current", "not_found"])
+async def test_choice_refusal_is_silent_and_never_reaches_model(seen, code):
+    gate = FakeGate()
+    gate.act_result = {"ok": False, "code": code}
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier())
+
+    await pipeline.handle(
+        Incoming(message_id=f"pk_{code}", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
+    )
+    await pipeline.handle(
+        Incoming(message_id=f"sa_{code}", number=PARENT, action=Action.SAY_AGAIN, ref="c" * 32)
+    )
+    assert channel.sent == []
+
+
 async def test_parent_voice_note_transcribes_sends_i_heard_and_calls_llm(seen):
     from bot_fakes import FakeTranscriber
 

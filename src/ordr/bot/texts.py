@@ -47,6 +47,18 @@ GATE_DOWN = {
     "en": "I cannot reach Ordr right now. Nothing was ordered. Please try again in a minute.",
     "kn": "ಈಗ Ordr ಸಿಗುತ್ತಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
 }
+SAY_ORDER_AGAIN = {
+    "en": "Please say the order again.",
+    "kn": "ದಯವಿಟ್ಟು ಆರ್ಡರ್ ಅನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
+}
+SAY_IT_AGAIN = {
+    "en": "Please say it again.",
+    "kn": "ದಯವಿಟ್ಟು ಮತ್ತೆ ಹೇಳಿ.",
+}
+LIST_BUTTON = {
+    "en": "Choose",
+    "kn": "ಆಯ್ಕೆಮಾಡಿ",
+}
 
 # Words that ask for the settings buttons. Exact, after trimming and lower case. The word only
 # shows the buttons: nothing changes until the member taps one (rule 2).

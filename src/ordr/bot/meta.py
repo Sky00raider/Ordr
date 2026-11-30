@@ -23,6 +23,7 @@ from ordr.bot.channel import (
     AudioTooLarge,
     ChannelError,
     check_buttons,
+    check_list_buttons,
     decode_button,
     encode_button,
 )
@@ -36,6 +37,7 @@ GRAPH = "https://graph.facebook.com/v27.0"
 SEND_TIMEOUT = 15.0
 MAX_TEXT = 4096
 BUTTON_ID_BYTES = 256
+LIST_ID_BYTES = 200
 SIGNATURE_HEADER = "x-hub-signature-256"
 
 
@@ -196,6 +198,37 @@ class Meta:
             raise ChannelError("meta media upload returned no id")
         await self._send({"to": number, "type": "audio", "audio": {"id": media_id, "voice": True}})
 
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        if not text or len(text) > MAX_BUTTON_BODY:
+            raise ChannelError(
+                "a list message body is empty or over 1024 characters", permanent=True
+            )
+        check_list_buttons(buttons, id_bytes=LIST_ID_BYTES, list_button=list_button)
+        await self._send(
+            {
+                "to": number,
+                "type": "interactive",
+                "interactive": {
+                    "type": "list",
+                    "body": {"text": text},
+                    "action": {
+                        "button": list_button,
+                        "sections": [
+                            {
+                                "title": list_button,
+                                "rows": [
+                                    {"id": encode_button(button), "title": button.label}
+                                    for button in buttons
+                                ],
+                            }
+                        ],
+                    },
+                },
+            }
+        )
+
     async def download_audio(
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
     ) -> tuple[bytes, str]:
@@ -307,9 +340,8 @@ def _incoming(message: Any) -> Incoming | None:
         )
     elif kind == "interactive":
         interactive = message.get("interactive") or {}
-        reply = (
-            interactive.get("button_reply") if interactive.get("type") == "button_reply" else None
-        )
+        itype = interactive.get("type")
+        reply = interactive.get(itype) if itype in ("button_reply", "list_reply") else None
         decoded = (
             decode_button(reply["id"])
             if isinstance(reply, dict) and isinstance(reply.get("id"), str)

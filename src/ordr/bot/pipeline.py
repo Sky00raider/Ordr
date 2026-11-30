@@ -31,7 +31,7 @@ import logging
 from typing import Protocol
 
 from ordr.bot import texts
-from ordr.bot.channel import AudioTooLarge, ChannelError
+from ordr.bot.channel import AudioTooLarge, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.llm import reorder_note
 from ordr.bot.seen import SeenStore
@@ -43,7 +43,7 @@ from ordr.bot.speech import (
     ogg_opus_duration,
 )
 from ordr.bot.tts import Speaker, TtsError, spoken_text
-from ordr.contracts import Button, Channel, Incoming
+from ordr.contracts import Action, Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
 
@@ -156,7 +156,24 @@ class Pipeline:
             # never logged, never kept here. If it is lost, the asker asks for a new key.
             await self._say(number, once)
         if isinstance(result, dict) and result.get("ok"):
-            return  # the gate writes what comes next into its outbox
+            if inc.action is Action.PICK:
+                sentence = result.get("sentence")
+                if isinstance(sentence, str) and sentence.strip():
+                    async with self._locks.setdefault(number, asyncio.Lock()):
+                        await self._model(number, sentence, lang, speak=speak)
+            elif inc.action is Action.SAY_AGAIN:
+                if code == "say_again":
+                    async with self._locks.setdefault(number, asyncio.Lock()):
+                        await self._say(
+                            number, texts.pick(texts.SAY_IT_AGAIN, lang), lang=lang, speak=speak
+                        )
+            return  # otherwise the gate writes what comes next into its outbox
+        if inc.action in (Action.PICK, Action.SAY_AGAIN) and code in (
+            "expired",
+            "not_current",
+            "not_found",
+        ):
+            return
         if code in STALE_CODES:
             await self._say(number, texts.pick(texts.BUTTON_STALE, lang), lang=lang, speak=speak)
         elif code == "error":
@@ -330,7 +347,11 @@ class Pipeline:
             except (TtsError, ChannelError) as exc:
                 log.warning("voice note skipped: %s", type(exc).__name__)
         try:
-            if buttons:
+            if buttons and needs_list(buttons):
+                await self.channel.send_list(
+                    number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
+                )
+            elif buttons:
                 await self.channel.send_buttons(number, text, buttons)
             else:
                 await self.channel.send_text(number, text)

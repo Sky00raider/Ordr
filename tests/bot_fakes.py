@@ -60,6 +60,12 @@ class FakeChannel:
         self.voices.append((number, audio, audio_type))
         self.sent.append(("voice", number, audio_type, None))
 
+    async def send_list(
+        self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
+    ) -> None:
+        self._maybe_fail(number)
+        self.sent.append(("list", number, text, list(buttons)))
+
     async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
         self.downloads.append(media_id)
         if self.download_error is not None:
@@ -150,6 +156,8 @@ class FakeGate:
         self.ask_error = False
         self.commands: list[tuple[str, str | None, str | None]] = []
         self.command_code = "not_command"
+        self.choices: list[tuple[str, str, list[dict[str, str]]]] = []
+        self.choice_result: dict[str, Any] | None = None
         self.reorders: list[tuple[str, bool]] = []
         self.reorder_result: dict[str, Any] = {
             "ok": True,
@@ -199,6 +207,18 @@ class FakeGate:
     ) -> dict[str, Any]:
         self.commands.append((number, text, contact))
         return {"ok": self.command_code != "not_command", "code": self.command_code}
+
+    async def create_choice(
+        self, number: str, question: str, options: list[dict[str, str]]
+    ) -> dict[str, Any]:
+        self.choices.append((number, question, list(options)))
+        if self.choice_result is not None:
+            return self.choice_result
+        return {
+            "ok": True,
+            "code": "asked",
+            "prompt_id": "c" * 32,
+        }
 
     async def event(self, number: str, event: str, why: str) -> None:
         self.events.append((number, event, why))

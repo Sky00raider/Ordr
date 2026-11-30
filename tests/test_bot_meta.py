@@ -183,7 +183,8 @@ async def test_meta_parses_a_button_reply_as_a_press_and_never_as_text():
         **reply,
         "interactive": {"type": "list_reply", "list_reply": {"id": f"approve:{MANDATE}"}},
     }
-    assert await meta_client().parse(wa_payload([lst])) == []
+    (lst_got,) = await meta_client().parse(wa_payload([lst]))
+    assert (lst_got.action, lst_got.ref) == (Action.APPROVE, MANDATE)
 
 
 async def test_meta_parses_a_voice_note_and_drops_other_types():
@@ -326,3 +327,54 @@ async def test_meta_send_voice_uploads_media_and_sends_voice_message():
         await meta.send_voice(PARENT, b"", "audio/ogg")
     with pytest.raises(ChannelError):
         await meta.send_voice(PARENT, b"x" * (6 * 1024 * 1024), "audio/ogg")
+
+
+async def test_meta_parses_list_reply_and_sends_interactive_list():
+    prompt_id = "p" * 32
+    payload = wa_payload(
+        [
+            {
+                "from": PARENT,
+                "id": "wamid.L1",
+                "type": "interactive",
+                "interactive": {
+                    "type": "list_reply",
+                    "list_reply": {"id": f"pick:{prompt_id}:2", "title": "Option 3"},
+                },
+            },
+            {
+                "from": PARENT,
+                "id": "wamid.L2",
+                "type": "interactive",
+                "interactive": {
+                    "type": "list_reply",
+                    "list_reply": {"id": f"say_again:{prompt_id}", "title": "🎤 Say again"},
+                },
+            },
+        ]
+    )
+    got = await meta_client().parse(payload)
+    assert [(i.action, i.ref, i.option) for i in got] == [
+        (Action.PICK, prompt_id, 2),
+        (Action.SAY_AGAIN, prompt_id, None),
+    ]
+
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(json.loads(request.content))
+        return httpx.Response(200)
+
+    meta = meta_client(handler)
+    rows = [Button(Action.PICK, prompt_id, f"Milk {i}", i) for i in range(4)]
+    await meta.send_list(PARENT, "Which milk?", rows, list_button="Choose")
+    assert sent[0]["interactive"]["type"] == "list"
+    assert sent[0]["interactive"]["action"]["button"] == "Choose"
+    assert len(sent[0]["interactive"]["action"]["sections"][0]["rows"]) == 4
+
+    with pytest.raises(ChannelError):
+        await meta.send_list(
+            PARENT, "x", [Button(Action.PICK, prompt_id, f"M{i}", i) for i in range(11)]
+        )
+    with pytest.raises(ChannelError):
+        await meta.send_list(PARENT, "x", [Button(Action.PICK, prompt_id, "M" * 25, 0)])
