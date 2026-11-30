@@ -48,6 +48,22 @@ MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
 MAX_HELD = 3  # the most held orders a card can count, as gate.db.MAX_HELD
 MAX_ORDER_ID = 40  # characters, checked when checkout answers
+MAX_STORE_URL = 200  # characters of STORE_APP_URL, checked at start
+
+
+def store_url_problem(url: str) -> str | None:
+    """Why STORE_APP_URL cannot be used as the Open in store link, or None. Empty is allowed:
+    it means no Open in store button. The link is written by code from settings, never by the
+    model, and is shown as it is."""
+    if url == "":
+        return None
+    if url != url.strip() or any(c.isspace() for c in url):
+        return "has spaces"
+    if len(url) > MAX_STORE_URL:
+        return f"longer than {MAX_STORE_URL} characters"
+    if not url.lower().startswith(("http://", "https://")) or len(url.split("://", 1)[1]) < 1:
+        return "not an http or https link"
+    return None
 
 
 class MissingTemplate(KeyError):
@@ -105,6 +121,23 @@ T: dict[str, dict[str, str]] = {
         "want two. {reject} cancels it.",
         "card_close": "{approve} places the order at the store. You then pay by UPI. {reject} "
         "cancels it.",
+        # With the Open in store button (STORE_APP_URL set). Short, so 12 items still fit. A
+        # duplicate's card keeps dup_kid: the button label says what it does.
+        "card_close_store": "{approve}: order now, then pay by UPI. {open}: change it in the "
+        "store app. {reject}: cancel.",
+        # Open in store (PRD v1.4.2 s. 5). Ordr does not place the order on this path.
+        "handoff_ready": "Your store cart has this order, ready for you. Open the store app to "
+        "change it and pay there:",
+        "handoff_differs": "Your store cart is not exactly the confirmed list: {why}. It is not "
+        "ready. Check it in the store app before you pay:",
+        "handoff_not_ordr": "Ordr will not place this order. You check out in the store app.",
+        "handoff_warn": "Your store cart is not the list your family confirmed. {fill} replaces "
+        "the whole cart with that list. {cancel} keeps your cart as it is.",
+        "handoff_cancelled": "Cancelled. Your store cart was not changed. The order card above "
+        "still works.",
+        "handoff_failed": "The store did not answer properly. Nothing was ordered. Please try "
+        "again in a minute.",
+        "handed_off": "{approver} will finish this order in the store app. Ordr will not place it.",
         "rejected_parent": "Your family rejected this order. Nothing was ordered.",
         "rejected_kid": "You rejected this order. Nothing was ordered.",
         "stopped_parent": "Stopped. Nothing was ordered.",
@@ -204,6 +237,18 @@ T: dict[str, dict[str, str]] = {
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
         "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ. "
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
+        "card_close_store": "{approve}: ಈಗ ಆರ್ಡರ್, ನಂತರ UPI ಪಾವತಿ. {open}: ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಿಸಿ. "
+        "{reject}: ರದ್ದು.",
+        "handoff_ready": "ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಸಿದ್ಧವಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಮತ್ತು ಪಾವತಿಸಲು ಅಂಗಡಿ ಆ್ಯಪ್ ತೆರೆಯಿರಿ:",
+        "handoff_differs": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಸರಿಯಾಗಿ ಇಲ್ಲ: {why}. ಇದು ಇನ್ನೂ "
+        "ಸಿದ್ಧವಾಗಿಲ್ಲ. ಪಾವತಿಸುವ ಮೊದಲು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೋಡಿ:",
+        "handoff_not_ordr": "ಈ ಆರ್ಡರ್ ಅನ್ನು Ordr ಮಾಡುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೀವೇ ಪಾವತಿಸಿ.",
+        "handoff_warn": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಇಲ್ಲ. {fill} ಒತ್ತಿದರೆ ಇಡೀ "
+        "ಕಾರ್ಟ್ ಆ ಪಟ್ಟಿಯಿಂದ ಬದಲಾಗುತ್ತದೆ. ಕಾರ್ಟ್ ಹಾಗೆಯೇ ಇರಿಸಲು {cancel} ಒತ್ತಿ.",
+        "handoff_cancelled": "ರದ್ದುಮಾಡಲಾಗಿದೆ. ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಬದಲಾಗಿಲ್ಲ. ಮೇಲಿನ ಆರ್ಡರ್ ಕಾರ್ಡ್ ಇನ್ನೂ ಕೆಲಸ ಮಾಡುತ್ತದೆ.",
+        "handoff_failed": "ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+        "handed_off": "{approver} ಅವರು ಈ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಪೂರ್ಣಗೊಳಿಸುತ್ತಾರೆ. Ordr "
+        "ಇದನ್ನು ಆರ್ಡರ್ ಮಾಡುವುದಿಲ್ಲ.",
         "rejected_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "rejected_kid": "ನೀವು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
@@ -396,6 +441,34 @@ BLOCKED: dict[str, dict[str, str]] = {
     },
 }
 
+# handoff_differs: why the store cart is not the confirmed list -> {lang: text}. The reasons
+# are the ones `service.compare_cart` can give.
+HANDOFF_WHY: dict[str, dict[str, str]] = {
+    "item_dropped": {"en": "an item is missing", "kn": "ಒಂದು ವಸ್ತು ಇಲ್ಲ"},
+    "quantity_reduced": {
+        "en": "a quantity is lower",
+        "kn": "ಒಂದು ವಸ್ತುವಿನ ಪ್ರಮಾಣ ಕಡಿಮೆ ಇದೆ",
+    },
+    "quantity_changed": {
+        "en": "a quantity is different",
+        "kn": "ಒಂದು ವಸ್ತುವಿನ ಪ್ರಮಾಣ ಬೇರೆ ಇದೆ",
+    },
+    "extra_item": {"en": "there is an extra item", "kn": "ಹೆಚ್ಚುವರಿ ವಸ್ತು ಇದೆ"},
+    "wrong_address": {
+        "en": "the delivery address is different",
+        "kn": "ತಲುಪಿಸುವ ವಿಳಾಸ ಬೇರೆ ಇದೆ",
+    },
+    "wrong_address_text": {
+        "en": "the delivery address is different",
+        "kn": "ತಲುಪಿಸುವ ವಿಳಾಸ ಬೇರೆ ಇದೆ",
+    },
+    "out_of_stock": {"en": "an item is out of stock", "kn": "ಒಂದು ವಸ್ತು ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ"},
+    "not_serviceable": {
+        "en": "the store cannot deliver now",
+        "kn": "ಅಂಗಡಿ ಈಗ ತಲುಪಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ",
+    },
+}
+
 # The language question is shown in both languages, whatever the reader has now: they may be
 # choosing because they cannot read the current one.
 CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
@@ -422,6 +495,12 @@ FRESH_ORDER_KINDS = (
     "receipt",
     "unpaid",
     "needs_review",
+    "handoff_ready",
+    "handoff_differs",
+    "handoff_warn",
+    "handoff_cancelled",
+    "handoff_failed",
+    "handed_off",
 )
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
@@ -441,6 +520,12 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "receipt": BOTH,
     "unpaid": BOTH,
     "needs_review": BOTH,
+    "handoff_ready": frozenset({Role.KID}),
+    "handoff_differs": frozenset({Role.KID}),
+    "handoff_warn": frozenset({Role.KID}),
+    "handoff_cancelled": frozenset({Role.KID}),
+    "handoff_failed": frozenset({Role.KID}),
+    "handed_off": frozenset({Role.PARENT}),
     "choose_lang": BOTH,
     "lang_set": BOTH,
     "choose_voice": BOTH,
@@ -678,8 +763,55 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     if waiting:
         key = "card_waiting_one" if waiting == 1 else "card_waiting_many"
         draft.mid.append(_t(lang, key, n=waiting))
-    draft.end.append(_t(lang, "dup_kid" if dup else "card_close", **labels))
+    close = "dup_kid" if dup else "card_close"
+    # With Open in store, the usual card's text names it too. A duplicate's card keeps its
+    # warning, which leaves no room: the button label says what it does.
+    if not dup and Action.OPEN_IN_STORE.value in (p.get("buttons") or ()):
+        close = "card_close_store"
+        labels["open"] = label(Action.OPEN_IN_STORE, lang)
+    draft.end.append(_t(lang, close, **labels))
     return draft, [Action.APPROVE, Action.REJECT]
+
+
+def _store_url(p: Mapping[str, Any]) -> str:
+    """The Open in store link from the payload, written there by code from STORE_APP_URL."""
+    url = p.get("url")
+    if not isinstance(url, str) or not url or store_url_problem(url) is not None:
+        raise ValueError("url must be a usable http or https link")
+    return url
+
+
+def _with_link(text: str, p: Mapping[str, Any], lang: str) -> _Draft:
+    """The text, then the link as a paragraph of its own, then "Ordr will not place it"."""
+    return _Draft(
+        head=text, items=[], mid=[_store_url(p)], address=None, end=[_t(lang, "handoff_not_ordr")]
+    )
+
+
+def _handoff_ready(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _with_link(_t(lang, "handoff_ready"), p, lang), []
+
+
+def _handoff_differs(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    try:
+        why = HANDOFF_WHY[p["why"]][lang]
+    except KeyError as exc:
+        raise MissingTemplate(f"handoff_differs/{p.get('why')}/{lang}") from exc
+    return _with_link(_t(lang, "handoff_differs", why=why), p, lang), []
+
+
+def _handoff_warn(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "handoff_warn",
+        fill=label(Action.FILL_CART, lang),
+        cancel=label(Action.CANCEL_FILL, lang),
+    )
+    return _plain(text), [Action.FILL_CART, Action.CANCEL_FILL]
+
+
+def _handed_off(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "handed_off", approver=_name(p, "approver_label"))), []
 
 
 def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -934,6 +1066,12 @@ BUILDERS = {
     "receipt": _receipt,
     "unpaid": _unpaid,
     "needs_review": _needs_review,
+    "handoff_ready": _handoff_ready,
+    "handoff_differs": _handoff_differs,
+    "handoff_warn": _handoff_warn,
+    "handoff_cancelled": _fixed("handoff_cancelled"),
+    "handoff_failed": _fixed("handoff_failed"),
+    "handed_off": _handed_off,
     "choose_lang": _choose_lang,
     "lang_set": _lang_set,
     "choose_voice": _choose_voice,
@@ -1026,7 +1164,8 @@ def check_fits(
 ) -> None:
     """Raise MessageTooLong unless every message that shows this cart fits, worst case.
 
-    Worst case: every line marked usual, duplicate warning on, longest safe-phrase, asker label
+    Worst case: every line marked usual, duplicate warning on (and off, for the card, whose
+    usual close is longer), the Open in store button, longest safe-phrase, asker label
     and order ID allowed, and the paid total at the ceiling. Read-back, sent-to-kid, kid card
     (and its reminder) and payment, each in both languages. Call before the cart is accepted,
     so no card is ever shortened.
@@ -1048,11 +1187,15 @@ def check_fits(
         **card,
         "asker_label": "w" * MAX_ASKER_LABEL,
         "waiting": MAX_HELD,
-        "buttons": ["approve", "reject"],
+        # With Open in store: its sentence makes the card longest, whether STORE_APP_URL is set
+        # or not, so a cart accepted now still fits if the link is added later.
+        "buttons": ["approve", "open_in_store", "reject"],
     }
     for lang in LANGS:
-        render("kid_card", Role.KID, kid, lang=lang, phrase=phrase)
-        render("kid_card", Role.KID, {**kid, "reminder": True}, lang=lang, phrase=phrase)
+        for dup in (True, False):
+            shown = {**kid, "is_duplicate": dup}
+            render("kid_card", Role.KID, shown, lang=lang, phrase=phrase)
+            render("kid_card", Role.KID, {**shown, "reminder": True}, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
         "order_id": "9" * MAX_ORDER_ID,

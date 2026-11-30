@@ -71,7 +71,10 @@ def build_actions(
     settings = settings or Settings()
     gate = build_gate(settings, store=store, clock=clock)
     actions = Actions(
-        gate, upi or SimulatedUpi.for_store(settings.store_mcp_url), settings.server_key
+        gate,
+        upi or SimulatedUpi.for_store(settings.store_mcp_url),
+        settings.server_key,
+        settings.store_app_url,
     )
     recover_on_start(gate.db)
     return actions

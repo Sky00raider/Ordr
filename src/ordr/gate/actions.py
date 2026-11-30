@@ -38,6 +38,16 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
 - Approver reminder (PRD v1.5 s. 8): `sweep_reminders` sends one reminder per card, at most,
   and changes no state. Reorder: `reorder` is the bot's entry for "same as last time".
 
+- Open in store (N8, PRD v1.4.2 s. 5): only when STORE_APP_URL is set; else the card has no
+  such button. Ordr never places this order, so there is no checkout call, no cap and no
+  ceiling on this path. If the live cart is the confirmed list, the mandate is HANDED_OFF at
+  once. Otherwise HANDOFF_WARNED: nothing is written to the cart until the approver taps Fill
+  cart (rule 7); Cancel goes back to the card. After Fill, a cart that does not match is still
+  handed off, but the approver is told what differs and it is never called ready. The link is
+  STORE_APP_URL, written by code. HANDED_OFF pauses queue releases (as "Not now") until the
+  store cart is seen empty or 30 minutes pass, and the handed-off cart counts as the
+  approver's own, so the next order asks before replacing it.
+
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
 """
@@ -73,8 +83,14 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
-from ordr.gate.messages import LANGS, MAX_CHOICE_OPTIONS, MessageTooLong, render
-from ordr.gate.service import Gate, GateError, asker_label, caller_for
+from ordr.gate.messages import (
+    LANGS,
+    MAX_CHOICE_OPTIONS,
+    MessageTooLong,
+    render,
+    store_url_problem,
+)
+from ordr.gate.service import Gate, GateError, asker_label, caller_for, compare_cart
 from ordr.gate.store_client import (
     PENDING_PAYMENT,
     UPI,
@@ -120,6 +136,9 @@ OK_CODES = frozenset(
         "kept",
         "picked",
         "say_again",
+        "handed_off",
+        "handoff_warned",
+        "handoff_cancelled",
     }
 )
 # What a press that lost a race reports.
@@ -290,13 +309,19 @@ def _reorder_answer(code: str, **extra: Any) -> dict[str, Any]:
 
 
 class Actions:
-    def __init__(self, gate: Gate, upi: SimulatedUpi, server_key: str) -> None:
+    def __init__(
+        self, gate: Gate, upi: SimulatedUpi, server_key: str, store_app_url: str = ""
+    ) -> None:
         check_server_key(server_key)
+        if (problem := store_url_problem(store_app_url)) is not None:
+            raise ValueError(f"STORE_APP_URL: {problem}")
         self.gate = gate
         self.db = gate.db
         self.store = gate.store
         self.upi = upi
         self._key = server_key
+        # The store app's cart page for Open in store. Empty: the card has no such button.
+        self.store_app_url = store_app_url
         gate.before_prepare = self.sweep_payments
         self._handlers = {
             Action.CONFIRM: self._confirm,
@@ -308,10 +333,9 @@ class Actions:
             Action.REPLACE_CART: self._replace,
             Action.NOT_NOW: self._not_now,
             Action.REVIEWED: self._reviewed,
-            # Open in store is N8
-            Action.OPEN_IN_STORE: self._not_built,
-            Action.FILL_CART: self._not_built,
-            Action.CANCEL_FILL: self._not_built,
+            Action.OPEN_IN_STORE: self._open_in_store,
+            Action.FILL_CART: self._fill_for_handoff,
+            Action.CANCEL_FILL: self._cancel_fill,
         }
         assert set(self._handlers) == set(ACTION_ROLES)
         self._prompt_handlers: dict[PromptKind, PromptHandler] = {}
@@ -812,8 +836,10 @@ class Actions:
 
     # ----- before the kid approves -----------------------------------------------------
 
-    async def _not_built(self, mandate_id: str, by: str) -> str:
-        return "not_built"
+    def _card_buttons(self) -> list[str]:
+        """Approve and pay / Open in store / Reject. Open in store only with a store app link."""
+        middle = [Action.OPEN_IN_STORE.value] if self.store_app_url else []
+        return [Action.APPROVE.value, *middle, Action.REJECT.value]
 
     async def _confirm(self, mandate_id: str, by: str) -> str:
         now = self._now()
@@ -828,7 +854,7 @@ class Actions:
                 **card,
                 "asker_label": asker_label(conn, row["asker_id"]),
                 "waiting": gdb.held_count(conn, row["store_account"]),
-                "buttons": [Action.APPROVE.value, Action.REJECT.value],
+                "buttons": self._card_buttons(),
             }
             if not transition(
                 conn,
@@ -838,7 +864,6 @@ class Actions:
                 event="parent_confirmed",
                 data={"by": by},
                 outbox=[
-                    # No Open in store button until N8.
                     OutboxMsg(Role.KID, "kid_card", kid_card),
                     OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
                 ],
@@ -895,6 +920,128 @@ class Actions:
         with self.db.tx() as conn:
             done = gdb.mark_reviewed(conn, mandate_id, self._now())
         return "reviewed" if done else "not_current"
+
+    # ----- Open in store (N8, PRD v1.4.2 s. 5) ------------------------------------------
+    # Ordr never places this order: nothing here calls checkout, and caps and the ceiling do
+    # not apply. Store calls run under the account lock, outside any transaction.
+
+    async def _open_in_store(self, mandate_id: str, by: str) -> str:
+        """The approver wants to finish in the store app. Live cart is the confirmed list:
+        handed off now. Otherwise warn with Fill cart / Cancel and write nothing to the cart."""
+        if not self.store_app_url:
+            return "not_built"
+        async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if row["state"] != State.PARENT_CONFIRMED.value:
+                    return "not_current"
+                if gdb.expire_one(conn, row, self._now()):
+                    return "expired"
+            try:
+                live = await self.store.get_cart()
+            except StoreUnavailable:
+                with self.db.tx() as conn:
+                    enqueue(
+                        conn,
+                        row["household_id"],
+                        OutboxMsg(Role.KID, "handoff_failed", {"mandate_id": mandate_id}),
+                    )
+                return "store_error"
+            if live.lines and cart_hash(live, store=self.store.store_id) == row["cart_hash"]:
+                return self._hand_off(row, State.PARENT_CONFIRMED, live, by, filled=False)
+            return self._move(
+                mandate_id,
+                State.PARENT_CONFIRMED,
+                State.HANDOFF_WARNED,
+                "handoff_warned",
+                "handoff_warned",
+                data={
+                    "by": by,
+                    "live_items": [[ln.sku_id, ln.spin_id, ln.qty] for ln in live.lines],
+                },
+                tell={Role.KID: ("handoff_warn", {})},
+            )
+
+    async def _fill_for_handoff(self, mandate_id: str, by: str) -> str:
+        """The approver's Fill cart tap: the confirmed list replaces the whole store cart, then
+        it is read back. Handed off either way; "ready" only if it is exactly that list."""
+        if not self.store_app_url:
+            return "not_built"
+        async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if row["state"] != State.HANDOFF_WARNED.value:
+                    return "not_current"
+                if gdb.expire_one(conn, row, self._now()):
+                    return "expired"
+                household = gdb.get_household(conn, row["household_id"])
+            items = [tuple(i) for i in json.loads(row["cart_json"])["items"]]
+            try:
+                await self.store.update_cart(household["address_id"], items)
+                live = await self.store.get_cart()
+            except StoreUnavailable as exc:
+                # The cart may be half written. Back to the card: Approve re-reads it and
+                # refuses anything but the approved cart, with zero checkout calls.
+                return self._move(
+                    mandate_id,
+                    State.HANDOFF_WARNED,
+                    State.PARENT_CONFIRMED,
+                    "handoff_fill_failed",
+                    "store_error",
+                    data={"by": by, "detail": str(exc)},
+                    tell={Role.KID: ("handoff_failed", {})},
+                )
+            return self._hand_off(row, State.HANDOFF_WARNED, live, by, filled=True)
+
+    async def _cancel_fill(self, mandate_id: str, by: str) -> str:
+        """Cancel on the warning: the cart is untouched and the card works again."""
+        return self._move(
+            mandate_id,
+            State.HANDOFF_WARNED,
+            State.PARENT_CONFIRMED,
+            "handoff_cancelled",
+            "handoff_cancelled",
+            data={"by": by},
+            tell={Role.KID: ("handoff_cancelled", {})},
+        )
+
+    def _hand_off(self, row: sqlite3.Row, old: State, live: Cart, by: str, filled: bool) -> str:
+        """To HANDED_OFF, with the link. Releases pause in the same transaction, so the next
+        order does not take the cart the approver is checking out."""
+        now = self._now()
+        with self.db.tx() as conn:
+            household = gdb.get_household(conn, row["household_id"])
+            approver = gdb.approver_of(conn, row["household_id"])
+            confirmed = [
+                {"sku_id": sku, "spin_id": spin, "qty": qty}
+                for sku, spin, qty in json.loads(row["cart_json"])["items"]
+            ]
+            problem = compare_cart(confirmed, live, household)
+            link = {"url": self.store_app_url}
+            to_kid = (
+                OutboxMsg(Role.KID, "handoff_ready", link)
+                if problem is None
+                else OutboxMsg(Role.KID, "handoff_differs", {**link, "why": problem})
+            )
+            told = [to_kid]
+            if approver is not None:
+                told.append(
+                    OutboxMsg(Role.PARENT, "handed_off", {"approver_label": approver["label"]})
+                )
+            moved = transition(
+                conn,
+                row["id"],
+                old,
+                State.HANDED_OFF,
+                event="handed_off",
+                data={"by": by, "filled": filled, "ready": problem is None, "why": problem},
+                set_fields={"reason": "handed off to the store app"},
+                outbox=told,
+                now=now,
+            )
+            if moved:
+                gdb.pause_releases(conn, row["household_id"], row["store_account"], now)
+        return "handed_off" if moved else self._lost(row["id"])
 
     # ----- Approve ---------------------------------------------------------------------
 
@@ -1396,7 +1543,7 @@ class Actions:
                 **_card(row),
                 "mandate_id": mandate_id,
                 "asker_label": asker_label(conn, row["asker_id"]),
-                "buttons": [Action.APPROVE.value, Action.REJECT.value],
+                "buttons": self._card_buttons(),
                 "reminder": True,
             }
             enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))

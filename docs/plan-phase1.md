@@ -220,6 +220,15 @@ Rules: no tokens, numbers or recordings in git. Never tunnel port 8002 or the st
 full test suite before each PR.
 ```
 
+### Notes for Joel: Open in store (row 6, gate side done)
+- The gate links to one URL from `.env`: `STORE_APP_URL`. Give me the store app's cart page as a stable public URL (its own tunnel, never 8002). It must be `http` or `https`, no spaces, at most 200 characters. No login and no query values needed: the page shows the demo store account's cart.
+- When the approver taps 🛒 Open in store, the gate makes sure the store cart is exactly the confirmed list (filling it only after their 🛒 Fill cart tap), then sends the link. The approver edits and checks out in the app. Ordr places no order on this path.
+- The app must show the same cart `get_cart` returns, and checking out there must empty the cart: the gate waits for an empty cart (or 30 minutes) before the next asker's order takes it.
+- Test sheet lines: Open in store with the cart unchanged (link at once), after adding an item in the app (warning, Fill cart, link), Cancel (card works again), and checking out in the app with a second order waiting.
+
+### Notes for Arya: Open in store
+New outbox kinds, all code-written, with no bot change needed: `handoff_ready`, `handoff_differs` (both hold the link in the text), `handoff_warn` (🛒 Fill cart / ❌ Cancel, order buttons with the mandate_id), `handoff_cancelled`, `handoff_failed` (approver), and `handed_off` (asker, spoken for voice-on askers). The approver's card can have 3 buttons: Approve and pay, Open in store, Reject. Check that Meta and Telegram show the link as tappable.
+
 ## Checklist: Farzin
 No coding needed. Keep all audio and personal details in the team Drive, never in git.
 
@@ -242,7 +251,7 @@ No coding needed. Keep all audio and personal details in the team Drive, never i
 - [ ] Ideas for the store app name: 3 to 5, nothing that sounds like Swiggy, Zepto or Blinkit.
 
 **P3**
-- [ ] Kannada strings added during the build so far, check these first: card heading "{label} ಅವರಿಂದ ಆರ್ಡರ್", Replace question, Join / No and remove texts, "ಸೇರಿಸಿ", "ತೆಗೆದುಹಾಕಿ", "ಭಾಷೆ", "ಧ್ವನಿ", "(ಎಂದಿನದು)", the two duplicate warnings (`dup_parent`, `dup_kid`), the approver total line (`total_kid`), "ಮರೆತುಬಿಡಿ", "ಇರಲಿ", the four forget messages, the queue messages, the reminder heading "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್", "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ" (`still_waiting`), the "no paid order yet" text (`reorder_none`), the Kannada reorder phrases (`REORDER_PHRASES` in `src/ordr/bot/texts.py`: add what people really say), the tap-choice question footer (`choice_ask`) and the "please say the item again" text after an expired pick, and all button labels (`LABELS_KN` in `contracts.py`).
+- [ ] Kannada strings added during the build so far, check these first: card heading "{label} ಅವರಿಂದ ಆರ್ಡರ್", Replace question, Join / No and remove texts, "ಸೇರಿಸಿ", "ತೆಗೆದುಹಾಕಿ", "ಭಾಷೆ", "ಧ್ವನಿ", "(ಎಂದಿನದು)", the two duplicate warnings (`dup_parent`, `dup_kid`), the approver total line (`total_kid`), "ಮರೆತುಬಿಡಿ", "ಇರಲಿ", the four forget messages, the queue messages, the reminder heading "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್", "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ" (`still_waiting`), the "no paid order yet" text (`reorder_none`), the Kannada reorder phrases (`REORDER_PHRASES` in `src/ordr/bot/texts.py`: add what people really say), the tap-choice question footer (`choice_ask`) and the "please say the item again" text after an expired pick, the Open in store texts (`card_close_store`, `handoff_ready`, `handoff_differs`, `handoff_not_ordr`, `handoff_warn`, `handoff_cancelled`, `handoff_failed`, `handed_off`, and the reasons in `HANDOFF_WHY`; `card_close_store` is short on purpose so 12 items fit), and all button labels (`LABELS_KN` in `contracts.py`).
 - [ ] Kannada wording check: go through every Kannada message in `src/ordr/gate/messages.py` (Niranjan sends a list) with a native speaker. Mark anything unnatural, with a better version.
 
 **Last**

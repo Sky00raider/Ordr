@@ -40,6 +40,8 @@ The store and gate listen on this machine only. Only the bot's port 8003 (Meta o
 
 Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
 
+**Open in store.** Set `STORE_APP_URL` in `.env` to the demo store app's cart page, as the approver's phone reaches it (the store app's own tunnel, never 8002). The gate checks it at start: `http` or `https`, no spaces, at most 200 characters. Empty means the approver's card has only Approve and Reject.
+
 ### Household setup (once)
 
 People are not in `.env`. With the store running, make the household, its approver and its first askers:

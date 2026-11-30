@@ -960,11 +960,15 @@ async def test_replace_failure_returns_the_code(w):
     assert w.state(mandate_id) is State.ABORTED
 
 
-async def test_open_in_store_is_not_built(w):
+async def test_open_in_store_without_a_store_app_link_does_nothing(w):
+    """No STORE_APP_URL: no button on the card, and a forged press changes nothing."""
     mandate_id = await w.confirmed()
-    for action in ("open_in_store", "fill_cart", "cancel_fill"):
+    calls = len(w.calls)
+    for action in ("open_in_store", "fill_cart"):
         assert await w.press(action, mandate_id) == _refused("not_built")
+    assert await w.press("cancel_fill", mandate_id) == _refused("not_current")  # no warning
     assert w.state(mandate_id) is State.PARENT_CONFIRMED
+    assert len(w.calls) == calls  # not even a store read
 
 
 # ----- payment -------------------------------------------------------------------------------
