@@ -157,6 +157,9 @@ Niranjan reviews.
 ```
 
 ### Notes for Arya: changes already made in your folder
+
+**Your open PRs (30 Nov morning):** #26 (matching) is merged. #29 (tap choices) and #30 (voice out) have merge conflicts with main, so CI does not run on them. Do #30 first: `git merge origin/main`, fix conflicts, full `pytest`, push. Then #29: merge main again and apply the tap-choice contract below (the gate now sends the question and buttons). Main changed `llm.py`, `pipeline.py`, `gate_client.py` and the channel adapters since you branched.
+
 Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contracts.py`; each PR description lists the details.
 - **Members (#14):** the pipeline looks up every sender through `GET /internal/member` and routes by role. No fixed numbers in `.env`. `Llm.reply` takes `lang` per call. Presses still go straight to the gate; texts wait their turn per person.
 - **One `ref` per press (#15):** `mandate_id` is now `ref` everywhere. Order buttons carry the mandate_id, all others a prompt_id. Choice taps are `pick:{prompt_id}:{n}`. The gate holds choice prompts and resolves the pick; you need a small gate endpoint to create a choice prompt from the model's item IDs (Niranjan builds it when you start tap choices).
