@@ -249,7 +249,7 @@ def _join(
     if not gdb.join_member(conn, member_id):
         raise PromptRefused("not_current")
     lang = gdb.create_prompt(conn, member_id, PromptKind.LANG, {"then": "voice"})
-    gdb.enqueue_to(conn, member_id, "choose_lang", {"prompt_id": lang})
+    gdb.enqueue_to(conn, member_id, "choose_lang", {"prompt_id": lang, "onboarding": True})
     if approver is not None:
         gdb.enqueue_to(conn, approver["member_id"], "joined", body)
     return "joined", {}
@@ -686,6 +686,10 @@ class Actions:
                     return _result("not_command")
                 gdb.enqueue_to(conn, me, "add_cancelled", {})
             return _result("add_cancelled")
+        if _has_phone_digits(text):
+            # A typed number is never a name: it would show on every card. The prompt stays open.
+            self._tell(me, "add_bad_label")
+            return _result("add_bad_label")
         try:
             label = gdb.clean_label(text)
         except gdb.MemberError:
@@ -1698,6 +1702,11 @@ class Actions:
 
 # Words that cancel a pending "add" label prompt so the approver is never stuck.
 _CANCEL_ADD_WORDS = frozenset({"cancel", "stop", "no", "ನಿಲ್ಲಿಸಿ", "ಬೇಡ", "ರದ್ದು"})
+
+
+def _has_phone_digits(text: str) -> bool:
+    """True when text holds 7 or more digits: likely a phone number, never a name."""
+    return sum(ch.isdigit() for ch in text) >= 7
 
 
 def _looks_like_phone(text: str) -> bool:

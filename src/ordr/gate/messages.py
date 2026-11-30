@@ -174,11 +174,11 @@ T: dict[str, dict[str, str]] = {
         "Tap {on} or {off}.",
         "voice_on": "Voice notes are on. Each message also comes as a voice note.",
         "voice_off": "Text only. No voice notes.",
-        "voice_on_ready": "Voice preference saved (voice replies will turn on when voice-out is "
-        "enabled). You are all set!\n\nSend a voice note or message now with the groceries you "
+        "voice_on_ready": "Voice notes are on. Each message also comes as a voice note. You are "
+        "all set.\n\nSend a voice note or message now with the groceries you "
         'need, like: "2 packets of milk and 5 kg atta". {approver} will approve and pay before '
         "anything is ordered.",
-        "voice_off_ready": "Ordr will reply in text only. You are all set!\n\nSend a message or "
+        "voice_off_ready": "Ordr will reply in text only. You are all set.\n\nSend a message or "
         'voice note now with the groceries you need, like: "2 packets of milk and 5 kg atta". '
         "{approver} will approve and pay before anything is ordered.",
         "add_ask_contact": "To add someone, share their WhatsApp contact card here: tap + or the "
@@ -314,11 +314,11 @@ T: dict[str, dict[str, str]] = {
         "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಕೇಳಿಸಿಕೊಳ್ಳಲು ಬಯಸುವಿರಾ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
         "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
         "voice_off": "ಬರಹ ಮಾತ್ರ. ಧ್ವನಿ ಸಂದೇಶ ಇಲ್ಲ.",
-        "voice_on_ready": "ಧ್ವನಿ ಆದ್ಯತೆ ಉಳಿಸಲಾಗಿದೆ (ಧ್ವನಿ ಉತ್ತರಗಳು ಸಿದ್ಧವಾದಾಗ ಚಾಲನೆಯಾಗುತ್ತವೆ). "
-        "ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ!\n\nನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಈಗಲೇ ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
+        "voice_on_ready": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ. "
+        "ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ.\n\nನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಈಗಲೇ ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
         'ಉದಾಹರಣೆಗೆ: "2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು". ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರು '
         "ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.",
-        "voice_off_ready": "Ordr ಬರಹದಲ್ಲಿ ಮಾತ್ರ ಉತ್ತರಿಸುತ್ತದೆ. ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ!\n\nನಿಮಗೆ ಬೇಕಾದ "
+        "voice_off_ready": "Ordr ಬರಹದಲ್ಲಿ ಮಾತ್ರ ಉತ್ತರಿಸುತ್ತದೆ. ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ.\n\nನಿಮಗೆ ಬೇಕಾದ "
         "ದಿನಸಿಯನ್ನು ಈಗಲೇ ಬರಹ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶದಲ್ಲಿ ಕಳುಹಿಸಿ, ಉದಾಹರಣೆಗೆ: "
         '"2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು". ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರು ಒಪ್ಪಿ '
         "ಪಾವತಿಸುತ್ತಾರೆ.",
@@ -537,7 +537,9 @@ HANDOFF_WHY: dict[str, dict[str, str]] = {
 
 # The language question is shown in both languages, whatever the reader has now: they may be
 # choosing because they cannot read the current one.
-CHOOSE_LANG = "Welcome! Step 1 of 2: Choose your language.\nಸ್ವಾಗತ! ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
+CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
+# Right after Join, when the voice question comes next. Only then is it "step 1 of 2".
+CHOOSE_LANG_FIRST = "Welcome. Step 1 of 2: choose your language.\nಸ್ವಾಗತ. ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
 
 # Reason texts that already say "nothing was ordered", so the closing line must not repeat it.
 SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
@@ -1006,7 +1008,8 @@ def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 
 def _choose_lang(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    return _plain(CHOOSE_LANG), [Action.LANG_EN, Action.LANG_KN]
+    head = CHOOSE_LANG_FIRST if p.get("onboarding") is True else CHOOSE_LANG
+    return _plain(head), [Action.LANG_EN, Action.LANG_KN]
 
 
 def _lang_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:

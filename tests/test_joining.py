@@ -102,6 +102,7 @@ async def test_add_label_hi_join_language_voice_then_the_new_asker_can_shop(live
     assert status(live, COOK) == "active"
     rows = await live.drain()
     assert kinds(rows, KID) == ["joined"] and kinds(rows, COOK) == ["choose_lang"]
+    assert "Step 1 of 2" in one(rows, "choose_lang")["text"]  # right after Join only
     [lang_ref] = {b["ref"] for b in one(rows, "choose_lang")["buttons"]}
     assert (await live.press("lang_kn", lang_ref, COOK))["code"] == "lang_set"
     rows = await live.drain()
@@ -110,6 +111,7 @@ async def test_add_label_hi_join_language_voice_then_the_new_asker_can_shop(live
     assert (await live.press("voice_on", voice_ref, COOK))["code"] == "voice_set"
     done = one(await live.drain(), "voice_set")
     assert "ಸಿದ್ಧವಾಗಿದೆ" in done["text"] and "Approver" in done["text"]
+    assert "ಆನ್ ಆಗಿವೆ" in done["text"] and "ಸಿದ್ಧವಾದಾಗ" not in done["text"]  # voice is on now
     member = gdb.member_for_number(live.db.conn(), COOK)
     assert (member["lang"], member["voice"], member["joined_at"] is not None) == ("kn", 1, True)
     assert not (await live.tool("search_products", {"query": "atta"}, number=COOK)).is_error
@@ -124,6 +126,8 @@ async def test_text_is_a_label_only_while_an_add_is_pending(live):
     assert await say(live, contact=COOK) == "add_ask_label"
     assert await say(live, "x" * 41) == "add_bad_label"
     assert await say(live, "AMMA") == "add_label_taken"  # case blind, Amma is in the family
+    assert await say(live, "+91 98000 00031") == "add_bad_label"  # a number is never a name
+    assert await say(live, "Ravi 9800000") == "add_bad_label"
     assert status(live, COOK) is None  # the add prompt is still open after each refusal
     assert await say(live, "Lakshmi") == "invited"
     assert await say(live, "Ravi") == "not_command"  # used once
@@ -313,6 +317,15 @@ async def test_typing_a_phone_number_guides_to_contact_and_cancel_aborts_pending
     assert await say(live, "Lakshmi") == "not_command"  # prompt was closed by cancel
     await invite(live, COOK, "Lakshmi")
     assert status(live, COOK) == "invited"
+
+
+async def test_later_language_question_has_no_onboarding_step(live):
+    for number in (PARENT, KID):
+        resp = await live.call("POST", "/internal/ask", number=number, json={"kind": "lang"})
+        assert resp.json() == {"ok": True, "code": "asked"}
+        question = one(await live.drain(), "choose_lang")
+        assert "Step 1 of 2" not in question["text"] and "Welcome" not in question["text"]
+        assert "Choose your language." in question["text"]
 
 
 async def test_later_voice_toggle_stays_short_without_onboarding_welcome(live):

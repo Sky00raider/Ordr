@@ -720,3 +720,16 @@ async def test_active_asker_greeting_replies_with_guidance_and_grocery_text_stil
 
     await pipeline.handle(text("hi, 2 packets of milk", PARENT, "g3"))
     assert llm.calls == [(PARENT, "hi, 2 packets of milk")]
+
+
+async def test_greeting_reply_is_spoken_for_a_voice_on_asker(seen):
+    from bot_fakes import FakeSpeaker
+
+    gate = FakeGate()
+    channel = FakeChannel()
+    tts = FakeSpeaker()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), tts=tts)
+
+    await pipeline.handle(text("hi", PARENT, "gv1"))
+    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    assert tts.calls == [(texts.WELCOME_ASKER["en"], "en")]

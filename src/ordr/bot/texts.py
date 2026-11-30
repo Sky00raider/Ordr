@@ -48,16 +48,16 @@ JOIN_STALE = (
     "ಈ Join ಬಟನ್ ಹಳೆಯದಾಗಿದೆ. ಹೊಸ ಬಟನ್ ಪಡೆಯಲು ಇಲ್ಲಿ hi ಕಳುಹಿಸಿ."
 )
 ALREADY_JOINED = {
-    "en": "You have already joined Ordr! Send a voice note or message with the groceries you need, "
+    "en": "You have already joined Ordr. Send a voice note or message with the groceries you need, "
     "or send language or voice to update your settings.",
-    "kn": "ನೀವು ಈಗಾಗಲೇ Ordr ಗೆ ಸೇರಿದ್ದೀರಿ! ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
+    "kn": "ನೀವು ಈಗಾಗಲೇ Ordr ಗೆ ಸೇರಿದ್ದೀರಿ. ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
     "ಅಥವಾ ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಬದಲಾಯಿಸಲು ಕಳುಹಿಸಿ.",
 }
 WELCOME_ASKER = {
-    "en": "Hello! Send a voice note or message with the groceries you need (for example: "
+    "en": "Hello. Send a voice note or message with the groceries you need (for example: "
     '"2 packets of milk and 5 kg atta"). Your family approver will review, approve and pay '
     "before anything is ordered. Send language or voice anytime to change your settings.",
-    "kn": "ನಮಸ್ಕಾರ! ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ (ಉದಾಹರಣೆಗೆ: "
+    "kn": "ನಮಸ್ಕಾರ. ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ (ಉದಾಹರಣೆಗೆ: "
     '"2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು"). ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ '
     "ಪಾವತಿಸುತ್ತಾರೆ. ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ.",
 }
