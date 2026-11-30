@@ -1,4 +1,4 @@
-"""`python -m ordr.bot` starts the channel in CHANNEL (meta, vonage or telegram).
+"""`python -m ordr.bot` starts the channel in CHANNEL (meta, vonage, telegram or console).
 
     python -m ordr.bot             start the bot
     python -m ordr.bot --whoami    Telegram only: print the chat id of whoever messages the bot
@@ -51,6 +51,10 @@ def main(argv: list[str] | None = None) -> None:
             asyncio.run(whoami(settings.telegram_bot_token))
         elif settings.channel == "telegram":
             asyncio.run(run_telegram(settings))
+        elif settings.channel == "console":
+            from ordr.bot.console import run_console  # dev only: loopback phones, see console.py
+
+            run_console(settings)
         else:
             import uvicorn  # only the WhatsApp webhook needs a web server
 
