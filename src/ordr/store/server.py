@@ -136,4 +136,14 @@ async def demo_switch(request: Request) -> JSONResponse:
 
 
 if __name__ == "__main__":
+    from ordr.config import Settings
+    from ordr.store.app import serve_in_thread
+
+    settings = Settings()
+    if settings.store_app_port:
+        # Same process, same STORE object, so the pages and the MCP tools show one cart.
+        serve_in_thread(
+            STORE, host="127.0.0.1", port=settings.store_app_port, name=settings.store_app_name
+        )
+        print(f"Store app: http://127.0.0.1:{settings.store_app_port}/  (cart: /cart)")
     mcp.run(transport="http", host="127.0.0.1", port=8001)

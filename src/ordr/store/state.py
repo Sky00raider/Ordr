@@ -560,6 +560,131 @@ class DemoStore:
                 )
             return {"orders": rows[:count], "hasMore": len(rows) > count}
 
+    # ----- store app: what the web pages read and change ---------------------------------
+    # The same cart, orders and lock as the MCP tools. Money stays in paise; the pages format it.
+
+    def app_products(self, query: str = "") -> list[dict]:
+        """Catalogue for the search page. An empty query lists everything."""
+        with self._lock:
+            tokens = query.lower().split()
+            found = []
+            for p in self.products:
+                text = " ".join([p["name"], p["brand"], p["category"], *p["keywords"]]).lower()
+                if all(t in text for t in tokens):
+                    found.append(
+                        {
+                            "product_id": p["product_id"],
+                            "name": p["name"],
+                            "brand": p["brand"],
+                            "variations": [
+                                {
+                                    k: v[k]
+                                    for k in (
+                                        "sku_id",
+                                        "spin_id",
+                                        "pack",
+                                        "mrp_paise",
+                                        "price_paise",
+                                        "max_qty",
+                                        "in_stock",
+                                    )
+                                }
+                                for v in p["variations"]
+                            ],
+                        }
+                    )
+            return found
+
+    def app_cart(self) -> dict:
+        with self._lock:
+            item_total, fees, to_pay = self._bill()
+            lines = []
+            for spin_id, qty in self.cart.items():
+                product, v = self._find(None, spin_id)  # type: ignore[misc]
+                lines.append(
+                    {
+                        "spin_id": spin_id,
+                        "sku_id": v["sku_id"],
+                        "name": product["name"],
+                        "pack": v["pack"],
+                        "qty": qty,
+                        "unit_price_paise": v["price_paise"],
+                        "in_stock": v["in_stock"],
+                        "max_qty": v["max_qty"],
+                    }
+                )
+            return {
+                "lines": lines,
+                "item_total_paise": item_total,
+                "fees": [{"label": k, "paise": v} for k, v in fees.items()],
+                "to_pay_paise": to_pay,
+                "address": self._address(self.cart_address_id)["addressLine"],
+                "min_order_paise": MIN_ORDER_PAISE,
+            }
+
+    def app_adjust(self, spin_id: str, delta: int) -> dict:
+        """Add or remove units, as the cart page's buttons do. Same limits as update_cart."""
+        with self._lock:
+            found = self._find(None, spin_id)
+            if not found:
+                raise StoreError(f"Unknown item {spin_id!r}")
+            _, v = found
+            if delta > 0 and not v["in_stock"]:
+                raise StoreError("Out of stock")
+            qty = min(self.cart.get(spin_id, 0) + delta, v["max_qty"])
+            if qty <= 0:
+                self.cart.pop(spin_id, None)
+            else:
+                self.cart[spin_id] = qty
+            return self.app_cart()
+
+    def app_checkout(self) -> dict:
+        """Checkout from the store web app. Places a demo Cash order and empties the cart."""
+        with self._lock:
+            placed = self.checkout(
+                self.cart_address_id, payment_method="Cash", confirm_duplicate=True
+            )
+            return {"order_id": placed["orderId"]}
+
+    def _app_order(self, order: dict, *, full: bool) -> dict:
+        view: dict[str, Any] = {
+            "order_id": order["order_id"],
+            "status": order["status"],
+            "payment_status": order["payment_status"],
+            "payment_method": order["payment_method"],
+            "created_at": order["created_at"],
+            "updated_at": order["updated_at"],
+            "item_count": sum(line["quantity"] for line in order["lines"]),
+            "total_paise": order["total"],
+        }
+        if full:
+            view["lines"] = [
+                {
+                    "name": line["itemName"],
+                    "pack": line["itemVariant"],
+                    "qty": line["quantity"],
+                    "unit_price_paise": round(line["discountedFinalPrice"] * 100),
+                }
+                for line in order["lines"]
+            ]
+            view["item_total_paise"] = order["item_total"]
+            view["fees"] = [{"label": k, "paise": v} for k, v in order["fees"].items()]
+            view["address"] = order["address"]["addressLine"]
+        return view
+
+    def app_orders(self) -> list[dict]:
+        with self._lock:
+            self._expire()
+            return [self._app_order(o, full=False) for o in reversed(self.orders)]
+
+    def app_order(self, order_id: str) -> dict:
+        with self._lock:
+            self._expire()
+            for order in self.orders:
+                if order["order_id"] == order_id:
+                    return self._app_order(order, full=True)
+            raise StoreError(f"Unknown order {order_id!r}")
+
 
 def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))

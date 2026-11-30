@@ -31,7 +31,7 @@ Full task list: `docs/TRD.md`, section 1.
 ## Run
 
 ```
-python -m ordr.store.server      # store, port 8001
+python -m ordr.store.server      # store: MCP on port 8001, web app on port 8004
 python -m ordr.gate.app          # gate, port 8002 (MCP at /mcp, /internal) and agent MCP, port 8005
 python -m ordr.bot               # bot: starts the channel in CHANNEL (telegram, meta, vonage or console)
 ```
@@ -40,14 +40,22 @@ Ports. Everything binds to `127.0.0.1`.
 
 | Port | What | Tunnel? |
 |---|---|---|
-| 8001 | Store (dummy store MCP) | No |
+| 8001 | Store (dummy store MCP) | **Never** |
 | 8002 | Gate: bot's MCP and `/internal` | **Never** |
 | 8003 | Bot webhook (Meta or Vonage) | Yes, for the channel |
 | 8004 | Store app (Joel) | Yes, for Open in store |
 | 8005 | Agent MCP, for outside AI agents (Phase 2) | Yes, only to demo an agent |
 | 8006 | Console channel, dev only (`CHANNEL=console`) | **Never** |
 
-**Never tunnel 8002.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
+**Never tunnel 8001, 8002 or 8006.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
+
+### Store app (the demo store's screen)
+`python -m ordr.store.server` also serves the store's web pages on `STORE_APP_PORT` (8004). It runs in the same process as the store's MCP tools, so both show one cart. Open `http://127.0.0.1:8004/` on a phone or laptop: Search, Cart (`/cart`, the stable link for Open in store), Orders and order status (`/orders/IM-100001`). Pages refresh about every second.
+- Anyone who opens it can add or remove items. That is the live test of "the cart changed after Confirm": add an item after the asker taps Confirm and the gate must refuse the order.
+- Checking out on `/cart` places a demo order, marks it `CONFIRMED`, and empties the cart so queued orders can proceed after Open in store.
+- There is no login. A tunnel makes it public to anyone with the link, so tunnel it only for the demo and stop the tunnel afterwards.
+- The name is `STORE_APP_NAME`. Keep Swiggy's name, logo and colours out of it. The banner stays.
+- `STORE_APP_PORT=0` turns the app off. Set `CATALOGUE_PATH=catalogue.json` to load the 42-item catalogue.
 
 Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
 

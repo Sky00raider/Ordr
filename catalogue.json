@@ -1,0 +1,454 @@
+[
+  {
+    "product_id": "p_kaveri_toned",
+    "name": "Kaveri Toned Milk",
+    "brand": "Kaveri Dairy",
+    "category": "milk",
+    "keywords": ["milk", "toned milk", "dairy", "haalu", "ಹಾಲು"],
+    "variations": [
+      {"sku_id": "sku_kaveri_toned_500ml", "spin_id": "spin_kaveri_toned_500ml", "pack": "500 ml", "mrp_paise": 2800, "price_paise": 2700, "max_qty": 10, "veg": true, "in_stock": true},
+      {"sku_id": "sku_kaveri_toned_1l", "spin_id": "spin_kaveri_toned_1l", "pack": "1 L", "mrp_paise": 5600, "price_paise": 5500, "max_qty": 10, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_greenmeadow_fc",
+    "name": "Greenmeadow Full Cream Milk",
+    "brand": "Greenmeadow",
+    "category": "milk",
+    "keywords": ["milk", "full cream", "dairy", "haalu", "ಹಾಲು"],
+    "variations": [
+      {"sku_id": "sku_greenmeadow_fc_500ml", "spin_id": "spin_greenmeadow_fc_500ml", "pack": "500 ml", "mrp_paise": 3600, "price_paise": 3400, "max_qty": 10, "veg": true, "in_stock": true},
+      {"sku_id": "sku_greenmeadow_fc_1l", "spin_id": "spin_greenmeadow_fc_1l", "pack": "1 L", "mrp_paise": 7000, "price_paise": 6600, "max_qty": 10, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_kaveri_curd",
+    "name": "Kaveri Fresh Curd",
+    "brand": "Kaveri Dairy",
+    "category": "dairy",
+    "keywords": ["curd", "yogurt", "dahi", "mosaru", "ಮೊಸರು"],
+    "variations": [
+      {"sku_id": "sku_kaveri_curd_400g", "spin_id": "spin_kaveri_curd_400g", "pack": "400 g", "mrp_paise": 3400, "price_paise": 3200, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_kaveri_curd_1kg", "spin_id": "spin_kaveri_curd_1kg", "pack": "1 kg", "mrp_paise": 6800, "price_paise": 6400, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_malnad_butter",
+    "name": "Malnad Salted Butter",
+    "brand": "Malnad Farms",
+    "category": "dairy",
+    "keywords": ["butter", "benne", "ಬೆಣ್ಣೆ"],
+    "variations": [
+      {"sku_id": "sku_malnad_butter_100g", "spin_id": "spin_malnad_butter_100g", "pack": "100 g", "mrp_paise": 6000, "price_paise": 5700, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_malnad_butter_500g", "spin_id": "spin_malnad_butter_500g", "pack": "500 g", "mrp_paise": 28500, "price_paise": 27000, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_malnad_ghee",
+    "name": "Malnad Cow Ghee",
+    "brand": "Malnad Farms",
+    "category": "dairy",
+    "keywords": ["ghee", "tuppa", "ತುಪ್ಪ"],
+    "variations": [
+      {"sku_id": "sku_malnad_ghee_200ml", "spin_id": "spin_malnad_ghee_200ml", "pack": "200 ml", "mrp_paise": 16500, "price_paise": 15500, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_malnad_ghee_500ml", "spin_id": "spin_malnad_ghee_500ml", "pack": "500 ml", "mrp_paise": 38500, "price_paise": 36000, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_kaveri_paneer",
+    "name": "Kaveri Fresh Paneer",
+    "brand": "Kaveri Dairy",
+    "category": "dairy",
+    "keywords": ["paneer", "cottage cheese", "ಪನೀರ್"],
+    "variations": [
+      {"sku_id": "sku_kaveri_paneer_200g", "spin_id": "spin_kaveri_paneer_200g", "pack": "200 g", "mrp_paise": 9500, "price_paise": 8900, "max_qty": 5, "veg": true, "in_stock": true},
+      {"sku_id": "sku_kaveri_paneer_400g", "spin_id": "spin_kaveri_paneer_400g", "pack": "400 g", "mrp_paise": 18000, "price_paise": 16900, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_sunrise_atta",
+    "name": "Sunrise Whole Wheat Atta",
+    "brand": "Sunrise",
+    "category": "staples",
+    "keywords": ["atta", "wheat flour", "godhi hittu", "ಗೋಧಿ ಹಿಟ್ಟು"],
+    "variations": [
+      {"sku_id": "sku_sunrise_atta_5kg", "spin_id": "spin_sunrise_atta_5kg", "pack": "5 kg", "mrp_paise": 29500, "price_paise": 28500, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_sunrise_atta_10kg", "spin_id": "spin_sunrise_atta_10kg", "pack": "10 kg", "mrp_paise": 57000, "price_paise": 54900, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_golden_rice",
+    "name": "Golden Fields Sona Masoori Rice",
+    "brand": "Golden Fields",
+    "category": "staples",
+    "keywords": ["rice", "sona masoori", "akki", "ಅಕ್ಕಿ"],
+    "variations": [
+      {"sku_id": "sku_gf_rice_5kg", "spin_id": "spin_gf_rice_5kg", "pack": "5 kg", "mrp_paise": 39900, "price_paise": 37900, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_gf_rice_10kg", "spin_id": "spin_gf_rice_10kg", "pack": "10 kg", "mrp_paise": 78000, "price_paise": 73500, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_golden_ragi",
+    "name": "Golden Fields Ragi Flour",
+    "brand": "Golden Fields",
+    "category": "staples",
+    "keywords": ["ragi", "ragi hittu", "millet flour", "ರಾಗಿ ಹಿಟ್ಟು"],
+    "variations": [
+      {"sku_id": "sku_gf_ragi_1kg", "spin_id": "spin_gf_ragi_1kg", "pack": "1 kg", "mrp_paise": 6800, "price_paise": 6200, "max_qty": 5, "veg": true, "in_stock": true},
+      {"sku_id": "sku_gf_ragi_2kg", "spin_id": "spin_gf_ragi_2kg", "pack": "2 kg", "mrp_paise": 13000, "price_paise": 11900, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_sunrise_rava",
+    "name": "Sunrise Bombay Rava",
+    "brand": "Sunrise",
+    "category": "staples",
+    "keywords": ["rava", "sooji", "semolina", "ರವೆ"],
+    "variations": [
+      {"sku_id": "sku_sunrise_rava_500g", "spin_id": "spin_sunrise_rava_500g", "pack": "500 g", "mrp_paise": 4000, "price_paise": 3600, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_sunrise_rava_1kg", "spin_id": "spin_sunrise_rava_1kg", "pack": "1 kg", "mrp_paise": 7600, "price_paise": 6900, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_everyday_toor",
+    "name": "Everyday Select Toor Dal",
+    "brand": "Everyday Select",
+    "category": "staples",
+    "keywords": ["dal", "toor dal", "tuvar", "togari bele", "ತೊಗರಿ ಬೇಳೆ"],
+    "variations": [
+      {"sku_id": "sku_everyday_toor_500g", "spin_id": "spin_everyday_toor_500g", "pack": "500 g", "mrp_paise": 8600, "price_paise": 8100, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_everyday_toor_1kg", "spin_id": "spin_everyday_toor_1kg", "pack": "1 kg", "mrp_paise": 16500, "price_paise": 15500, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_everyday_moong",
+    "name": "Everyday Select Moong Dal",
+    "brand": "Everyday Select",
+    "category": "staples",
+    "keywords": ["dal", "moong dal", "hesaru bele", "ಹೆಸರು ಬೇಳೆ"],
+    "variations": [
+      {"sku_id": "sku_everyday_moong_500g", "spin_id": "spin_everyday_moong_500g", "pack": "500 g", "mrp_paise": 7800, "price_paise": 7200, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_everyday_moong_1kg", "spin_id": "spin_everyday_moong_1kg", "pack": "1 kg", "mrp_paise": 15000, "price_paise": 13900, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_everyday_chana",
+    "name": "Everyday Select Chana Dal",
+    "brand": "Everyday Select",
+    "category": "staples",
+    "keywords": ["dal", "chana dal", "kadale bele", "ಕಡಲೆ ಬೇಳೆ"],
+    "variations": [
+      {"sku_id": "sku_everyday_chana_500g", "spin_id": "spin_everyday_chana_500g", "pack": "500 g", "mrp_paise": 5800, "price_paise": 5400, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_everyday_chana_1kg", "spin_id": "spin_everyday_chana_1kg", "pack": "1 kg", "mrp_paise": 11200, "price_paise": 10400, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_everyday_urad",
+    "name": "Everyday Select Urad Dal",
+    "brand": "Everyday Select",
+    "category": "staples",
+    "keywords": ["dal", "urad dal", "uddina bele", "ಉದ್ದಿನ ಬೇಳೆ"],
+    "variations": [
+      {"sku_id": "sku_everyday_urad_500g", "spin_id": "spin_everyday_urad_500g", "pack": "500 g", "mrp_paise": 8200, "price_paise": 7600, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_everyday_urad_1kg", "spin_id": "spin_everyday_urad_1kg", "pack": "1 kg", "mrp_paise": 16000, "price_paise": 14900, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_brightfield_sunflower",
+    "name": "Brightfield Sunflower Oil",
+    "brand": "Brightfield",
+    "category": "oil",
+    "keywords": ["oil", "cooking oil", "sunflower oil", "enne", "ಅಡುಗೆ ಎಣ್ಣೆ"],
+    "variations": [
+      {"sku_id": "sku_brightfield_oil_1l", "spin_id": "spin_brightfield_oil_1l", "pack": "1 L", "mrp_paise": 16000, "price_paise": 14900, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_brightfield_oil_5l", "spin_id": "spin_brightfield_oil_5l", "pack": "5 L", "mrp_paise": 78000, "price_paise": 74500, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_brightfield_groundnut",
+    "name": "Brightfield Groundnut Oil",
+    "brand": "Brightfield",
+    "category": "oil",
+    "keywords": ["oil", "groundnut oil", "shenga enne", "ಶೇಂಗಾ ಎಣ್ಣೆ"],
+    "variations": [
+      {"sku_id": "sku_brightfield_gn_1l", "spin_id": "spin_brightfield_gn_1l", "pack": "1 L", "mrp_paise": 21000, "price_paise": 19500, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_brightfield_gn_2l", "spin_id": "spin_brightfield_gn_2l", "pack": "2 L", "mrp_paise": 41000, "price_paise": 38200, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_sweetway_sugar",
+    "name": "Sweetway Sugar",
+    "brand": "Sweetway",
+    "category": "staples",
+    "keywords": ["sugar", "sakkare", "ಸಕ್ಕರೆ"],
+    "variations": [
+      {"sku_id": "sku_sweetway_sugar_500g", "spin_id": "spin_sweetway_sugar_500g", "pack": "500 g", "mrp_paise": 2800, "price_paise": 2600, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_sweetway_sugar_1kg", "spin_id": "spin_sweetway_sugar_1kg", "pack": "1 kg", "mrp_paise": 5200, "price_paise": 4800, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_sweetway_jaggery",
+    "name": "Sweetway Organic Jaggery",
+    "brand": "Sweetway",
+    "category": "staples",
+    "keywords": ["jaggery", "bella", "ಬೆಲ್ಲ"],
+    "variations": [
+      {"sku_id": "sku_sweetway_jaggery_500g", "spin_id": "spin_sweetway_jaggery_500g", "pack": "500 g", "mrp_paise": 5500, "price_paise": 4900, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_sweetway_jaggery_1kg", "spin_id": "spin_sweetway_jaggery_1kg", "pack": "1 kg", "mrp_paise": 10500, "price_paise": 9500, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_saltmark_salt",
+    "name": "Saltmark Iodised Salt",
+    "brand": "Saltmark",
+    "category": "staples",
+    "keywords": ["salt", "uppu", "ಉಪ್ಪು"],
+    "variations": [
+      {"sku_id": "sku_saltmark_salt_1kg", "spin_id": "spin_saltmark_salt_1kg", "pack": "1 kg", "mrp_paise": 2800, "price_paise": 2500, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_spicecraft_turmeric",
+    "name": "Spicecraft Turmeric Powder",
+    "brand": "Spicecraft",
+    "category": "spices",
+    "keywords": ["turmeric", "haldi", "arishina", "ಅರಿಶಿನ"],
+    "variations": [
+      {"sku_id": "sku_spicecraft_turmeric_100g", "spin_id": "spin_spicecraft_turmeric_100g", "pack": "100 g", "mrp_paise": 3800, "price_paise": 3400, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_spicecraft_turmeric_200g", "spin_id": "spin_spicecraft_turmeric_200g", "pack": "200 g", "mrp_paise": 7200, "price_paise": 6500, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_spicecraft_chilli",
+    "name": "Spicecraft Red Chilli Powder",
+    "brand": "Spicecraft",
+    "category": "spices",
+    "keywords": ["chilli", "mirchi", "menasina pudi", "ಮೆಣಸಿನ ಪುಡಿ"],
+    "variations": [
+      {"sku_id": "sku_spicecraft_chilli_100g", "spin_id": "spin_spicecraft_chilli_100g", "pack": "100 g", "mrp_paise": 4800, "price_paise": 4400, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_spicecraft_chilli_200g", "spin_id": "spin_spicecraft_chilli_200g", "pack": "200 g", "mrp_paise": 9200, "price_paise": 8400, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_spicecraft_mustard",
+    "name": "Spicecraft Mustard Seeds",
+    "brand": "Spicecraft",
+    "category": "spices",
+    "keywords": ["mustard", "rai", "sasive", "ಸಾಸಿವೆ"],
+    "variations": [
+      {"sku_id": "sku_spicecraft_mustard_100g", "spin_id": "spin_spicecraft_mustard_100g", "pack": "100 g", "mrp_paise": 2800, "price_paise": 2500, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_spicecraft_mustard_200g", "spin_id": "spin_spicecraft_mustard_200g", "pack": "200 g", "mrp_paise": 5200, "price_paise": 4700, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_spicecraft_jeera",
+    "name": "Spicecraft Cumin Seeds",
+    "brand": "Spicecraft",
+    "category": "spices",
+    "keywords": ["cumin", "jeera", "jeerige", "ಜೀರಿಗೆ"],
+    "variations": [
+      {"sku_id": "sku_spicecraft_jeera_100g", "spin_id": "spin_spicecraft_jeera_100g", "pack": "100 g", "mrp_paise": 6800, "price_paise": 6200, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_farmfresh_eggs",
+    "name": "Farm Fresh Eggs",
+    "brand": "Farm Fresh",
+    "category": "eggs",
+    "keywords": ["egg", "eggs", "motte", "ಮೊಟ್ಟೆ"],
+    "variations": [
+      {"sku_id": "sku_ff_eggs_6", "spin_id": "spin_ff_eggs_6", "pack": "6 pcs", "mrp_paise": 5400, "price_paise": 5200, "max_qty": 6, "veg": false, "in_stock": true},
+      {"sku_id": "sku_ff_eggs_12", "spin_id": "spin_ff_eggs_12", "pack": "12 pcs", "mrp_paise": 10400, "price_paise": 9900, "max_qty": 4, "veg": false, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_onion",
+    "name": "Red Onion",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["onion", "eerulli", "ಈರುಳ್ಳಿ"],
+    "variations": [
+      {"sku_id": "sku_fresh_onion_500g", "spin_id": "spin_fresh_onion_500g", "pack": "500 g", "mrp_paise": 2500, "price_paise": 2100, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_fresh_onion_1kg", "spin_id": "spin_fresh_onion_1kg", "pack": "1 kg", "mrp_paise": 4500, "price_paise": 3900, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_tomato",
+    "name": "Hybrid Tomato",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["tomato", "tamatar", "ಟೊಮೊಟೊ"],
+    "variations": [
+      {"sku_id": "sku_fresh_tomato_500g", "spin_id": "spin_fresh_tomato_500g", "pack": "500 g", "mrp_paise": 2800, "price_paise": 2500, "max_qty": 5, "veg": true, "in_stock": true},
+      {"sku_id": "sku_fresh_tomato_1kg", "spin_id": "spin_fresh_tomato_1kg", "pack": "1 kg", "mrp_paise": 5400, "price_paise": 4700, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_potato",
+    "name": "Potato",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["potato", "aloo", "alugadde", "ಆಲೂಗಡ್ಡೆ"],
+    "variations": [
+      {"sku_id": "sku_fresh_potato_500g", "spin_id": "spin_fresh_potato_500g", "pack": "500 g", "mrp_paise": 2600, "price_paise": 2300, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_fresh_potato_1kg", "spin_id": "spin_fresh_potato_1kg", "pack": "1 kg", "mrp_paise": 4800, "price_paise": 4300, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_coriander",
+    "name": "Coriander Leaves",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["coriander", "dhania", "kothambari", "ಕೊತ್ತಂಬರಿ ಸೊಪ್ಪು"],
+    "variations": [
+      {"sku_id": "sku_fresh_coriander_100g", "spin_id": "spin_fresh_coriander_100g", "pack": "100 g", "mrp_paise": 1800, "price_paise": 1500, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_ginger",
+    "name": "Fresh Ginger",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["ginger", "adrak", "shunti", "ಶುಂಠಿ"],
+    "variations": [
+      {"sku_id": "sku_fresh_ginger_200g", "spin_id": "spin_fresh_ginger_200g", "pack": "200 g", "mrp_paise": 3500, "price_paise": 3000, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_garlic",
+    "name": "Garlic",
+    "brand": "Fresh Harvest",
+    "category": "vegetables",
+    "keywords": ["garlic", "lahsun", "bellulli", "ಬೆಳ್ಳುಳ್ಳಿ"],
+    "variations": [
+      {"sku_id": "sku_fresh_garlic_200g", "spin_id": "spin_fresh_garlic_200g", "pack": "200 g", "mrp_paise": 5200, "price_paise": 4600, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_banana",
+    "name": "Robusta Banana",
+    "brand": "Fresh Harvest",
+    "category": "fruits",
+    "keywords": ["banana", "bale hannu", "ಬಾಳೆಹಣ್ಣು"],
+    "variations": [
+      {"sku_id": "sku_fresh_banana_6", "spin_id": "spin_fresh_banana_6", "pack": "6 pcs", "mrp_paise": 4000, "price_paise": 3600, "max_qty": 5, "veg": true, "in_stock": true},
+      {"sku_id": "sku_fresh_banana_12", "spin_id": "spin_fresh_banana_12", "pack": "12 pcs", "mrp_paise": 7600, "price_paise": 6800, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_fresh_apple",
+    "name": "Shimla Red Apple",
+    "brand": "Fresh Harvest",
+    "category": "fruits",
+    "keywords": ["apple", "sebu", "ಸೇಬು"],
+    "variations": [
+      {"sku_id": "sku_fresh_apple_4", "spin_id": "spin_fresh_apple_4", "pack": "4 pcs", "mrp_paise": 14000, "price_paise": 12500, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_hillside_tea",
+    "name": "Hillside Tea Gold",
+    "brand": "Hillside",
+    "category": "beverages",
+    "keywords": ["tea", "chai", "tea powder", "chaha pudi", "ಟೀ ಪುಡಿ"],
+    "variations": [
+      {"sku_id": "sku_hillside_tea_250g", "spin_id": "spin_hillside_tea_250g", "pack": "250 g", "mrp_paise": 13000, "price_paise": 12200, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_hillside_tea_500g", "spin_id": "spin_hillside_tea_500g", "pack": "500 g", "mrp_paise": 25000, "price_paise": 23900, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_coorg_coffee",
+    "name": "Coorg Mist Filter Coffee",
+    "brand": "Coorg Mist",
+    "category": "beverages",
+    "keywords": ["coffee", "filter coffee", "kaapi pudi", "ಕಾಫಿ ಪುಡಿ"],
+    "variations": [
+      {"sku_id": "sku_coorg_coffee_200g", "spin_id": "spin_coorg_coffee_200g", "pack": "200 g", "mrp_paise": 13500, "price_paise": 12500, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_coorg_coffee_500g", "spin_id": "spin_coorg_coffee_500g", "pack": "500 g", "mrp_paise": 31000, "price_paise": 28900, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_dailyfresh_bread",
+    "name": "Daily Fresh Sandwich Bread",
+    "brand": "Daily Fresh",
+    "category": "bakery",
+    "keywords": ["bread", "sandwich bread", "ಬ್ರೆಡ್"],
+    "variations": [
+      {"sku_id": "sku_dailyfresh_bread_400g", "spin_id": "spin_dailyfresh_bread_400g", "pack": "400 g", "mrp_paise": 4500, "price_paise": 4200, "max_qty": 5, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_crunchy_marie",
+    "name": "Crunchy Marie Biscuits",
+    "brand": "Crunchy",
+    "category": "snacks",
+    "keywords": ["biscuit", "biscuits", "marie", "ಬಿಸ್ಕೆಟ್"],
+    "variations": [
+      {"sku_id": "sku_crunchy_marie_250g", "spin_id": "spin_crunchy_marie_250g", "pack": "250 g", "mrp_paise": 3500, "price_paise": 3200, "max_qty": 6, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_sunrise_poha",
+    "name": "Sunrise Thick Poha",
+    "brand": "Sunrise",
+    "category": "breakfast",
+    "keywords": ["poha", "avalakki", "ಅವಲಕ್ಕಿ"],
+    "variations": [
+      {"sku_id": "sku_sunrise_poha_500g", "spin_id": "spin_sunrise_poha_500g", "pack": "500 g", "mrp_paise": 4400, "price_paise": 3900, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_sunrise_poha_1kg", "spin_id": "spin_sunrise_poha_1kg", "pack": "1 kg", "mrp_paise": 8400, "price_paise": 7600, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_clearhome_detergent",
+    "name": "ClearHome Washing Powder",
+    "brand": "ClearHome",
+    "category": "household",
+    "keywords": ["detergent", "washing powder", "surf", "batte pudi", "ಬಟ್ಟೆ ಪುಡಿ"],
+    "variations": [
+      {"sku_id": "sku_clearhome_det_1kg", "spin_id": "spin_clearhome_det_1kg", "pack": "1 kg", "mrp_paise": 13500, "price_paise": 12400, "max_qty": 4, "veg": true, "in_stock": true},
+      {"sku_id": "sku_clearhome_det_2kg", "spin_id": "spin_clearhome_det_2kg", "pack": "2 kg", "mrp_paise": 26000, "price_paise": 23900, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_clearhome_dishgel",
+    "name": "ClearHome Lemon Dishwash Gel",
+    "brand": "ClearHome",
+    "category": "household",
+    "keywords": ["dishwash", "vessel wash", "paatre soap", "ಪಾತ್ರೆ ಸೋಪ್"],
+    "variations": [
+      {"sku_id": "sku_clearhome_dish_500ml", "spin_id": "spin_clearhome_dish_500ml", "pack": "500 ml", "mrp_paise": 10500, "price_paise": 9500, "max_qty": 4, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_herbalbloom_soap",
+    "name": "HerbalBloom Bath Soap",
+    "brand": "HerbalBloom",
+    "category": "personal care",
+    "keywords": ["soap", "bath soap", "sabu", "ಸಾಬೂನು"],
+    "variations": [
+      {"sku_id": "sku_herbalbloom_soap_125g", "spin_id": "spin_herbalbloom_soap_125g", "pack": "125 g", "mrp_paise": 4200, "price_paise": 3800, "max_qty": 6, "veg": true, "in_stock": true},
+      {"sku_id": "sku_herbalbloom_soap_4pack", "spin_id": "spin_herbalbloom_soap_4pack", "pack": "4 x 125 g", "mrp_paise": 16000, "price_paise": 14500, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_herbalbloom_paste",
+    "name": "HerbalBloom Mint Toothpaste",
+    "brand": "HerbalBloom",
+    "category": "personal care",
+    "keywords": ["toothpaste", "paste", "hallu paste", "ಟೂತ್ ಪೇಸ್ಟ್"],
+    "variations": [
+      {"sku_id": "sku_herbalbloom_paste_100g", "spin_id": "spin_herbalbloom_paste_100g", "pack": "100 g", "mrp_paise": 6500, "price_paise": 5900, "max_qty": 5, "veg": true, "in_stock": true},
+      {"sku_id": "sku_herbalbloom_paste_200g", "spin_id": "spin_herbalbloom_paste_200g", "pack": "200 g", "mrp_paise": 12000, "price_paise": 10900, "max_qty": 3, "veg": true, "in_stock": true}
+    ]
+  },
+  {
+    "product_id": "p_hamper",
+    "name": "Diwali Dry Fruit Gift Hamper",
+    "brand": "Royal Harvest",
+    "category": "gifting",
+    "keywords": ["gift", "hamper", "dry fruits"],
+    "variations": [
+      {"sku_id": "sku_hamper_1", "spin_id": "spin_hamper_1", "pack": "1 pc", "mrp_paise": 219900, "price_paise": 199900, "max_qty": 2, "veg": true, "in_stock": true}
+    ]
+  }
+]
