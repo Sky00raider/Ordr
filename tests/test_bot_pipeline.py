@@ -593,3 +593,43 @@ async def test_long_transcript_is_capped_before_i_heard(seen):
     heard = channel.texts(PARENT)[0]
     assert heard == "I heard: " + ("a" * MAX_TRANSCRIPT_CHARS)
     assert len(llm.calls[0][1]) == MAX_TRANSCRIPT_CHARS
+
+
+# ----- join-to-first-order recovery and greetings ------------------------------------------
+
+
+async def test_declining_join_tells_the_invitee_how_to_recover(seen):
+    gate = FakeGate()
+    invited(gate)
+    gate.act_result = {"ok": True, "code": "declined"}
+    pipeline, _, channel, _ = make(seen, gate=gate)
+    await pipeline.handle(press(Action.DECLINE_JOIN, INVITED, "j1", "p" * 32))
+    assert channel.texts(INVITED) == [texts.JOIN_DECLINED]
+
+
+async def test_stale_join_button_guides_recovery_for_invited_and_active(seen):
+    gate = FakeGate()
+    invited(gate)
+    gate.act_result = {"ok": False, "code": "not_current"}
+    pipeline, _, channel, _ = make(seen, gate=gate)
+    await pipeline.handle(press(Action.JOIN, INVITED, "j1", "p" * 32))
+    assert channel.texts(INVITED) == [texts.JOIN_STALE]
+
+    await pipeline.handle(press(Action.JOIN, PARENT, "j2", "p" * 32))
+    assert channel.texts(PARENT) == [texts.ALREADY_JOINED["en"]]
+
+
+async def test_active_asker_greeting_replies_with_guidance_and_grocery_text_still_uses_model(seen):
+    llm = FakeReplier(answer="Which milk?")
+    gate = FakeGate()
+    channel = FakeChannel()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm)
+
+    await pipeline.handle(text("hi", PARENT, "g1"))
+    gate.members[PARENT]["lang"] = "kn"
+    await pipeline.handle(text("ನಮಸ್ಕಾರ!", PARENT, "g2"))
+    assert llm.calls == []
+    assert channel.texts(PARENT) == [texts.WELCOME_ASKER["en"], texts.WELCOME_ASKER["kn"]]
+
+    await pipeline.handle(text("hi, 2 packets of milk", PARENT, "g3"))
+    assert llm.calls == [(PARENT, "hi, 2 packets of milk")]

@@ -42,7 +42,7 @@ from ordr.bot.speech import (
     Transcriber,
     ogg_opus_duration,
 )
-from ordr.contracts import Button, Channel, Incoming
+from ordr.contracts import Action, Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
 
@@ -98,7 +98,7 @@ class Pipeline:
                 return
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
-            await self._press(inc, number, _lang(member))
+            await self._press(inc, number, _lang(member), member.get("status", "active"))
             return
         # Everything else keeps order per person. The lock is taken before the lookup awaits.
         # asyncio locks wake waiters first come, first served, so arrival order is kept.
@@ -136,7 +136,7 @@ class Pipeline:
 
     # ----- presses ----------------------------------------------------------------------
 
-    async def _press(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _press(self, inc: Incoming, number: str, lang: str, status: str = "active") -> None:
         if not inc.ref:
             return
         try:
@@ -153,9 +153,19 @@ class Pipeline:
             # never logged, never kept here. If it is lost, the asker asks for a new key.
             await self._say(number, once)
         if isinstance(result, dict) and result.get("ok"):
+            if inc.action is Action.DECLINE_JOIN and code == "declined":
+                await self._say(number, texts.JOIN_DECLINED)
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:
-            await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
+            if inc.action in (Action.JOIN, Action.DECLINE_JOIN) and code == "not_current":
+                reply = (
+                    texts.JOIN_STALE
+                    if status == "invited"
+                    else texts.pick(texts.ALREADY_JOINED, lang)
+                )
+                await self._say(number, reply)
+            else:
+                await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
         elif code == "error":
             await self._say(number, texts.pick(texts.PRESS_FAILED, lang))
         # Any other refusal (blocked, expired, ...) already has its own message from the gate.
@@ -209,6 +219,9 @@ class Pipeline:
             text = (inc.text or "").strip()
             if not text:
                 return
+        if texts.is_greeting(text):
+            await self._say(number, texts.pick(texts.WELCOME_ASKER, lang))
+            return
         how = texts.reorder_kind(text)
         if how is not None:
             await self._reorder(number, text, lang, exact=how == "exact")

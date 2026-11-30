@@ -169,24 +169,38 @@ T: dict[str, dict[str, str]] = {
         "at the store. Check the store app or ask customer care. No new orders until you tap "
         "{reviewed}.",
         "review_no_id": "The order ID is not known.",
-        "lang_set": "Language set to English. To change it, send the word language.",
-        "choose_voice": "Do you also want each message as a voice note? Tap {on} or {off}.",
+        "lang_set": "Language set to English. (Send language anytime to change.)",
+        "choose_voice": "Want Ordr to read messages out loud as voice notes too? "
+        "Tap {on} or {off}.",
         "voice_on": "Voice notes are on. Each message also comes as a voice note.",
         "voice_off": "Text only. No voice notes.",
-        "add_ask_contact": "To add someone, share their contact here: tap the clip icon, then "
-        "Contact.",
+        "voice_on_ready": "Voice preference saved (voice replies will turn on when voice-out is "
+        "enabled). You are all set!\n\nSend a voice note or message now with the groceries you "
+        'need, like: "2 packets of milk and 5 kg atta". {approver} will approve and pay before '
+        "anything is ordered.",
+        "voice_off_ready": "Ordr will reply in text only. You are all set!\n\nSend a message or "
+        'voice note now with the groceries you need, like: "2 packets of milk and 5 kg atta". '
+        "{approver} will approve and pay before anything is ordered.",
+        "add_ask_contact": "To add someone, share their WhatsApp contact card here: tap + or the "
+        "clip icon, then Contact. You stay in charge of approving and paying for their orders.",
         "add_ask_label": "What should Ordr call them? Send a short name, like Amma or Cook, "
-        "within 15 minutes.",
+        "within 15 minutes (or send cancel to stop).",
+        "add_cancelled": "Okay, cancelled. Send add anytime when you want to invite someone.",
+        "add_send_contact": "To add someone, please share their WhatsApp contact card (+ or the "
+        "clip icon, then Contact) instead of typing their phone number.",
         "add_bad_label": "Please send a name of 1 to 40 characters.",
         "add_label_taken": "Someone in your family already has that name. Please send another.",
         "add_number_taken": "This person is already in a family on Ordr, so I cannot add them.",
         "add_full": "Your family already has 5 askers. Send remove to remove someone first.",
         "add_no_id": "I could not read an account from this contact. Ask them to send hi to Ordr "
         "first, then share their contact again.",
-        "invited": "Invited {label}. Ask them to send hi to Ordr within 24 hours. They then get "
-        "a Join button. Nothing changes until they tap it.",
-        "joined": "{label} joined Ordr.",
-        "declined": "{label} said no, so they were not added.",
+        "invited": "Invited {label}. Share this Ordr chat with {label} and ask them to send hi "
+        "within 24 hours. They will get a Join button right away. Nothing starts until they "
+        "tap it.",
+        "joined": "{label} joined Ordr. When they ask for groceries, you will get an approval card "
+        "here before anything is ordered or paid.",
+        "declined": "{label} said no, so they were not added. Send add anytime if you want to "
+        "invite them again.",
         "invite_expired": "The invite to {label} was not accepted in 24 hours, so it has ended. "
         "To try again, share their contact again.",
         "remove_choose": "Who should be removed? Tap their name. If they have an order open, it "
@@ -222,8 +236,9 @@ T: dict[str, dict[str, str]] = {
         "agent_key_url": "Ordr's AI address: {url}",
         "agent_key_no_url": "Ask the person who set up Ordr for the AI address.",
         "agent_key_end": "To stop this key, send: disconnect AI",
-        "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
-        "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
+        "join_invite": "{approver} wants to add you to Ordr as {label}. You can ask for groceries "
+        "here by voice note or message. {approver} always approves and pays before anything is "
+        "ordered. Tap Join to start, or No.",
     },
     "kn": {
         "deliver": "ತಲುಪಿಸುವ ವಿಳಾಸ: {address}",
@@ -295,23 +310,37 @@ T: dict[str, dict[str, str]] = {
         "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
         "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
-        "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.",
-        "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬೇಕೇ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
+        "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. (ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.)",
+        "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಕೇಳಿಸಿಕೊಳ್ಳಲು ಬಯಸುವಿರಾ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
         "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
         "voice_off": "ಬರಹ ಮಾತ್ರ. ಧ್ವನಿ ಸಂದೇಶ ಇಲ್ಲ.",
-        "add_ask_contact": "ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು, ಅವರ ಸಂಪರ್ಕವನ್ನು ಇಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ: ಕ್ಲಿಪ್ ಚಿಹ್ನೆ ಒತ್ತಿ, "
-        "ನಂತರ Contact ಆಯ್ಕೆಮಾಡಿ.",
-        "add_ask_label": "Ordr ಅವರನ್ನು ಏನೆಂದು ಕರೆಯಬೇಕು? 15 ನಿಮಿಷದೊಳಗೆ Amma ಅಥವಾ Cook ನಂತಹ ಚಿಕ್ಕ ಹೆಸರು ಕಳುಹಿಸಿ.",
+        "voice_on_ready": "ಧ್ವನಿ ಆದ್ಯತೆ ಉಳಿಸಲಾಗಿದೆ (ಧ್ವನಿ ಉತ್ತರಗಳು ಸಿದ್ಧವಾದಾಗ ಚಾಲನೆಯಾಗುತ್ತವೆ). "
+        "ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ!\n\nನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಈಗಲೇ ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
+        'ಉದಾಹರಣೆಗೆ: "2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು". ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರು '
+        "ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.",
+        "voice_off_ready": "Ordr ಬರಹದಲ್ಲಿ ಮಾತ್ರ ಉತ್ತರಿಸುತ್ತದೆ. ಎಲ್ಲವೂ ಸಿದ್ಧವಾಗಿದೆ!\n\nನಿಮಗೆ ಬೇಕಾದ "
+        "ದಿನಸಿಯನ್ನು ಈಗಲೇ ಬರಹ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶದಲ್ಲಿ ಕಳುಹಿಸಿ, ಉದಾಹರಣೆಗೆ: "
+        '"2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು". ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರು ಒಪ್ಪಿ '
+        "ಪಾವತಿಸುತ್ತಾರೆ.",
+        "add_ask_contact": "ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು, ಅವರ WhatsApp ಸಂಪರ್ಕವನ್ನು ಇಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ: "
+        "+ ಅಥವಾ ಕ್ಲಿಪ್ ಚಿಹ್ನೆ ಒತ್ತಿ, ನಂತರ Contact ಆಯ್ಕೆಮಾಡಿ. ಅವರ ಆರ್ಡರ್‌ಗಳನ್ನು ಒಪ್ಪಿ "
+        "ಪಾವತಿಸುವುದು ನೀವೇ ಆಗಿರುತ್ತೀರಿ.",
+        "add_ask_label": "Ordr ಅವರನ್ನು ಏನೆಂದು ಕರೆಯಬೇಕು? 15 ನಿಮಿಷದೊಳಗೆ Amma ಅಥವಾ Cook ನಂತಹ ಚಿಕ್ಕ "
+        "ಹೆಸರು ಕಳುಹಿಸಿ (ರದ್ದುಮಾಡಲು cancel ಕಳುಹಿಸಿ).",
+        "add_cancelled": "ಸರಿ, ರದ್ದುಮಾಡಲಾಗಿದೆ. ಯಾರನ್ನಾದರೂ ಆಹ್ವಾನಿಸಲು ಯಾವಾಗ ಬೇಕಾದರೂ add ಕಳುಹಿಸಿ.",
+        "add_send_contact": "ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು, ಫೋನ್ ಸಂಖ್ಯೆ ಟೈಪ್ ಮಾಡುವ ಬದಲು ಅವರ WhatsApp "
+        "ಸಂಪರ್ಕ ಕಾರ್ಡ್ (+ ಅಥವಾ ಕ್ಲಿಪ್ ಚಿಹ್ನೆ -> Contact) ಹಂಚಿಕೊಳ್ಳಿ.",
         "add_bad_label": "ದಯವಿಟ್ಟು 1 ರಿಂದ 40 ಅಕ್ಷರಗಳ ಹೆಸರು ಕಳುಹಿಸಿ.",
         "add_label_taken": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಈಗಾಗಲೇ ಒಬ್ಬರಿಗೆ ಆ ಹೆಸರಿದೆ. ದಯವಿಟ್ಟು ಬೇರೆ ಹೆಸರು ಕಳುಹಿಸಿ.",
         "add_number_taken": "ಇವರು ಈಗಾಗಲೇ Ordr ನಲ್ಲಿ ಒಂದು ಮನೆಯಲ್ಲಿದ್ದಾರೆ, ಆದ್ದರಿಂದ ಸೇರಿಸಲು ಆಗುವುದಿಲ್ಲ.",
         "add_full": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಈಗಾಗಲೇ 5 ಜನ ಕೇಳುವವರಿದ್ದಾರೆ. ಮೊದಲು ಯಾರನ್ನಾದರೂ ತೆಗೆಯಲು remove ಎಂದು ಕಳುಹಿಸಿ.",
         "add_no_id": "ಈ ಸಂಪರ್ಕದಿಂದ ಖಾತೆ ಓದಲು ಆಗಲಿಲ್ಲ. ಮೊದಲು Ordr ಗೆ hi ಕಳುಹಿಸಲು ಅವರಿಗೆ ಹೇಳಿ, ನಂತರ "
         "ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
-        "invited": "{label} ಅವರನ್ನು ಆಹ್ವಾನಿಸಲಾಗಿದೆ. 24 ಗಂಟೆಯೊಳಗೆ Ordr ಗೆ hi ಕಳುಹಿಸಲು ಅವರಿಗೆ ಹೇಳಿ. "
-        "ಆಗ ಅವರಿಗೆ Join ಬಟನ್ ಬರುತ್ತದೆ. ಅವರು ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
-        "joined": "{label} ಅವರು Ordr ಗೆ ಸೇರಿದ್ದಾರೆ.",
-        "declined": "{label} ಅವರು ಬೇಡ ಎಂದರು, ಆದ್ದರಿಂದ ಸೇರಿಸಿಲ್ಲ.",
+        "invited": "{label} ಅವರನ್ನು ಆಹ್ವಾನಿಸಲಾಗಿದೆ. ಈ Ordr ಚಾಟ್ ಅನ್ನು {label} ಅವರಿಗೆ ಹಂಚಿಕೊಂಡು, "
+        "24 ಗಂಟೆಯೊಳಗೆ hi ಕಳುಹಿಸಲು ಹೇಳಿ. ಆಗ ಅವರಿಗೆ Join ಬಟನ್ ಬರುತ್ತದೆ. ಅವರು ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
+        "joined": "{label} ಅವರು Ordr ಗೆ ಸೇರಿದ್ದಾರೆ. ಅವರು ದಿನಸಿ ಕೇಳಿದಾಗ, ಆರ್ಡರ್ ಅಥವಾ ಪಾವತಿ "
+        "ಆಗುವ ಮೊದಲು ನಿಮಗೆ ಇಲ್ಲಿ ಒಪ್ಪಿಗೆ ಕಾರ್ಡ್ ಬರುತ್ತದೆ.",
+        "declined": "{label} ಅವರು ಬೇಡ ಎಂದರು, ಆದ್ದರಿಂದ ಸೇರಿಸಿಲ್ಲ. ಮತ್ತೆ ಆಹ್ವಾನಿಸಲು ಯಾವಾಗ ಬೇಕಾದರೂ add ಕಳುಹಿಸಿ.",
         "invite_expired": "{label} ಅವರಿಗೆ ಕಳುಹಿಸಿದ ಆಹ್ವಾನವನ್ನು 24 ಗಂಟೆಯಲ್ಲಿ ಒಪ್ಪಲಿಲ್ಲ, ಆದ್ದರಿಂದ ಅದು "
         "ಮುಗಿದಿದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
         "remove_choose": "ಯಾರನ್ನು ತೆಗೆಯಬೇಕು? ಅವರ ಹೆಸರು ಒತ್ತಿ. ಅವರ ಆರ್ಡರ್ ತೆರೆದಿದ್ದರೆ, ಅದನ್ನು ನಿಲ್ಲಿಸಲಾಗುತ್ತದೆ.",
@@ -343,9 +372,9 @@ T: dict[str, dict[str, str]] = {
         "agent_key_url": "Ordr ನ AI ವಿಳಾಸ: {url}",
         "agent_key_no_url": "AI ವಿಳಾಸಕ್ಕಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
         "agent_key_end": "ಈ ಕೀ ನಿಲ್ಲಿಸಲು ಕಳುಹಿಸಿ: disconnect AI",
-        "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
-        "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
-        "ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
+        "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ನೀವು ಇಲ್ಲಿ "
+        "ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು. ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರೇ ಒಪ್ಪಿ "
+        "ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
     },
 }
 
@@ -508,7 +537,7 @@ HANDOFF_WHY: dict[str, dict[str, str]] = {
 
 # The language question is shown in both languages, whatever the reader has now: they may be
 # choosing because they cannot read the current one.
-CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
+CHOOSE_LANG = "Welcome! Step 1 of 2: Choose your language.\nಸ್ವಾಗತ! ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
 
 # Reason texts that already say "nothing was ordered", so the closing line must not repeat it.
 SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
@@ -585,6 +614,8 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
         for kind in (
             "add_ask_contact",
             "add_ask_label",
+            "add_cancelled",
+            "add_send_contact",
             "add_bad_label",
             "add_label_taken",
             "add_number_taken",
@@ -993,6 +1024,9 @@ def _voice_set(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
     voice = p.get("voice")
     if not isinstance(voice, bool):
         raise ValueError("voice must be true or false")
+    if p.get("onboarding") is True and role is Role.PARENT and p.get("approver_label"):
+        key = "voice_on_ready" if voice else "voice_off_ready"
+        return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
     return _plain(_t(lang, "voice_on" if voice else "voice_off")), []
 
 
@@ -1170,6 +1204,8 @@ BUILDERS = {
         for kind in (
             "add_ask_contact",
             "add_ask_label",
+            "add_cancelled",
+            "add_send_contact",
             "add_bad_label",
             "add_label_taken",
             "add_number_taken",

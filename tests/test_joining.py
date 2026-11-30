@@ -108,6 +108,8 @@ async def test_add_label_hi_join_language_voice_then_the_new_asker_can_shop(live
     assert kinds(rows, COOK) == ["lang_set", "choose_voice"]
     [voice_ref] = {b["ref"] for b in one(rows, "choose_voice")["buttons"]}
     assert (await live.press("voice_on", voice_ref, COOK))["code"] == "voice_set"
+    done = one(await live.drain(), "voice_set")
+    assert "ಸಿದ್ಧವಾಗಿದೆ" in done["text"] and "Approver" in done["text"]
     member = gdb.member_for_number(live.db.conn(), COOK)
     assert (member["lang"], member["voice"], member["joined_at"] is not None) == ("kn", 1, True)
     assert not (await live.tool("search_products", {"query": "atta"}, number=COOK)).is_error
@@ -298,6 +300,28 @@ async def test_the_audit_log_names_no_number_and_no_label(live):
 
 
 # ----- an asker removed after approval: blocked, zero checkout calls ---------------------------
+
+
+async def test_typing_a_phone_number_guides_to_contact_and_cancel_aborts_pending_add(live):
+    assert await say(live, "+91 98000 00031") == "asked"
+    assert kinds(await live.drain(), KID) == ["add_send_contact"]
+    assert await say(live, contact=COOK) == "add_ask_label"
+    await live.drain()
+    assert await say(live, "cancel") == "add_cancelled"
+    assert kinds(await live.drain(), KID) == ["add_cancelled"]
+    assert status(live, COOK) is None
+    assert await say(live, "Lakshmi") == "not_command"  # prompt was closed by cancel
+    await invite(live, COOK, "Lakshmi")
+    assert status(live, COOK) == "invited"
+
+
+async def test_later_voice_toggle_stays_short_without_onboarding_welcome(live):
+    resp = await live.call("POST", "/internal/ask", number=PARENT, json={"kind": "voice"})
+    assert resp.json() == {"ok": True, "code": "asked"}
+    [voice_ref] = {b["ref"] for b in one(await live.drain(), "choose_voice")["buttons"]}
+    assert (await live.press("voice_on", voice_ref, PARENT))["code"] == "voice_set"
+    done = one(await live.drain(), "voice_set")
+    assert "all set" not in done["text"].lower()
 
 
 async def test_an_asker_removed_after_approval_is_blocked_with_zero_checkout_calls(
