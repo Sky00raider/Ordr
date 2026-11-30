@@ -1,4 +1,5 @@
-"""The gate process: MCP at /mcp and the webhook's /internal API, in one app on 127.0.0.1:8002.
+"""The gate process: MCP at /mcp and the webhook's /internal API, in one app on 127.0.0.1:8002,
+plus the public agent endpoint (`agent.py`) on 127.0.0.1:AGENT_PORT (8005), in the same process.
 
 Run it with `python -m ordr.gate.app`, one process only. MCP and /internal share ONE Gate and ONE
 Actions, because the per-account locks live there. A second process or worker would have its own
@@ -32,6 +33,7 @@ from ordr.config import Settings
 from ordr.contracts import MAX_OPTIONS, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
+from ordr.gate.agent import create_agent_app
 from ordr.gate.binding import WeakServerKey
 from ordr.gate.messages import (
     MAX_SAFE_PHRASE,
@@ -50,6 +52,7 @@ log = logging.getLogger("ordr.gate")
 
 HOST = "127.0.0.1"  # never anything else. Port 8002 must not be tunnelled
 PORT = 8002
+TAKEN_PORTS = {8001: "the store", 8002: "the gate", 8003: "the bot", 8004: "the store app"}
 SWEEP_SECONDS = 5.0
 OUTBOX_BATCH = 50
 OUTBOX_SCAN = 200
@@ -90,6 +93,12 @@ def check_settings(settings: Settings) -> None:
         raise StartupError("SERVER_KEY and INTERNAL_TOKEN must be different values")
     if (problem := store_url_problem(settings.store_app_url)) is not None:
         raise StartupError(f"STORE_APP_URL is unusable: {problem}")
+    port = settings.agent_port
+    if port != 0 and (port in TAKEN_PORTS or not 1024 <= port <= 65535):
+        why = TAKEN_PORTS.get(port, "out of range")
+        raise StartupError(f"AGENT_PORT must be 0 or a free port from 1024 to 65535 ({why})")
+    if (problem := store_url_problem(settings.agent_public_url)) is not None:
+        raise StartupError(f"AGENT_PUBLIC_URL is unusable: {problem}")
 
 
 def warn_if_no_household(db: gdb.Database) -> None:
@@ -380,7 +389,7 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice", "join", "forget"]
+    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off"]
 
 
 class ReorderIn(BaseModel):
@@ -567,15 +576,41 @@ def create_app(
     return app
 
 
+async def serve(app: FastAPI, agent_port: int) -> None:
+    """The gate app on PORT and, unless AGENT_PORT is 0, the agent app on its own port. One
+    process, one event loop, one Gate. When either server stops, both stop."""
+    configs = [uvicorn.Config(app, host=HOST, port=PORT, access_log=False, log_level="info")]
+    if agent_port:
+        agent_app = create_agent_app(app.state.actions.gate)
+        configs.append(
+            uvicorn.Config(
+                agent_app, host=HOST, port=agent_port, access_log=False, log_level="info"
+            )
+        )
+    servers = [uvicorn.Server(config) for config in configs]
+    tasks = [asyncio.create_task(server.serve()) for server in servers]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for server in servers:
+            server.should_exit = True
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        app = create_app()
+        settings = Settings()
+        app = create_app(settings)
     except StartupError as exc:
         print(f"The gate cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
-    uvicorn.run(app, host=HOST, port=PORT, workers=1, access_log=False, log_level="info")
+    if settings.agent_port:
+        log.info(
+            "agent endpoint on %s:%s (tunnel this one, never %s)", HOST, settings.agent_port, PORT
+        )
+    asyncio.run(serve(app, settings.agent_port))
 
 
 if __name__ == "__main__":

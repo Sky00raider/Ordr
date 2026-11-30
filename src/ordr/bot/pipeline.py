@@ -6,8 +6,10 @@ Order of work for every message, no exceptions:
    Invited (row 3): any message only asks the gate for the Join buttons. Never the model.
 2. Button press: straight to the gate. Never the model, never queued behind anything. The gate
    checks the member, role and mandate again itself.
-3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone, and "forget" / "ಮರೆತುಬಿಡಿ" from an
-   asker: the gate shows the buttons. Never the model, and the word itself changes nothing.
+3. "language" / "ಭಾಷೆ" or "voice" / "ಧ್ವನಿ", from anyone, and "forget" / "ಮರೆತುಬಿಡಿ",
+   "connect AI" or "disconnect AI" from an asker: the gate shows the buttons. Never the model,
+   and the word itself changes nothing. A new agent key comes back once in the press answer
+   and is sent as text.
 4. Approver's text or contact card: "log", else the gate's command step ("add", a contact,
    the label for a pending add, "remove"), else a fixed reply. Never the model.
 5. Asker's voice: speech-to-text in the member's language, delete audio, send "I heard: ...",
@@ -107,8 +109,8 @@ class Pipeline:
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
             kind = texts.ask_kind(inc.text)
-            if kind == "forget" and member["role"] == "kid":
-                kind = None  # the approver has no item memory: their normal fixed reply
+            if kind in texts.ASKER_ONLY and member["role"] == "kid":
+                kind = None  # no item memory or agent key for the approver: the fixed reply
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
             elif kind is not None:
@@ -145,6 +147,11 @@ class Pipeline:
             await self._say(number, texts.pick(texts.GATE_DOWN, lang))
             return
         code = result.get("code") if isinstance(result, dict) else None
+        once = result.get("show_once") if isinstance(result, dict) else None
+        if isinstance(once, str) and once:
+            # A new agent key, written by the gate. Sent once, as text only: never spoken,
+            # never logged, never kept here. If it is lost, the asker asks for a new key.
+            await self._say(number, once)
         if isinstance(result, dict) and result.get("ok"):
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:

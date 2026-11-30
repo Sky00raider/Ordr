@@ -32,15 +32,29 @@ Full task list: `docs/TRD.md`, section 1.
 
 ```
 python -m ordr.store.server      # store, port 8001
-python -m ordr.gate.app          # gate, port 8002: MCP at /mcp and the /internal API
+python -m ordr.gate.app          # gate, port 8002 (MCP at /mcp, /internal) and agent MCP, port 8005
 python -m ordr.bot               # bot: starts the channel in CHANNEL (telegram, meta or vonage)
 ```
 
-The store and gate listen on this machine only. Only the bot's port 8003 (Meta or Vonage) may be exposed, through a tunnel. **Never tunnel 8002.**
+Ports. Everything binds to `127.0.0.1`.
+
+| Port | What | Tunnel? |
+|---|---|---|
+| 8001 | Store (dummy store MCP) | No |
+| 8002 | Gate: bot's MCP and `/internal` | **Never** |
+| 8003 | Bot webhook (Meta or Vonage) | Yes, for the channel |
+| 8004 | Store app (Joel) | Yes, for Open in store |
+| 8005 | Agent MCP, for outside AI agents (Phase 2) | Yes, only to demo an agent |
+
+**Never tunnel 8002.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
 
 Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
 
 **Open in store.** Set `STORE_APP_URL` in `.env` to the demo store app's cart page, as the approver's phone reaches it (the store app's own tunnel, never 8002). The gate checks it at start: `http` or `https`, no spaces, at most 200 characters. Empty means the approver's card has only Approve and Reject.
+
+**Agent endpoint (Phase 2).** An asker sends "connect AI" and taps Get key. The key is shown once in the chat and only its hash is stored. "disconnect AI" ends it. The approver is told both times. Set `AGENT_PUBLIC_URL` to the 8005 tunnel address plus `/mcp`, so the key message shows the full `claude mcp add` line. How to connect Claude Code and Claude Desktop: `docs/agent-guide.md`.
+
+**Database reset needed after the agent keys change.** It adds a prompt kind, and an existing `ordr.db` still has the old list in its `prompts` check. Stop the gate, delete `ordr.db` (and `-wal`, `-shm`), run setup again.
 
 ### Household setup (once)
 

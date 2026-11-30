@@ -202,6 +202,26 @@ T: dict[str, dict[str, str]] = {
         "reorder_none": "I have no paid order from you yet, so there is nothing to repeat. "
         "Tell me what you need.",
         "removed": "Removed {label}. Their messages and taps no longer count.",
+        "agent_connect": "You can connect an AI assistant, such as Claude, to Ordr. It can search "
+        "the store and make a list. It cannot buy: the list comes here for you to tap Confirm, "
+        "and your family approves and pays. Tap {new} to get a key, or {cancel}.",
+        "agent_reconnect": "You already have an AI key. A new key stops the old one at once. Tap "
+        "{new} for a new key, or {cancel}.",
+        "agent_disconnect": "Your AI assistant is connected. Tap {end} to stop its key now, or "
+        "{cancel}.",
+        "agent_none": "No AI assistant is connected.",
+        "agent_ended": "Disconnected. The old key no longer works.",
+        "agent_connected": "{label} connected an AI assistant to Ordr. It can make lists for "
+        "{label} to confirm. It cannot buy: you still approve and pay.",
+        "agent_disconnected": "{label} disconnected their AI assistant.",
+        # The read-back head for a list an outside agent made. It replaces readback_head, so
+        # it costs almost no room: keep it about as long.
+        "readback_head_agent": "Your AI made this list. Please check it:",
+        "agent_key": "Your AI key. It is shown only this once. Do not share it with anyone. "
+        "Ordr staff will never ask for it.",
+        "agent_key_url": "Ordr's AI address: {url}",
+        "agent_key_no_url": "Ask the person who set up Ordr for the AI address.",
+        "agent_key_end": "To stop this key, send: disconnect AI",
         "join_invite": "{approver} added you to Ordr as {label}. You can ask for groceries by "
         "voice note or text, and {approver} approves and pays. Tap Join to start, or No.",
     },
@@ -306,6 +326,23 @@ T: dict[str, dict[str, str]] = {
         "reorder_none": "ನಿಮ್ಮಿಂದ ಇನ್ನೂ ಯಾವುದೇ ಪಾವತಿಯಾದ ಆರ್ಡರ್ ಇಲ್ಲ, ಆದ್ದರಿಂದ ಮತ್ತೆ ಮಾಡಲು ಏನೂ ಇಲ್ಲ. "
         "ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
         "removed": "{label} ಅವರನ್ನು ತೆಗೆಯಲಾಗಿದೆ. ಅವರ ಸಂದೇಶ ಮತ್ತು ಬಟನ್ ಒತ್ತುವಿಕೆ ಇನ್ನು ಲೆಕ್ಕಕ್ಕಿಲ್ಲ.",
+        "agent_connect": "Claude ನಂತಹ AI ಸಹಾಯಕವನ್ನು Ordr ಗೆ ಸಂಪರ್ಕಿಸಬಹುದು. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಹುಡುಕಿ "
+        "ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ಪಟ್ಟಿ ಇಲ್ಲಿಗೆ ಬರುತ್ತದೆ, ನೀವು ಒಪ್ಪಬೇಕು, ನಂತರ "
+        "ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಕೀ ಪಡೆಯಲು {new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_reconnect": "ನಿಮಗೆ ಈಗಾಗಲೇ AI ಕೀ ಇದೆ. ಹೊಸ ಕೀ ಹಳೆಯದನ್ನು ತಕ್ಷಣ ನಿಲ್ಲಿಸುತ್ತದೆ. ಹೊಸ ಕೀಗೆ "
+        "{new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_disconnect": "ನಿಮ್ಮ AI ಸಹಾಯಕ ಸಂಪರ್ಕದಲ್ಲಿದೆ. ಅದರ ಕೀ ನಿಲ್ಲಿಸಲು {end} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        "agent_none": "ಯಾವುದೇ AI ಸಹಾಯಕ ಸಂಪರ್ಕದಲ್ಲಿಲ್ಲ.",
+        "agent_ended": "ಸಂಪರ್ಕ ತೆಗೆಯಲಾಗಿದೆ. ಹಳೆಯ ಕೀ ಇನ್ನು ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
+        "agent_connected": "{label} ಅವರು Ordr ಗೆ AI ಸಹಾಯಕವನ್ನು ಸಂಪರ್ಕಿಸಿದ್ದಾರೆ. ಅದು {label} ಅವರು "
+        "ಒಪ್ಪಲು ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ನೀವೇ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತೀರಿ.",
+        "agent_disconnected": "{label} ಅವರು ತಮ್ಮ AI ಸಹಾಯಕದ ಸಂಪರ್ಕ ತೆಗೆದಿದ್ದಾರೆ.",
+        "readback_head_agent": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ. ಪರಿಶೀಲಿಸಿ:",
+        "agent_key": "ನಿಮ್ಮ AI ಕೀ. ಇದನ್ನು ಈ ಒಂದು ಸಲ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ. ಯಾರೊಂದಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ. "
+        "Ordr ಇದನ್ನು ಎಂದಿಗೂ ಕೇಳುವುದಿಲ್ಲ.",
+        "agent_key_url": "Ordr ನ AI ವಿಳಾಸ: {url}",
+        "agent_key_no_url": "AI ವಿಳಾಸಕ್ಕಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
+        "agent_key_end": "ಈ ಕೀ ನಿಲ್ಲಿಸಲು ಕಳುಹಿಸಿ: disconnect AI",
         "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ಧ್ವನಿ ಸಂದೇಶ "
         "ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು, {approver} ಅವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, "
         "ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
@@ -535,6 +572,11 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": frozenset({Role.PARENT}),
+    "agent_ask": frozenset({Role.PARENT}),
+    "agent_none": frozenset({Role.PARENT}),
+    "agent_ended": frozenset({Role.PARENT}),
+    "agent_connected": frozenset({Role.KID}),
+    "agent_disconnected": frozenset({Role.KID}),
     "reorder_none": frozenset({Role.PARENT}),
     "choice_ask": frozenset({Role.PARENT}),
     "choice_expired": frozenset({Role.PARENT}),
@@ -568,6 +610,7 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "join_invite": PromptKind.JOIN,
     "remove_choose": PromptKind.REMOVE,
     "forget_ask": PromptKind.FORGET,
+    "agent_ask": PromptKind.AGENT,
     "choice_ask": PromptKind.CHOICE,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
@@ -727,9 +770,9 @@ def _buttons(
 def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    draft = _card(
-        p, lang, _t(lang, "readback_head"), _t(lang, "total_parent", total=total, max=ceiling)
-    )
+    # A list an outside agent made says so first: the asker did not say it themselves.
+    head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
+    draft = _card(p, lang, _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling))
     # A product this asker confirmed before is always marked, so a remembered choice is seen.
     for i, raw in enumerate(p["lines"]):
         if raw.get("usual") is True:
@@ -961,6 +1004,38 @@ def _forget_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(text), [Action.FORGET, Action.KEEP]
 
 
+def _agent_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """ "connect AI" or "disconnect AI" from an asker. Only the asker's own tap makes or ends
+    a key (rule 2). The key is never in this message: see `agent_key_text`."""
+    mode = p["mode"]
+    cancel = label(Action.AGENT_CANCEL, lang)
+    if mode == "disconnect":
+        text = _t(lang, "agent_disconnect", end=label(Action.END_KEY, lang), cancel=cancel)
+        return _plain(text), [Action.END_KEY, Action.AGENT_CANCEL]
+    if mode != "connect":
+        raise ValueError("mode must be connect or disconnect")
+    key = "agent_reconnect" if p.get("has_key") is True else "agent_connect"
+    text = _t(lang, key, new=label(Action.NEW_KEY, lang), cancel=cancel)
+    return _plain(text), [Action.NEW_KEY, Action.AGENT_CANCEL]
+
+
+def agent_key_text(key: str, lang: str, url: str = "") -> str:
+    """The one message that holds an agent key. Sent once, as text, straight from the press
+    answer: never written to the outbox, never spoken, never logged."""
+    if lang not in LANGS:
+        raise MissingTemplate(f"language {lang}")
+    if not key.isascii() or not key.strip() or any(c.isspace() for c in key):
+        raise ValueError("bad key")
+    where = _t(lang, "agent_key_url", url=url) if url else _t(lang, "agent_key_no_url")
+    parts = [_t(lang, "agent_key"), key, where]
+    if url:
+        parts.append(
+            f'claude mcp add --transport http ordr {url} --header "Authorization: Bearer {key}"'
+        )
+    parts.append(_t(lang, "agent_key_end"))
+    return "\n\n".join(parts)
+
+
 def _name(payload: Mapping[str, Any], key: str = "label") -> str:
     """A member's label from the payload. One line, at most MAX_ASKER_LABEL characters."""
     text = _clean(payload[key], key)
@@ -1082,6 +1157,11 @@ BUILDERS = {
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
+    "agent_ask": _agent_ask,
+    "agent_none": _fixed("agent_none"),
+    "agent_ended": _fixed("agent_ended"),
+    "agent_connected": _fixed("agent_connected"),
+    "agent_disconnected": _fixed("agent_disconnected"),
     "reorder_none": _fixed("reorder_none"),
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
@@ -1173,6 +1253,7 @@ def check_fits(
     card = {
         "mandate_id": "0" * 32,
         "lines": [{**line, "usual": True} for line in lines],
+        "via_agent": True,
         "fees_paise": dict(fees_paise),
         "total_paise": total_paise,
         "max_total_paise": max_total_paise,
