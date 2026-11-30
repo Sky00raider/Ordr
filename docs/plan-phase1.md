@@ -188,6 +188,15 @@ Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contract
 ## Prompt: Joel (Claude Code)
 Paste into a fresh Claude Code window in the repo.
 
+**Meta WhatsApp setup (first job, 30 Nov). WhatsApp is the only channel; Vonage sandbox caps at 100 messages a month, so it is backup only.**
+The Meta token in `.env` fails: "Sessions for the user are not allowed because the user is not a confirmed user."
+1. Confirm the Facebook account that owns the Meta app (email or phone confirmation in Facebook settings).
+2. developers.facebook.com, the app, WhatsApp, API Setup: add both demo phones as recipients (up to 5), each confirmed with a code.
+3. Token that never expires: Business Settings, System users, add an admin system user, assign the app and the WhatsApp account, Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`, expiry Never. The API Setup page token dies after 24 h.
+4. Fixed public URL for port 8003 (Cloudflare named tunnel or ngrok static domain). WhatsApp, Configuration: callback `https://<domain>/webhook`, verify token = `META_VERIFY_TOKEN`, subscribe to `messages`.
+5. Send Niranjan the new token, phone ID and app secret privately (never in a group chat or git). Set `CHANNEL=meta`. Both phones send "hi" to the test number.
+Done when: a button tap and a voice note from a real phone reach the bot.
+
 **Before the store app, first job:** the channel check and fixed tunnel URL in "Audit fixes" above. Check Vonage's sandbox message limits in its docs, then get Telegram (or Meta) working end to end on two phones as the main demo channel.
 
 ```
