@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__NAME__</title>
+<style>
+:root { --green:#1b7f5c; --dark:#12372a; --cream:#f6f4ee; --ink:#1f2a24; --muted:#66736b;
+  --line:#dfdacd; --red:#b3261e; --amber:#a15c00; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--cream); color:var(--ink);
+  font:16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.banner { background:var(--dark); color:#e7efe9; font-size:12px; padding:6px 12px; text-align:center; }
+header { background:var(--green); color:#fff; padding:10px 12px; display:flex;
+  align-items:center; justify-content:space-between; gap:8px; }
+header h1 { margin:0; font-size:20px; }
+nav { display:flex; background:#fff; border-bottom:1px solid var(--line); position:sticky; top:0; }
+nav a { flex:1; text-align:center; padding:12px 4px; color:var(--ink); text-decoration:none;
+  font-weight:600; border-bottom:3px solid transparent; }
+nav a.on { border-bottom-color:var(--green); color:var(--green); }
+.badge { background:var(--green); color:#fff; border-radius:10px; padding:1px 7px;
+  font-size:12px; margin-left:4px; }
+main { padding:12px; max-width:640px; margin:0 auto; }
+.card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:12px;
+  margin-bottom:10px; }
+.card h3 { margin:0; font-size:17px; }
+.row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 0;
+  border-top:1px solid var(--line); }
+.row:first-of-type { border-top:0; }
+.muted { color:var(--muted); font-size:14px; margin:2px 0; }
+.oos { color:var(--red); font-weight:600; font-size:14px; }
+input[type=search] { width:100%; padding:12px; font-size:16px; border:1px solid var(--line);
+  border-radius:10px; margin-bottom:10px; }
+button { background:var(--green); color:#fff; border:0; border-radius:8px; padding:9px 14px;
+  font-size:15px; font-weight:600; cursor:pointer; }
+button.ghost { background:#fff; color:var(--green); border:1px solid var(--green); }
+.qty { display:flex; align-items:center; gap:10px; }
+.qty button { padding:6px 12px; }
+.total { display:flex; justify-content:space-between; padding:4px 0; }
+.total.big { font-weight:700; font-size:18px; border-top:1px solid var(--line); margin-top:6px;
+  padding-top:8px; }
+.pill { display:inline-block; border-radius:10px; padding:2px 9px; font-size:12px;
+  font-weight:700; color:#fff; background:var(--muted); }
+.pill.PENDING_PAYMENT { background:var(--amber); } .pill.CONFIRMED { background:var(--green); }
+.pill.FAILED { background:var(--red); }
+a.order { display:block; color:inherit; text-decoration:none; }
+#toast { position:fixed; left:12px; right:12px; bottom:36px; background:var(--red); color:#fff;
+  padding:10px 12px; border-radius:8px; display:none; text-align:center; }
+footer { position:fixed; left:0; right:0; bottom:0; text-align:center; font-size:12px;
+  color:var(--muted); padding:6px; background:var(--cream); }
+.live::before { content:"\25CF "; color:var(--green); } .off::before { content:"\25CF "; color:var(--red); }
+</style>
+</head>
+<body data-page="__PAGE__" data-order="__ORDER__">
+<div class="banner">__BANNER__</div>
+<header><h1>__NAME__</h1></header>
+<nav>
+<a href="/" data-nav="search">Search</a>
+<a href="/cart" data-nav="cart">Cart<span class="badge" id="count">0</span></a>
+<a href="/orders" data-nav="orders">Orders</a>
+</nav>
+<main id="main"></main>
+<div id="toast"></div>
+<footer><span id="live" class="off">Connecting</span></footer>
+<script>
+const PAGE = document.body.dataset.page;
+const ORDER = document.body.dataset.order;
+const main = document.getElementById('main');
+const rs = p => 'Rs ' + (p / 100).toLocaleString('en-IN',
+  {minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2});
+// Every value from the server goes in as text, never as markup.
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid);
+  return e;
+}
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.style.display = 'none'; }, 3000);
+}
+function setLive(ok) {
+  const l = document.getElementById('live');
+  l.className = ok ? 'live' : 'off'; l.textContent = ok ? 'Live' : 'Offline';
+}
+function poll(pathFn, render) {
+  let last = null, busy = false;
+  async function tick() {
+    if (busy) return; busy = true;
+    try {
+      const r = await fetch(pathFn(), {cache: 'no-store'});
+      const text = await r.text();
+      setLive(true);
+      if (text !== last) { last = text; render(JSON.parse(text), r.status); }
+    } catch (e) { setLive(false); } finally { busy = false; }
+  }
+  tick(); setInterval(tick, 1000);
+  return () => { last = null; return tick(); };
+}
+async function change(spin, delta) {
+  const r = await fetch('/api/cart/add', {method: 'POST',
+    headers: {'content-type': 'application/json'}, body: JSON.stringify({spin_id: spin, delta})});
+  if (!r.ok) toast((await r.json()).error || 'Could not change the cart');
+  refreshCart();
+}
+async function placeOrder() {
+  const r = await fetch('/api/cart/checkout', {method: 'POST'});
+  const body = await r.json();
+  if (!r.ok) { toast(body.error || 'Could not place order'); refreshCart(); return; }
+  location.href = '/orders/' + encodeURIComponent(body.order_id);
+}
+document.querySelectorAll('[data-nav]').forEach(a => {
+  if (a.dataset.nav === (PAGE === 'order' ? 'orders' : PAGE)) a.classList.add('on');
+});
+
+function renderCart(cart) {
+  document.getElementById('count').textContent = cart.lines.reduce((n, l) => n + l.qty, 0);
+  if (PAGE !== 'cart') return;
+  main.replaceChildren();
+  if (!cart.lines.length) { main.append(h('p', {class: 'muted'}, 'Your cart is empty.')); return; }
+  const box = h('div', {class: 'card'});
+  for (const l of cart.lines) {
+    box.append(h('div', {class: 'row'},
+      h('div', {}, h('strong', {}, l.name), h('p', {class: 'muted'}, l.pack + ' \u00b7 ' + rs(l.unit_price_paise)),
+        l.in_stock ? null : h('span', {class: 'oos'}, 'Out of stock')),
+      h('div', {class: 'qty'},
+        h('button', {class: 'ghost', onclick: () => change(l.spin_id, -1)}, '\u2212'),
+        h('strong', {}, l.qty),
+        h('button', {class: 'ghost', onclick: () => change(l.spin_id, 1)}, '+'))));
+  }
+  main.append(box);
+  const bill = h('div', {class: 'card'}, h('div', {class: 'total'}, h('span', {}, 'Item total'), h('span', {}, rs(cart.item_total_paise))));
+  for (const f of cart.fees) bill.append(h('div', {class: 'total'}, h('span', {}, f.label), h('span', {}, rs(f.paise))));
+  bill.append(h('div', {class: 'total big'}, h('span', {}, 'To pay'), h('span', {}, rs(cart.to_pay_paise))));
+  if (cart.item_total_paise < cart.min_order_paise) bill.append(h('p', {class: 'muted'}, 'Minimum order is ' + rs(cart.min_order_paise) + '.'));
+  main.append(bill, h('p', {class: 'muted'}, 'Delivering to: ' + cart.address),
+    h('button', {onclick: placeOrder}, 'Place order (demo)'));
+}
+const refreshCart = poll(() => '/api/cart', renderCart);
+
+if (PAGE === 'search') {
+  const q = h('input', {type: 'search', placeholder: 'Search milk, atta, oil...', autocomplete: 'off'});
+  const results = h('div', {});
+  main.append(q, results);
+  const refresh = poll(() => '/api/products?q=' + encodeURIComponent(q.value), list => {
+    results.replaceChildren();
+    if (!list.length) results.append(h('p', {class: 'muted'}, 'No products found.'));
+    for (const p of list) {
+      results.append(h('section', {class: 'card'}, h('h3', {}, p.name), h('p', {class: 'muted'}, p.brand),
+        p.variations.map(v => h('div', {class: 'row'},
+          h('div', {}, h('strong', {}, v.pack), ' ', rs(v.price_paise), ' ',
+            v.mrp_paise > v.price_paise ? h('s', {class: 'muted'}, rs(v.mrp_paise)) : null),
+          v.in_stock ? h('button', {onclick: () => change(v.spin_id, 1)}, 'Add') : h('span', {class: 'oos'}, 'Out of stock')))));
+    }
+  });
+  q.addEventListener('input', () => refresh());
+}
+
+if (PAGE === 'orders') {
+  poll(() => '/api/orders', list => {
+    main.replaceChildren();
+    if (!list.length) main.append(h('p', {class: 'muted'}, 'No orders yet.'));
+    for (const o of list) {
+      main.append(h('a', {class: 'order', href: '/orders/' + encodeURIComponent(o.order_id)},
+        h('div', {class: 'card'}, h('div', {class: 'total'}, h('strong', {}, o.order_id), h('span', {class: 'pill ' + o.status}, o.status)),
+          h('p', {class: 'muted'}, o.item_count + ' items \u00b7 ' + rs(o.total_paise) + ' \u00b7 ' + new Date(o.created_at * 1000).toLocaleTimeString()))));
+    }
+  });
+}
+
+if (PAGE === 'order') {
+  poll(() => '/api/orders/' + encodeURIComponent(ORDER), (o, status) => {
+    main.replaceChildren();
+    if (status !== 200) { main.append(h('p', {class: 'muted'}, 'Order not found.')); return; }
+    const head = h('div', {class: 'card'}, h('div', {class: 'total'}, h('strong', {}, o.order_id), h('span', {class: 'pill ' + o.status}, o.status)),
+      h('p', {class: 'muted'}, 'Payment: ' + o.payment_method + ' \u00b7 ' + o.payment_status),
+      h('p', {class: 'muted'}, 'Placed ' + new Date(o.created_at * 1000).toLocaleTimeString() + ', updated ' + new Date(o.updated_at * 1000).toLocaleTimeString()),
+      h('p', {class: 'muted'}, 'Delivering to: ' + o.address));
+    const lines = h('div', {class: 'card'});
+    for (const l of o.lines) lines.append(h('div', {class: 'row'}, h('div', {}, h('strong', {}, l.name), h('p', {class: 'muted'}, l.pack)), h('div', {}, l.qty + ' \u00d7 ' + rs(l.unit_price_paise))));
+    const bill = h('div', {class: 'card'}, h('div', {class: 'total'}, h('span', {}, 'Item total'), h('span', {}, rs(o.item_total_paise))));
+    for (const f of o.fees) bill.append(h('div', {class: 'total'}, h('span', {}, f.label), h('span', {}, rs(f.paise))));
+    bill.append(h('div', {class: 'total big'}, h('span', {}, 'Total'), h('span', {}, rs(o.total_paise))));
+    main.append(head, lines, bill);
+  });
+}
+</script>
+</body>
+</html>

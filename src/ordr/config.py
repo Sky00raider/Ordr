@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     db_path: Path = Path("ordr.db")
     policy_path: Path = Path("policy.json")
     store_mcp_url: str = "http://127.0.0.1:8001/mcp"
+    # The store's web app (PRD v1.5 section 9). Port 0 turns it off.
+    # Only this port may be tunnelled, never 8001 or 8002.
+    store_app_name: str = "Demo Mart"
+    store_app_port: int = 8004
     # People, numbers and languages are not here: they are members, made by `python -m ordr.setup`.
     safe_phrase: str = ""  # one approver per household for now, so one phrase
     # The demo store app's cart page, for "Open in store" (N8). Empty: no Open in store button.
