@@ -160,6 +160,8 @@ Niranjan reviews.
 
 **Open in store (#34):** no bot change needed. Please check that the store link in `handoff_ready` can be tapped on Meta and on Telegram (not tested yet).
 
+**Console channel (#39):** new dev-only `CHANNEL=console` (port 8006, loopback only, signed). New files `src/ordr/bot/console.py` and `src/ordr/bot/phone.py`; small edits to `settings.py` (new channel) and `__main__.py` (runs it). Expect a small conflict there in #30. Use it to test voice out without WhatsApp: `/voice <file>` sends a voice note.
+
 **Your open PRs (30 Nov morning):** #26 (matching) is merged. #29 (tap choices) and #30 (voice out) have merge conflicts with main, so CI does not run on them. Do #30 first: `git merge origin/main`, fix conflicts, full `pytest`, push. Then #29: merge main again and apply the tap-choice contract below (the gate now sends the question and buttons). Main changed `llm.py`, `pipeline.py`, `gate_client.py` and the channel adapters since you branched.
 
 Read these before starting. PRs #14 to #18 changed `src/ordr/bot/` and `contracts.py`; each PR description lists the details.
