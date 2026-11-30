@@ -25,7 +25,10 @@ Rules kept here:
   or expired, and active to removed (trigger). Rows stay for the log.
 - Each mandate belongs to the asker who made it (`asker_id`, fixed for life). Each outbox row
   names its recipient (`member_id`), worked out from the role when it is written.
-- Phase 2 agent keys will be one new table linked to `members(member_id)`. Nothing here changes.
+- Phase 2 agent keys (PRD v1.5 s. 11) are one table, `agent_keys`, linked to
+  `members(member_id)`. Only the SHA-256 of a key is stored; the key itself is never written
+  anywhere. At most one live key per member. `revoked_at` is set once and never cleared. A new
+  key revokes the old one, and removing a member revokes theirs, in the same transaction.
 - Every button that is not about an order (language, voice, join, item choice) carries a
   `prompt_id`. `use_prompt` is the one place such a press is checked: the prompt's own member
   (invited for a join prompt, active for every other kind), not used, not expired, the newest
@@ -75,6 +78,7 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.ADD: timedelta(minutes=15),
     PromptKind.REMOVE: timedelta(minutes=15),
     PromptKind.FORGET: timedelta(minutes=15),
+    PromptKind.AGENT: timedelta(minutes=15),
 }
 MAX_ASKERS = 5
 MAX_PHRASE = 100  # characters of a remembered phrase
@@ -295,6 +299,20 @@ CREATE TABLE IF NOT EXISTS outbox (
     payload_json TEXT NOT NULL,
     sent_at TEXT
 );
+CREATE TABLE IF NOT EXISTS agent_keys (
+    key_id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(member_id),
+    key_hash TEXT NOT NULL UNIQUE CHECK (length(key_hash) = 64),
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_live_key ON agent_keys(member_id)
+    WHERE revoked_at IS NULL;
+CREATE TRIGGER IF NOT EXISTS agent_key_fixed BEFORE UPDATE ON agent_keys
+WHEN NEW.key_id IS NOT OLD.key_id OR NEW.member_id IS NOT OLD.member_id
+  OR NEW.key_hash IS NOT OLD.key_hash OR NEW.created_at IS NOT OLD.created_at
+  OR (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NOT OLD.revoked_at)
+BEGIN SELECT RAISE(ABORT, 'agent_key_fixed: column is fixed'); END;
 CREATE TABLE IF NOT EXISTS audit_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL,
@@ -638,6 +656,7 @@ def remove_member(conn: sqlite3.Connection, member_id: str, now: datetime | None
     if not _move_member(conn, member_id, ("active", "invited"), "removed", "member_removed", now):
         return False
     forget_items(conn, member_id, now)
+    revoke_agent_key(conn, member_id, now)
     return True
 
 
@@ -876,6 +895,91 @@ def _use(
         now,
     )
     return row
+
+
+# ----- agent keys (Phase 2) ----------------------------------------------------------------
+
+AGENT_KEY_PREFIX = "ordr_"
+
+
+def agent_key_hash(key: str) -> str:
+    """SHA-256 hex of the key as sent. The key is 256 random bits, so no salt or stretching."""
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def has_agent_key(conn: sqlite3.Connection, member_id: str) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM agent_keys WHERE member_id = ? AND revoked_at IS NULL", (member_id,)
+    ).fetchone()
+    return row is not None
+
+
+def create_agent_key(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> str:
+    """A new key for this active asker. Any older key of theirs stops working in the same
+    transaction. Returns the key: the caller shows it once and never stores it."""
+    assert conn.in_transaction, "a key is made inside the transaction of its press"
+    member = get_member(conn, member_id)
+    if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
+        raise ValueError("only an active asker gets an agent key")
+    now = now or utc_now()
+    replaced = revoke_agent_key(conn, member_id, now, event=None)
+    key = AGENT_KEY_PREFIX + secrets.token_urlsafe(32)
+    key_id = secrets.token_hex(16)
+    conn.execute(
+        "INSERT INTO agent_keys (key_id, member_id, key_hash, created_at) VALUES (?, ?, ?, ?)",
+        (key_id, member_id, agent_key_hash(key), iso(now)),
+    )
+    append_audit(
+        conn,
+        member["household_id"],
+        None,
+        "agent_key_made",
+        {"member_id": member_id, "key_id": key_id, "replaced": replaced},
+        now,
+    )
+    return key
+
+
+def revoke_agent_key(
+    conn: sqlite3.Connection,
+    member_id: str,
+    now: datetime | None = None,
+    *,
+    event: str | None = "agent_key_ended",
+) -> bool:
+    """End this member's live key, if any. True if one was ended."""
+    assert conn.in_transaction, "a key is ended inside a transaction"
+    now = now or utc_now()
+    ended = conn.execute(
+        "UPDATE agent_keys SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL "
+        "RETURNING key_id",
+        (iso(now), member_id),
+    ).fetchall()
+    if ended and event is not None:
+        member = get_member(conn, member_id)
+        append_audit(
+            conn,
+            member["household_id"],
+            None,
+            event,
+            {"member_id": member_id, "key_id": ended[0]["key_id"]},
+            now,
+        )
+    return bool(ended)
+
+
+def member_for_key(conn: sqlite3.Connection, key: str | None) -> sqlite3.Row | None:
+    """The member whose live key this is, or None. Looked up on every agent call.
+
+    The status and role are checked by `caller_for`, not here, so a removed asker is refused
+    there as on the WhatsApp path."""
+    if not isinstance(key, str) or not key.startswith(AGENT_KEY_PREFIX) or len(key) > 200:
+        return None
+    return conn.execute(
+        "SELECT m.* FROM agent_keys k JOIN members m ON m.member_id = k.member_id "
+        "WHERE k.key_hash = ? AND k.revoked_at IS NULL",
+        (agent_key_hash(key),),
+    ).fetchone()
 
 
 # ----- item memory -------------------------------------------------------------------------

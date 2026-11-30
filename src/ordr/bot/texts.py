@@ -58,7 +58,15 @@ ASK_WORDS = {
     # Askers only: the Forget / Keep buttons for their item memory (PRD v1.5 s. 7).
     "forget": "forget",
     "ಮರೆತುಬಿಡಿ": "forget",
+    # Askers only: make or end a key for an outside AI agent (PRD v1.5 s. 11). Kannada wording
+    # needs a check by a Kannada speaker.
+    "connect ai": "agent_on",
+    "ಎಐ ಸಂಪರ್ಕಿಸಿ": "agent_on",
+    "disconnect ai": "agent_off",
+    "ಎಐ ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ": "agent_off",
 }
+# Ask words only an asker may use. From the approver they get the approver's fixed reply.
+ASKER_ONLY = frozenset({"forget", "agent_on", "agent_off"})
 
 
 # "Same as last time" (PRD v1.5 s. 7), askers only. Matched after `_reorder_words`: lower
@@ -114,7 +122,8 @@ def reorder_kind(text: str | None) -> str | None:
 
 
 def ask_kind(text: str | None) -> str | None:
-    """`lang`, `voice` or `forget` if the text is one of the ask words, else None."""
+    """`lang`, `voice`, `forget`, `agent_on` or `agent_off` if the text is one of the ask
+    words, else None."""
     if text is None:
         return None
     word = text.strip().strip(".!?").strip().lower()

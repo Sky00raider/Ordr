@@ -35,6 +35,12 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   account (`gdb.RELEASE_PAUSE`) in the same transaction, so the approver gets at most one
   Replace prompt per pause. The approver's card says how many orders are waiting.
 
+- Agent keys (PRD v1.5 s. 11): "connect AI" / "disconnect AI" from an active asker only asks.
+  The asker's own tap on the agent prompt makes or ends their key, and the approver is told.
+  The key is made in that press's transaction, only its hash is stored, and the plain key
+  goes back once in the press answer (`show_once`) for the bot to send as text. It is never in
+  the outbox, the prompt, the audit log or the stored press code, so a repeat shows nothing.
+
 - Approver reminder (PRD v1.5 s. 8): `sweep_reminders` sends one reminder per card, at most,
   and changes no state. Reorder: `reorder` is the bot's entry for "same as last time".
 
@@ -87,6 +93,7 @@ from ordr.gate.messages import (
     LANGS,
     MAX_CHOICE_OPTIONS,
     MessageTooLong,
+    agent_key_text,
     render,
     store_url_problem,
 )
@@ -134,6 +141,9 @@ OK_CODES = frozenset(
         "reviewed",
         "forgotten",
         "kept",
+        "key_made",
+        "key_ended",
+        "no_key",
         "picked",
         "say_again",
         "handed_off",
@@ -183,6 +193,8 @@ ASK_KINDS: dict[PromptKind, str] = {
     PromptKind.JOIN: "join_invite",
     PromptKind.FORGET: "forget_ask",
 }
+# The bot's ask words for agent keys, and the mode of the agent prompt each makes.
+AGENT_ASKS = {"agent_on": "connect", "agent_off": "disconnect"}
 PRESS_LANG = {Action.LANG_EN: "en", Action.LANG_KN: "kn"}
 PRESS_VOICE = {Action.VOICE_ON: True, Action.VOICE_OFF: False}
 
@@ -310,7 +322,12 @@ def _reorder_answer(code: str, **extra: Any) -> dict[str, Any]:
 
 class Actions:
     def __init__(
-        self, gate: Gate, upi: SimulatedUpi, server_key: str, store_app_url: str = ""
+        self,
+        gate: Gate,
+        upi: SimulatedUpi,
+        server_key: str,
+        store_app_url: str = "",
+        agent_public_url: str = "",
     ) -> None:
         check_server_key(server_key)
         if (problem := store_url_problem(store_app_url)) is not None:
@@ -322,6 +339,8 @@ class Actions:
         self._key = server_key
         # The store app's cart page for Open in store. Empty: the card has no such button.
         self.store_app_url = store_app_url
+        # The public agent endpoint, as an outside agent reaches it. Shown with a new key.
+        self.agent_public_url = agent_public_url
         gate.before_prepare = self.sweep_payments
         self._handlers = {
             Action.CONFIRM: self._confirm,
@@ -344,6 +363,7 @@ class Actions:
         self.register_prompt(PromptKind.JOIN, _join)
         self.register_prompt(PromptKind.REMOVE, self._remove)
         self.register_prompt(PromptKind.FORGET, _forget)
+        self.register_prompt(PromptKind.AGENT, self._agent_press)
         self.register_prompt(PromptKind.CHOICE, self._pick)
 
     # ----- entry -----------------------------------------------------------------------
@@ -379,6 +399,8 @@ class Actions:
         only asks the question: nothing changes until the member taps a button (rule 2). A new
         prompt makes any older one of the same kind not current.
         """
+        if kind in AGENT_ASKS:
+            return self._ask_agent(number, AGENT_ASKS[kind])
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -417,6 +439,60 @@ class Actions:
             prompt_id = gdb.create_prompt(conn, me, PromptKind.FORGET, now=self._now())
             gdb.enqueue_to(conn, me, "forget_ask", {"prompt_id": prompt_id, "n": n})
         return _result("asked")
+
+    # ----- agent keys (PRD v1.5 s. 11) --------------------------------------------------
+
+    def _ask_agent(self, number: str, mode: str) -> dict[str, Any]:
+        """ "connect AI" or "disconnect AI" from an active asker: the buttons, as a new prompt.
+        The words change nothing. Disconnect with no key: one fixed reply, no prompt."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        me = member["member_id"]
+        with self.db.tx() as conn:
+            has_key = gdb.has_agent_key(conn, me)
+            if mode == "disconnect" and not has_key:
+                gdb.enqueue_to(conn, me, "agent_none", {})
+                return _result("asked")
+            payload = {"mode": mode, "has_key": has_key}
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.AGENT, payload, now=self._now())
+            gdb.enqueue_to(conn, me, "agent_ask", {"prompt_id": prompt_id, **payload})
+        return _result("asked")
+
+    def _agent_press(
+        self,
+        conn: sqlite3.Connection,
+        prompt: sqlite3.Row,
+        member_id: str,
+        action: Action,
+        option: Any,
+    ) -> tuple[str, dict[str, Any]]:
+        """The asker's own tap on their agent prompt. Get key on a connect prompt, Disconnect
+        on a disconnect prompt, Not now on either. Anything else changes nothing."""
+        member = gdb.get_member(conn, member_id)
+        if member is None or member["role"] != Role.PARENT.value:
+            raise PromptRefused("not_found")
+        mode = json.loads(prompt["payload_json"]).get("mode")
+        if action is Action.AGENT_CANCEL:
+            gdb.enqueue_to(conn, member_id, "kept", {})
+            return "kept", {}
+        approver = gdb.approver_of(conn, member["household_id"])
+        told = {"label": member["label"]}
+        if action is Action.NEW_KEY and mode == "connect":
+            key = gdb.create_agent_key(conn, member_id, self._now())
+            text = agent_key_text(key, member["lang"], self.agent_public_url)
+            if approver is not None:
+                gdb.enqueue_to(conn, approver["member_id"], "agent_connected", told)
+            return "key_made", {"show_once": text}
+        if action is Action.END_KEY and mode == "disconnect":
+            if not gdb.revoke_agent_key(conn, member_id, self._now()):
+                gdb.enqueue_to(conn, member_id, "agent_none", {})
+                return "no_key", {}
+            gdb.enqueue_to(conn, member_id, "agent_ended", {})
+            if approver is not None:
+                gdb.enqueue_to(conn, approver["member_id"], "agent_disconnected", told)
+            return "key_ended", {}
+        raise PromptRefused("not_found")
 
     # ----- tap choices (PRD v1.5 s. 5) --------------------------------------------------
 

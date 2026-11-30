@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     safe_phrase: str = ""  # one approver per household for now, so one phrase
     # The demo store app's cart page, for "Open in store" (N8). Empty: no Open in store button.
     store_app_url: str = ""
+    # Phase 2 public agent endpoint (PRD v1.5 s. 11). Always bound to 127.0.0.1; tunnel this
+    # port, never 8002. 0 turns it off. AGENT_PUBLIC_URL is its address as an agent reaches it
+    # (the tunnel, ending in /mcp), shown with a new key. Empty: the key message says to ask.
+    agent_port: int = 8005
+    agent_public_url: str = ""
     channel: str = "meta"
     webhook_secret: str = ""
     llm_api_key: str = ""

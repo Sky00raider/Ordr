@@ -94,6 +94,9 @@ class GateError(Exception):
         self.reason = reason or code
 
 
+VIA_AGENT = "agent"
+
+
 class AccessDenied(GateError):
     """Bad internal token, unknown or removed number, or not an asker. Looks like `not_found`."""
 
@@ -109,20 +112,22 @@ class WeakInternalToken(Exception):
 class Caller:
     """Who is calling. Built by `caller_for` from a member row, never from a tool argument.
 
-    Today the row is found by number (`Gate.authenticate`). Phase 2 agent keys will find it by
-    key hash and use the same `caller_for`.
+    The row is found by number for the bot (`Gate.authenticate`) and by key hash for an
+    outside agent (`Gate.authenticate_key`). Both use `caller_for`. `via` is only recorded:
+    it changes no check, and an agent's order still needs the asker's Confirm tap.
     """
 
     household_id: str
     member_id: str
     role: Role
+    via: str = "whatsapp"
 
 
-def caller_for(member: sqlite3.Row | None) -> Caller:
+def caller_for(member: sqlite3.Row | None, via: str = "whatsapp") -> Caller:
     """An active asker only. Approvers act by buttons, never through the tools."""
     if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
         raise AccessDenied
-    return Caller(member["household_id"], member["member_id"], Role(member["role"]))
+    return Caller(member["household_id"], member["member_id"], Role(member["role"]), via)
 
 
 def _marks(states: Sequence[State]) -> str:
@@ -162,6 +167,12 @@ class Gate:
         if not hmac.compare_digest(sent, self._token):
             raise AccessDenied
         return caller_for(gdb.member_for_number(self.db.conn(), number))
+
+    def authenticate_key(self, key: str | None) -> Caller:
+        """An outside agent's key (Phase 2): the active asker whose live key it is, now.
+
+        The internal token is never a key: it has no key prefix and no row."""
+        return caller_for(gdb.member_for_key(self.db.conn(), key), via=VIA_AGENT)
 
     def account_lock(self, store_account: str) -> asyncio.Lock:
         return self._locks.setdefault(store_account, asyncio.Lock())
@@ -303,7 +314,12 @@ class Gate:
                     conn,
                     household_id=household["id"],
                     asker_id=caller.member_id,
-                    request_json=canonical_json({"items": request}).decode("utf-8"),
+                    request_json=canonical_json(
+                        {
+                            "items": request,
+                            **({"via": VIA_AGENT} if caller.via == VIA_AGENT else {}),
+                        }
+                    ).decode("utf-8"),
                     ttl=timedelta(minutes=self.policy.mandate_ttl_minutes),
                     now=now,
                     held=held,
@@ -487,13 +503,20 @@ class Gate:
                 "address_text": cart.address_text,
                 "is_duplicate": duplicate,
             }
+            via = json.loads(row["request_json"]).get("via")
+            if via == VIA_AGENT:  # the asker did not say this list: tell them who made it
+                readback["via_agent"] = True
             moved = transition(
                 conn,
                 row["id"],
                 State.WAITING_FOR_CART,
                 State.PREPARED,
                 event="prepared",
-                data={"total_paise": cart.total_paise, "is_duplicate": duplicate},
+                data={
+                    "total_paise": cart.total_paise,
+                    "is_duplicate": duplicate,
+                    **({"via": VIA_AGENT} if via == VIA_AGENT else {}),
+                },
                 set_fields={
                     "cart_json": cart_json,
                     "cart_hash": digest,
@@ -828,7 +851,7 @@ class Gate:
                     state,
                     State.ABORTED,
                     event="aborted",
-                    data={"by": caller.member_id},
+                    data={"by": caller.member_id, "via": caller.via},
                     set_fields={"reason": "stopped by asker"},
                     outbox=outbox,
                     now=self.clock(),
