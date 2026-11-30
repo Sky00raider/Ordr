@@ -289,3 +289,25 @@ def test_telegram_takes_the_user_id_from_a_shared_contact_never_the_phone_number
     ):
         (got,) = channel.parse_update(tg_contact(missing))
         assert got.contact == ""
+
+
+async def test_telegram_send_voice_posts_multipart_without_leaking_token():
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 9}})
+
+    tg = tg_client(handler)
+    await tg.send_voice(PARENT, b"OggS-audio", "audio/ogg")
+    assert seen[0].endswith("/sendVoice")
+
+    with pytest.raises(ChannelError):
+        await tg.send_voice(PARENT, b"", "audio/ogg")
+
+    def fail_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("boom")
+
+    with pytest.raises(ChannelError) as info:
+        await tg_client(fail_handler).send_voice(PARENT, b"OggS-audio", "audio/ogg")
+    assert TOKEN not in str(info.value)

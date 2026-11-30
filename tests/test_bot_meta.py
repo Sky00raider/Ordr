@@ -302,3 +302,27 @@ async def test_meta_takes_the_wa_id_from_a_shared_contact_never_the_typed_number
         ("wamid.N", ""),
         ("wamid.O", ""),
     ]
+
+
+async def test_meta_send_voice_uploads_media_and_sends_voice_message():
+    calls: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path))
+        if request.url.path.endswith("/media"):
+            return httpx.Response(200, json={"id": "media_voice_1"})
+        if request.url.path.endswith("/messages"):
+            body = json.loads(request.content)
+            assert body["type"] == "audio"
+            assert body["audio"] == {"id": "media_voice_1", "voice": True}
+            return httpx.Response(200, json={"messages": [{"id": "wamid.v1"}]})
+        return httpx.Response(404)
+
+    meta = meta_client(handler)
+    await meta.send_voice(PARENT, b"OggS-audio", "audio/ogg; codecs=opus")
+    assert len(calls) == 2
+
+    with pytest.raises(ChannelError):
+        await meta.send_voice(PARENT, b"", "audio/ogg")
+    with pytest.raises(ChannelError):
+        await meta.send_voice(PARENT, b"x" * (6 * 1024 * 1024), "audio/ogg")

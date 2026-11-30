@@ -24,6 +24,7 @@ from ordr.bot.channel import (
     encode_button,
 )
 from ordr.bot.speech import MAX_AUDIO_BYTES
+from ordr.bot.tts import MAX_VOICE_BYTES
 from ordr.contracts import Button, Incoming
 
 log = logging.getLogger("ordr.bot.telegram")
@@ -85,7 +86,26 @@ class Telegram:
         )
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
-        raise ChannelError("voice is not built yet", permanent=True)
+        if not audio or len(audio) > MAX_VOICE_BYTES:
+            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+        mime = (audio_type or "audio/ogg").split(";", 1)[0].strip().lower() or "audio/ogg"
+        try:
+            response = await self._client.post(
+                f"{self._base}/sendVoice",
+                files={"voice": ("voice.ogg", audio, mime)},
+                data={"chat_id": str(_chat_id(number))},
+                timeout=SEND_TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise ChannelError(f"telegram sendVoice failed: {type(exc).__name__}") from None
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if response.status_code != 200 or not body.get("ok"):
+            status = response.status_code
+            permanent = 400 <= status < 500 and status not in (408, 429)
+            raise ChannelError(f"telegram sendVoice answered {status}", permanent=permanent)
 
     async def download_audio(
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES

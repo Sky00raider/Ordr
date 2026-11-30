@@ -42,6 +42,7 @@ from ordr.bot.speech import (
     Transcriber,
     ogg_opus_duration,
 )
+from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
@@ -71,12 +72,14 @@ class Pipeline:
         channel: Channel,
         llm: Replier,
         stt: Transcriber | None = None,
+        tts: Speaker | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
         self.channel = channel
         self.llm = llm
         self.stt = stt
+        self.tts = tts
         self._locks: dict[str, asyncio.Lock] = {}
 
     # ----- entry ------------------------------------------------------------------------
@@ -98,7 +101,7 @@ class Pipeline:
                 return
             if not inc.message_id or not self.seen.claim(inc.message_id):
                 return  # a repeat
-            await self._press(inc, number, _lang(member))
+            await self._press(inc, number, _lang(member), _speak(member))
             return
         # Everything else keeps order per person. The lock is taken before the lookup awaits.
         # asyncio locks wake waiters first come, first served, so arrival order is kept.
@@ -114,11 +117,11 @@ class Pipeline:
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
             elif kind is not None:
-                await self._ask(number, kind, _lang(member))
+                await self._ask(number, kind, _lang(member), _speak(member))
             elif member["role"] == "kid":
                 await self._kid_message(inc, number, _lang(member))
             else:
-                await self._parent_message(inc, number, _lang(member))
+                await self._parent_message(inc, number, _lang(member), _speak(member))
 
     async def _member(self, number: str) -> dict | None:
         """The gate's answer for this number now. None for a stranger, a removed member, or no
@@ -136,7 +139,7 @@ class Pipeline:
 
     # ----- presses ----------------------------------------------------------------------
 
-    async def _press(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _press(self, inc: Incoming, number: str, lang: str, speak: bool = False) -> None:
         if not inc.ref:
             return
         try:
@@ -144,7 +147,7 @@ class Pipeline:
                 number, inc.message_id, inc.action.value, inc.ref, inc.option
             )
         except GateUnavailable:
-            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
             return
         code = result.get("code") if isinstance(result, dict) else None
         once = result.get("show_once") if isinstance(result, dict) else None
@@ -155,19 +158,19 @@ class Pipeline:
         if isinstance(result, dict) and result.get("ok"):
             return  # the gate writes what comes next into its outbox
         if code in STALE_CODES:
-            await self._say(number, texts.pick(texts.BUTTON_STALE, lang))
+            await self._say(number, texts.pick(texts.BUTTON_STALE, lang), lang=lang, speak=speak)
         elif code == "error":
-            await self._say(number, texts.pick(texts.PRESS_FAILED, lang))
+            await self._say(number, texts.pick(texts.PRESS_FAILED, lang), lang=lang, speak=speak)
         # Any other refusal (blocked, expired, ...) already has its own message from the gate.
 
     # ----- settings words ---------------------------------------------------------------
 
-    async def _ask(self, number: str, kind: str, lang: str) -> None:
+    async def _ask(self, number: str, kind: str, lang: str, speak: bool = False) -> None:
         """The gate writes the buttons into its outbox. Nothing else happens here."""
         try:
             await self.gate.ask(number, kind)
         except GateUnavailable:
-            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
 
     # ----- the kid ----------------------------------------------------------------------
 
@@ -195,15 +198,17 @@ class Pipeline:
 
     # ----- the parent -------------------------------------------------------------------
 
-    async def _parent_message(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _parent_message(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> None:
         if inc.audio is not None or inc.audio_id is not None:
-            text = await self._transcribe(inc, number, lang)
+            text = await self._transcribe(inc, number, lang, speak=speak)
             if text is None:
                 return
             await self._say(number, texts.pick(texts.I_HEARD, lang).format(transcript=text))
             kind = texts.ask_kind(text)
             if kind is not None:
-                await self._ask(number, kind, lang)
+                await self._ask(number, kind, lang, speak=speak)
                 return
         else:
             text = (inc.text or "").strip()
@@ -211,30 +216,34 @@ class Pipeline:
                 return
         how = texts.reorder_kind(text)
         if how is not None:
-            await self._reorder(number, text, lang, exact=how == "exact")
+            await self._reorder(number, text, lang, exact=how == "exact", speak=speak)
             return
-        await self._model(number, text, lang)
+        await self._model(number, text, lang, speak=speak)
 
-    async def _model(self, number: str, text: str, lang: str, note: str | None = None) -> None:
+    async def _model(
+        self, number: str, text: str, lang: str, note: str | None = None, speak: bool = False
+    ) -> None:
         try:
             answer = await self.llm.reply(number, text, lang, note)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
         if answer:
-            await self._say(number, answer)
+            await self._say(number, answer, lang=lang, speak=speak)
 
-    async def _reorder(self, number: str, text: str, lang: str, *, exact: bool) -> None:
+    async def _reorder(
+        self, number: str, text: str, lang: str, *, exact: bool, speak: bool = False
+    ) -> None:
         """ "Same as last time". The gate looks up and searches the last paid order itself."""
         try:
             result = await self.gate.reorder(number, prepare=exact)
         except GateUnavailable:
-            await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
             return
         code = result.get("code")
         if result.get("ok") and code == "ask":
             note = reorder_note(result.get("items"), result.get("missing"))
-            await self._model(number, text, lang, note)
+            await self._model(number, text, lang, note, speak=speak)
             return
         if result.get("ok"):
             # The gate speaks: the read-back, "in line", "waiting", or "no paid order yet".
@@ -242,14 +251,16 @@ class Pipeline:
             if isinstance(mandate_id, str) and mandate_id:
                 self.llm.track(number, mandate_id)
             return
-        await self._say(number, texts.prepare_failed(code, lang))
+        await self._say(number, texts.prepare_failed(code, lang), lang=lang, speak=speak)
 
-    async def _transcribe(self, inc: Incoming, number: str, lang: str) -> str | None:
+    async def _transcribe(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> str | None:
         if self.stt is None:
-            await self._say(number, texts.pick(texts.VOICE_SOON, lang))
+            await self._say(number, texts.pick(texts.VOICE_SOON, lang), lang=lang, speak=speak)
             return None
         if inc.audio_duration is not None and inc.audio_duration > MAX_AUDIO_SECONDS:
-            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
             return None
         audio_bytes = b""
         audio_type = inc.audio_type or "audio/ogg"
@@ -260,40 +271,42 @@ class Pipeline:
                 audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
                 audio_type = dl_type or audio_type
             except AudioTooLarge:
-                await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+                await self._say(
+                    number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak
+                )
                 return None
             except ChannelError as exc:
                 log.error("audio download failed: %s", exc)
-                await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+                await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
                 return None
         else:
-            await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang), lang=lang, speak=speak)
             return None
 
         if len(audio_bytes) > MAX_AUDIO_BYTES:
-            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
             return None
         duration = ogg_opus_duration(audio_bytes)
         if duration is not None and duration > MAX_AUDIO_SECONDS:
-            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang))
+            await self._say(number, texts.pick(texts.VOICE_TOO_LONG, lang), lang=lang, speak=speak)
             return None
 
         try:
             transcript = await self.stt.transcribe(audio_bytes, audio_type, lang)
         except SpeechError as exc:
             log.warning("speech-to-text failed: %s", type(exc).__name__)
-            await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
             return None
         except Exception as exc:
             log.error("speech-to-text failed: %s", type(exc).__name__)
-            await self._say(number, texts.pick(texts.TRY_AGAIN, lang))
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
             return None
         finally:
             audio_bytes = b""
 
         transcript = transcript.strip()
         if not transcript:
-            await self._say(number, texts.pick(texts.VOICE_FAILED, lang))
+            await self._say(number, texts.pick(texts.VOICE_FAILED, lang), lang=lang, speak=speak)
             return None
         if len(transcript) > MAX_TRANSCRIPT_CHARS:
             transcript = transcript[:MAX_TRANSCRIPT_CHARS].rstrip()
@@ -301,7 +314,21 @@ class Pipeline:
 
     # ----- sending ----------------------------------------------------------------------
 
-    async def _say(self, number: str, text: str, buttons: list[Button] | None = None) -> None:
+    async def _say(
+        self,
+        number: str,
+        text: str,
+        buttons: list[Button] | None = None,
+        *,
+        lang: str = "en",
+        speak: bool = False,
+    ) -> None:
+        if speak and self.tts is not None:
+            try:
+                audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
+                await self.channel.send_voice(number, audio, mime)
+            except (TtsError, ChannelError) as exc:
+                log.warning("voice note skipped: %s", type(exc).__name__)
         try:
             if buttons:
                 await self.channel.send_buttons(number, text, buttons)
@@ -314,6 +341,10 @@ class Pipeline:
 def _lang(member: dict) -> str:
     lang = member.get("lang")
     return lang if lang in texts.LANGS else "en"
+
+
+def _speak(member: dict) -> bool:
+    return member.get("role") == "parent" and bool(member.get("voice"))
 
 
 def _newest(text: str) -> str:

@@ -418,6 +418,57 @@ async def test_an_askers_contact_card_reaches_neither_the_model_nor_the_command_
     assert gate.commands == [] and gate.asks == [] and channel.sent == []
 
 
+async def test_pipeline_speaks_clarifying_questions_and_errors_for_voice_on_asker_only(seen):
+    from bot_fakes import FakeSpeaker
+
+    from ordr.bot.tts import TtsError
+
+    llm = FakeReplier(answer="Which milk?")
+    gate = FakeGate()
+    channel = FakeChannel()
+    tts = FakeSpeaker()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm, tts=tts)
+
+    await pipeline.handle(text("milk", PARENT, "vo1"))
+    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    assert tts.calls == [("Which milk?", "en")]
+
+    # Voice-off asker gets text only.
+    gate.members[PARENT]["voice"] = False
+    await pipeline.handle(text("milk", PARENT, "vo2"))
+    assert len(tts.calls) == 1
+
+    # TTS failure still sends text.
+    gate.members[PARENT]["voice"] = True
+    tts.error = TtsError("down")
+    await pipeline.handle(text("milk", PARENT, "vo3"))
+    assert channel.texts(PARENT)[-1] == "Which milk?"
+
+    # Approver never calls TTS.
+    tts.error = None
+    await pipeline.handle(text("hello", KID, "vo4"))
+    assert len(tts.calls) == 2
+
+
+async def test_pipeline_speaks_stale_and_gate_down_errors_for_voice_on_asker(seen):
+    from bot_fakes import FakeSpeaker
+
+    gate = FakeGate()
+    gate.act_result = {"ok": False, "code": "not_current"}
+    channel = FakeChannel()
+    tts = FakeSpeaker()
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), tts=tts)
+
+    await pipeline.handle(press(Action.CONFIRM, PARENT, "ve1"))
+    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    assert tts.calls == [(texts.BUTTON_STALE["en"], "en")]
+
+    gate.ask_error = True
+    await pipeline.handle(text("language", PARENT, "ve2"))
+    assert [s[0] for s in channel.sent[-2:]] == ["voice", "text"]
+    assert tts.calls[-1] == (texts.GATE_DOWN["en"], "en")
+
+
 async def test_parent_voice_note_transcribes_sends_i_heard_and_calls_llm(seen):
     from bot_fakes import FakeTranscriber
 

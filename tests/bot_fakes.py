@@ -8,6 +8,7 @@ from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateUnavailable
 from ordr.bot.mcp_tools import ToolResult
 from ordr.bot.speech import SpeechError
+from ordr.bot.tts import TtsError
 from ordr.contracts import Action, Button, Incoming
 
 PARENT = "1000000001"
@@ -31,6 +32,8 @@ class FakeChannel:
         self.fail = 0
         self.fail_for: set[str] = set()
         self.permanent = False
+        self.voices: list[tuple[str, bytes, str]] = []
+        self.voice_error: ChannelError | None = None
         self.audio_bytes: bytes = b"fake-ogg-bytes"
         self.audio_type: str = "audio/ogg"
         self.download_error: ChannelError | None = None
@@ -51,7 +54,11 @@ class FakeChannel:
         self.sent.append(("buttons", number, text, list(buttons)))
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
-        raise ChannelError("no voice", permanent=True)
+        self._maybe_fail(number)
+        if self.voice_error is not None:
+            raise self.voice_error
+        self.voices.append((number, audio, audio_type))
+        self.sent.append(("voice", number, audio_type, None))
 
     async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
         self.downloads.append(media_id)
@@ -67,6 +74,23 @@ class FakeChannel:
 
     def texts(self, number: str) -> list[str]:
         return [item[2] for item in self.sent if item[1] == number]
+
+
+class FakeSpeaker:
+    """Records TTS calls and returns synthetic OGG Opus bytes or raises `TtsError`."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str]] = []
+        self.error: TtsError | None = None
+
+    async def synthesize(self, text: str, lang: str) -> tuple[bytes, str]:
+        self.calls.append((text, lang))
+        if self.error is not None:
+            raise self.error
+        return b"OggS-fake-tts", "audio/ogg"
+
+    async def close(self) -> None:
+        pass
 
 
 class FakeTranscriber:

@@ -17,6 +17,7 @@ from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
 from ordr.bot.settings import BotSettings
 from ordr.bot.speech import SarvamStt, Transcriber
+from ordr.bot.tts import SarvamTts, Speaker
 from ordr.contracts import Channel
 
 
@@ -27,6 +28,7 @@ class Runtime:
     gate: HttpGate
     seen: SeenStore
     stt: Transcriber | None = None
+    tts: Speaker | None = None
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -41,6 +43,8 @@ class Runtime:
         await self.gate.close()
         if self.stt is not None:
             await self.stt.close()
+        if self.tts is not None:
+            await self.tts.close()
         self.seen.close()
 
 
@@ -60,14 +64,24 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     )
     seen = SeenStore(settings.bot_db_path)
     stt = SarvamStt(api_key=settings.stt_api_key) if settings.stt_api_key.strip() else None
+    tts_key = (settings.tts_api_key or settings.stt_api_key).strip()
+    tts = SarvamTts(api_key=tts_key) if tts_key else None
     pipeline = Pipeline(
         seen=seen,
         gate=gate,
         channel=channel,
         llm=llm,
         stt=stt,
+        tts=tts,
     )
-    return Runtime(pipeline=pipeline, outbox=Outbox(gate, channel), gate=gate, seen=seen, stt=stt)
+    return Runtime(
+        pipeline=pipeline,
+        outbox=Outbox(gate, channel, tts=tts),
+        gate=gate,
+        seen=seen,
+        stt=stt,
+        tts=tts,
+    )
 
 
 def secrets_of(settings: BotSettings) -> list[str]:
@@ -83,4 +97,5 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
         settings.stt_api_key,
+        settings.tts_api_key,
     ]

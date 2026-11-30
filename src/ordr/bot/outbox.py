@@ -12,6 +12,7 @@ from typing import Any
 
 from ordr.bot.channel import ChannelError
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Action, Button, Channel
 
 log = logging.getLogger("ordr.bot.outbox")
@@ -33,10 +34,18 @@ def _buttons(row: dict[str, Any]) -> list[Button]:
 
 
 class Outbox:
-    def __init__(self, gate: GateApi, channel: Channel, *, interval: float = INTERVAL) -> None:
+    def __init__(
+        self,
+        gate: GateApi,
+        channel: Channel,
+        *,
+        interval: float = INTERVAL,
+        tts: Speaker | None = None,
+    ) -> None:
         self.gate = gate
         self.channel = channel
         self.interval = interval
+        self.tts = tts
         self._failures = 0
 
     async def send_row(self, row: dict[str, Any]) -> None:
@@ -44,6 +53,13 @@ class Outbox:
         number = str(row["number"])
         text = str(row["text"])
         buttons = _buttons(row)
+        if self.tts is not None and bool(row.get("speak")):
+            lang = str(row.get("lang") or "en")
+            try:
+                audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
+                await self.channel.send_voice(number, audio, mime)
+            except (TtsError, ChannelError) as exc:
+                log.warning("voice note skipped: %s", type(exc).__name__)
         if buttons:
             await self.channel.send_buttons(number, text, buttons)
         else:
