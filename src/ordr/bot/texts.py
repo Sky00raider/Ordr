@@ -30,11 +30,53 @@ VOICE_FAILED = {
     "kn": "ಅದು ಸರಿಯಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
 }
 KID_TEXT = {
-    "en": "I only act on the buttons on your cards. Send the word log to see what happened. "
-    "Typing yes or no does not approve anything.",
-    "kn": "ನಾನು ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿನ ಬಟನ್‌ಗಳಿಗೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ. ಏನಾಯಿತು ಎಂದು ನೋಡಲು log "
-    "ಎಂದು ಕಳುಹಿಸಿ. ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಏನೂ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.",
+    "en": "I only act on the buttons on your cards (typing yes or no does not approve anything). "
+    "To invite someone to order, send add. To remove someone, send remove. Send language, voice "
+    "or log anytime.",
+    "kn": "ನಾನು ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿನ ಬಟನ್‌ಗಳಿಗೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ (ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ "
+    "ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ). ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು add (ಅಥವಾ ಸೇರಿಸಿ), ತೆಗೆಯಲು remove (ಅಥವಾ ತೆಗೆದುಹಾಕಿ) "
+    "ಕಳುಹಿಸಿ. ಭಾಷೆ, ಧ್ವನಿ ಅಥವಾ log ಕೂಡ ಕಳುಹಿಸಬಹುದು.",
 }
+JOIN_DECLINED = (
+    "Okay, you were not added to Ordr. If you tapped No by mistake, ask your family to invite "
+    "you again.\n"
+    "ಸರಿ, ನಿಮ್ಮನ್ನು Ordr ಗೆ ಸೇರಿಸಿಲ್ಲ. ತಪ್ಪಾಗಿ ಬೇಡ ಒತ್ತಿದ್ದರೆ, ಮತ್ತೆ ಆಹ್ವಾನಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿ."
+)
+JOIN_STALE = (
+    "This Join button is no longer active. Send hi here to get a fresh one (or ask your family "
+    "to invite you again if 24 hours passed).\n"
+    "ಈ Join ಬಟನ್ ಹಳೆಯದಾಗಿದೆ. ಹೊಸ ಬಟನ್ ಪಡೆಯಲು ಇಲ್ಲಿ hi ಕಳುಹಿಸಿ."
+)
+ALREADY_JOINED = {
+    "en": "You have already joined Ordr! Send a voice note or message with the groceries you need, "
+    "or send language or voice to update your settings.",
+    "kn": "ನೀವು ಈಗಾಗಲೇ Ordr ಗೆ ಸೇರಿದ್ದೀರಿ! ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
+    "ಅಥವಾ ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಬದಲಾಯಿಸಲು ಕಳುಹಿಸಿ.",
+}
+WELCOME_ASKER = {
+    "en": "Hello! Send a voice note or message with the groceries you need (for example: "
+    '"2 packets of milk and 5 kg atta"). Your family approver will review, approve and pay '
+    "before anything is ordered. Send language or voice anytime to change your settings.",
+    "kn": "ನಮಸ್ಕಾರ! ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ (ಉದಾಹರಣೆಗೆ: "
+    '"2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು"). ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ '
+    "ಪಾವತಿಸುತ್ತಾರೆ. ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ.",
+}
+GREETING_WORDS = frozenset(
+    {
+        "hi",
+        "hii",
+        "hello",
+        "hey",
+        "help",
+        "start",
+        "namaste",
+        "namaskara",
+        "ನಮಸ್ಕಾರ",
+        "ಹಾಯ್",
+        "ಹಲೋ",
+        "ಸಹಾಯ",
+    }
+)
 BUTTON_STALE = {
     "en": "This button is no longer active.",
     "kn": "ಈ ಬಟನ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
@@ -140,6 +182,14 @@ def ask_kind(text: str | None) -> str | None:
         return None
     word = text.strip().strip(".!?").strip().lower()
     return ASK_WORDS.get(word)
+
+
+def is_greeting(text: str | None) -> bool:
+    """True for a short greeting or help request from an active asker."""
+    if text is None:
+        return False
+    word = " ".join(text.split()).strip(".!?").lower()
+    return word in GREETING_WORDS
 
 
 # What prepare_order's error codes mean for the parent. One entry per code in TRD section 6.

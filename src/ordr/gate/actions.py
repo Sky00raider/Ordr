@@ -132,6 +132,7 @@ OK_CODES = frozenset(
         "invited",
         "rejected",
         "not_now",
+        "add_cancelled",
         "prepared",
         "placed",
         "stopped",
@@ -207,7 +208,7 @@ def _set_lang(
     gdb.set_member_setting(conn, member_id, lang=PRESS_LANG[action])
     gdb.enqueue_to(conn, member_id, "lang_set", {})
     if json.loads(prompt["payload_json"]).get("then") == "voice":
-        voice = gdb.create_prompt(conn, member_id, PromptKind.VOICE)
+        voice = gdb.create_prompt(conn, member_id, PromptKind.VOICE, {"onboarding": True})
         gdb.enqueue_to(conn, member_id, "choose_voice", {"prompt_id": voice})
     return "lang_set", {}
 
@@ -217,7 +218,14 @@ def _set_voice(
 ) -> tuple[str, dict[str, Any]]:
     voice = PRESS_VOICE[action]
     gdb.set_member_setting(conn, member_id, voice=voice)
-    gdb.enqueue_to(conn, member_id, "voice_set", {"voice": voice})
+    payload: dict[str, Any] = {"voice": voice}
+    if json.loads(prompt["payload_json"]).get("onboarding") is True:
+        member = gdb.get_member(conn, member_id)
+        approver = gdb.approver_of(conn, member["household_id"]) if member is not None else None
+        if approver is not None:
+            payload["onboarding"] = True
+            payload["approver_label"] = approver["label"]
+    gdb.enqueue_to(conn, member_id, "voice_set", payload)
     return "voice_set", {}
 
 
@@ -633,7 +641,11 @@ class Actions:
         if word in ("remove", "ತೆಗೆದುಹಾಕಿ"):
             return self._ask_remove(me, hid)
         if text is not None and text.strip():
-            return self._label(me, hid, text)
+            outcome = self._label(me, hid, text)
+            if outcome["code"] == "not_command" and _looks_like_phone(text):
+                self._tell(me, "add_send_contact")
+                return _result("asked")
+            return outcome
         return _result("not_command")
 
     def _tell(self, member_id: str, kind: str, payload: Mapping[str, Any] | None = None) -> None:
@@ -667,6 +679,13 @@ class Actions:
         ).fetchone()
         if pending is None:
             return _result("not_command")
+        word = " ".join(text.split()).strip(".!?").lower()
+        if word in _CANCEL_ADD_WORDS:
+            with self.db.tx() as conn:
+                if gdb.use_text_prompt(conn, me, PromptKind.ADD, now) is None:
+                    return _result("not_command")
+                gdb.enqueue_to(conn, me, "add_cancelled", {})
+            return _result("add_cancelled")
         try:
             label = gdb.clean_label(text)
         except gdb.MemberError:
@@ -1675,6 +1694,19 @@ class Actions:
 
 
 # ----- pure helpers ------------------------------------------------------------------------
+
+
+# Words that cancel a pending "add" label prompt so the approver is never stuck.
+_CANCEL_ADD_WORDS = frozenset({"cancel", "stop", "no", "ನಿಲ್ಲಿಸಿ", "ಬೇಡ", "ರದ್ದು"})
+
+
+def _looks_like_phone(text: str) -> bool:
+    """True when text looks like a typed phone number (e.g. +91 98765 43210)."""
+    stripped = text.strip()
+    if not stripped or any(ch not in "0123456789+-() " for ch in stripped):
+        return False
+    digits = sum(ch.isdigit() for ch in stripped)
+    return 7 <= digits <= 15
 
 
 def _approval(row: sqlite3.Row, approver_id: str) -> Approval:
