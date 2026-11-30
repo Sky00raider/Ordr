@@ -33,7 +33,7 @@ Full task list: `docs/TRD.md`, section 1.
 ```
 python -m ordr.store.server      # store, port 8001
 python -m ordr.gate.app          # gate, port 8002 (MCP at /mcp, /internal) and agent MCP, port 8005
-python -m ordr.bot               # bot: starts the channel in CHANNEL (telegram, meta or vonage)
+python -m ordr.bot               # bot: starts the channel in CHANNEL (telegram, meta, vonage or console)
 ```
 
 Ports. Everything binds to `127.0.0.1`.
@@ -45,6 +45,7 @@ Ports. Everything binds to `127.0.0.1`.
 | 8003 | Bot webhook (Meta or Vonage) | Yes, for the channel |
 | 8004 | Store app (Joel) | Yes, for Open in store |
 | 8005 | Agent MCP, for outside AI agents (Phase 2) | Yes, only to demo an agent |
+| 8006 | Console channel, dev only (`CHANNEL=console`) | **Never** |
 
 **Never tunnel 8002.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
 
@@ -76,7 +77,7 @@ python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Niranjan" \
 
 ## Bot setup
 
-The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working.
+The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working. `CHANNEL=console` is for development on one laptop, with no provider.
 
 ### Telegram (no public URL)
 
@@ -113,6 +114,21 @@ The webhooks carry `Authorization: Bearer <JWT>`. The bot accepts the request on
 Sandbox limits: **1 message per second and 100 per month**, then 429. The bot spaces its sends 1.1 s apart. Count rehearsal messages: the 100 is for the month. A 403 or 422 is a permanent failure for that message: the bot retries it with backoff anyway (the outbox does not read the flag), so fix the cause (join step) rather than wait. A 429 is retried the same way.
 
 Voice notes: the payload shape for inbound audio is not in the docs we found. The bot treats `message_type` "audio" as "a voice note" and fetches nothing yet.
+
+### Console phones (dev only, no provider)
+
+Two terminals act as the asker's and the approver's phones. Same pipeline, outbox and gate as WhatsApp, same limits (3 buttons, 20 characters). Use it to rehearse flows without Meta, tunnels or phones. Not for the demo.
+
+1. Set `CHANNEL=console`. It needs `INTERNAL_TOKEN` and `ANTHROPIC_API_KEY`, no provider keys.
+2. Start store, gate, then `python -m ordr.bot`. It listens on `127.0.0.1:8006` and writes a fresh random key to `console.key` (gitignored, removed on exit).
+3. In two more terminals, using the numbers from `python -m ordr.setup`:
+   ```
+   python -m ordr.bot.phone --number 91XXXXXXXXXX    # asker
+   python -m ordr.bot.phone --number 91YYYYYYYYYY    # approver
+   ```
+4. Type a message to send it. Buttons show as `[1] Confirm   [2] Stop`. Typing a number taps a button on the latest button message. `/say 2` sends "2" as text. `/voice note.ogg` sends a local audio file as a voice note (needs `STT_API_KEY`). `/contact <number>` shares a contact. Voice notes from the bot show as `[voice note, 14 KB, audio/ogg]`.
+
+Safety: it refuses to start unless bound to `127.0.0.1`. Every request must be signed with the key (HMAC-SHA256 of the body, there is no unsigned path), come from loopback, carry a `127.0.0.1:8006` or `localhost:8006` Host, and carry no proxy or tunnel headers (`X-Forwarded-For`, `CF-Connecting-IP` and the like). Anything else gets 403. Meta's `/webhook` is not mounted in this mode. **Never tunnel 8006.** Keep voice files for `/voice` out of the repo.
 
 ### Watching it work
 
