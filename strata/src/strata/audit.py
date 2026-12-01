@@ -46,6 +46,9 @@ def _undocumented_facts(readme_text: str, facts: RepoFacts) -> list[str]:
     return missing_docs[:15]
 
 
+MIN_DECIDED = 5  # commits the rules can judge before honesty counts towards the score
+
+
 def _commit_honesty(
     facts: RepoFacts, config: StrataConfig
 ) -> tuple[float | None, int, list[dict[str, str]]]:
@@ -100,7 +103,10 @@ def _audit_resolved(root: Path, *, label: str) -> AuditReport:
         vc.drift = find_drift(root, vc.claim)
 
     honesty, decided, mismatches = _commit_honesty(facts, config)
-    if honesty is not None and decided > 0:
+    # One or two commits are too few to judge a team's history: a single mismatch would move
+    # the score by 30 points (found on Ordr). Below MIN_DECIDED, the score is facts only; the
+    # honesty line is still printed.
+    if honesty is not None and decided >= MIN_DECIDED:
         trust_score = round(70 * fact_match + 30 * honesty)
         facts_only = False
     else:
