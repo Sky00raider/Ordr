@@ -106,6 +106,11 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Phone width first. No login. Runs on its own port so only the app is tunnelled, never the gate (8002) or the store's MCP.
 - This is the store's UI, not Ordr's. Ordr's users still use only WhatsApp.
 
+## 9A. Home page and judge screen (1 Dec, Niranjan)
+- **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data.
+- **Judge screen:** runs on the demo laptop only (127.0.0.1, never tunnelled), read-only. Shows the current order's state and, after Approve, each check (state, signature, cart hash, total, stock, caps) passing or failing, from the gate's audit log. Shows labels, never numbers.
+- Neither page is a channel. Every press still happens in the chat (rule 2).
+
 ## 10. Rules 1 to 11: how they still hold
 | Rule | Change |
 |---|---|
