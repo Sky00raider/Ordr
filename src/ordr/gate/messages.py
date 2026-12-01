@@ -20,6 +20,7 @@ Rules kept here:
 - An unknown kind, reason or code raises MissingTemplate. There is no generic fallback.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -119,7 +120,7 @@ T: dict[str, dict[str, str]] = {
         "add_refused_cap_month": "Adding that goes over this month's limit of {cap}. Your order "
         "above is unchanged.",
         "add_refused_other": "I could not add that. Your order above is unchanged.",
-        "total_parent": "Total: {total}. It can go up to {max} if fees change.",
+        "total_parent": "Total: {total}.",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again. To cancel, tap {stop}.",
@@ -320,7 +321,8 @@ T: dict[str, dict[str, str]] = {
         "add_refused_cap_order": "ಅದನ್ನು ಸೇರಿಸಿದರೆ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "add_refused_cap_month": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಈ ತಿಂಗಳ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "add_refused_other": "ಅದನ್ನು ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
-        "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
+        # TODO(Farzin): total_parent lost its ceiling sentence (UX-A, 2 Dec).
+        "total_parent": "ಒಟ್ಟು: {total}.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
@@ -857,6 +859,40 @@ HANDOFF_WHY: dict[str, dict[str, str]] = {
 # choosing because they cannot read the current one.
 CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
 # Right after Join, when the voice question comes next. Only then is it "step 1 of 2".
+# Spoken scripts for voice-on askers (PRD v1.5 s. 9E, UX-A). The voice note says these instead
+# of the whole text: no address, no ceiling, no "x", no "Rs". The bot adds one hint per button
+# after them (bot/tts.py), so they never name a button.
+T["en"].update(
+    {
+        "say_list": "Your list: {items} Total {total}.",
+        "say_list_agent": "Your AI made this list: {items} Total {total}.",
+        "say_change": "Your order is back with you. Say what to change.",
+        "say_dup": "Warning: this same order was placed recently.",
+        "say_more": "And {n} more items.",
+        "say_sent": "Sent for approval: {count}, {total}. Nothing is ordered until it is approved.",
+        "say_held": "Your order is in line. I will tell you when it is your turn.",
+        "say_held_review": "I have kept your order. The last order must be checked in the "
+        "store app first. Then I will send you this one to confirm.",
+        "say_rejected": "This order was not approved. Nothing was ordered.",
+        "say_receipt": "Paid {total}. Your order is confirmed.",
+    }
+)
+# TODO(Farzin): check every Kannada spoken script below, the units and the "packets" line form.
+T["kn"].update(
+    {
+        "say_list": "ನಿಮ್ಮ ಪಟ್ಟಿ: {items} ಒಟ್ಟು {total}.",
+        "say_list_agent": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ: {items} ಒಟ್ಟು {total}.",
+        "say_change": "ಆರ್ಡರ್ ಮತ್ತೆ ನಿಮ್ಮ ಬಳಿ ಇದೆ. ಏನು ಬದಲಿಸಬೇಕು ಎಂದು ಹೇಳಿ.",
+        "say_dup": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ.",
+        "say_more": "ಮತ್ತು ಇನ್ನೂ {n} ವಸ್ತುಗಳು.",
+        "say_sent": "ಒಪ್ಪಿಗೆಗಾಗಿ ಕಳುಹಿಸಲಾಗಿದೆ: {count}, {total}. ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ.",
+        "say_held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ.",
+        "say_held_review": "ನಿಮ್ಮ ಆರ್ಡರ್ ಇಟ್ಟುಕೊಂಡಿದ್ದೇನೆ. ಮೊದಲು ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ "
+        "ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಬೇಕು. ನಂತರ ಇದನ್ನು ದೃಢಪಡಿಸಲು ಕಳುಹಿಸುತ್ತೇನೆ.",
+        "say_rejected": "ಈ ಆರ್ಡರ್‌ಗೆ ಒಪ್ಪಿಗೆ ಸಿಗಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "say_receipt": "{total} ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
+    }
+)
 CHOOSE_LANG_FIRST = "Welcome. Step 1 of 2: choose your language.\nಸ್ವಾಗತ. ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
 
 # Reason texts that already say "nothing was ordered", so the closing line must not repeat it.
@@ -1158,6 +1194,92 @@ def _buttons(
     return actions
 
 
+# ----- spoken scripts (UX-A) ---------------------------------------------------------------
+# Short code-written text for an asker's voice note. Store data only, units and money spelled.
+
+SAY_ALL = 5  # up to this many lines are all said; more: the first SAY_FIRST and a count
+SAY_FIRST = 3
+SAY_NAME = 60  # characters of a product name in speech
+SAY_UNITS = {
+    "en": {
+        "kg": "kilo",
+        "g": "gram",
+        "l": "litre",
+        "ml": "millilitre",
+        "pcs": "pieces",
+        "pc": "piece",
+        "m": "metre",
+    },
+    "kn": {"kg": "ಕಿಲೋ", "g": "ಗ್ರಾಂ", "l": "ಲೀಟರ್", "ml": "ಮಿಲಿಲೀಟರ್", "pcs": "ಪೀಸ್", "pc": "ಪೀಸ್", "m": "ಮೀಟರ್"},
+}
+_SAY_UNIT = re.compile(r"(?<=\d)\s*(kg|ml|pcs|pc|g|l|m)\b", re.IGNORECASE)
+_SAY_PACKS = re.compile(r"^(\d+)\s*[xX×]\s*(.+)$")
+
+
+def say_money(paise: Any, lang: str) -> str:
+    """Money as it is said: 34500 is "345 rupees", 34550 is "345 rupees 50 paise"."""
+    rupees, rest = divmod(_whole(paise, "money"), 100)
+    if lang == "kn":
+        return f"{rupees:,} ರೂಪಾಯಿ" + (f" {rest} ಪೈಸೆ" if rest else "")
+    return f"{rupees:,} rupees" + (f" {rest} paise" if rest else "")
+
+
+def say_pack(pack: Any, lang: str) -> str:
+    """A pack size as it is said: "5 kg" is "5 kilo", "4 x 100 g" is "4 packs of 100 gram"."""
+    text = _clean(pack, "pack", SAY_NAME)
+    units = SAY_UNITS[lang]
+    text = _SAY_UNIT.sub(lambda m: " " + units[m.group(1).lower()], text)
+    packs = _SAY_PACKS.match(text)
+    if packs:
+        n, size = packs.groups()
+        return f"{size}, {n} ಪ್ಯಾಕೆಟ್" if lang == "kn" else f"{n} packs of {size}"
+    return text
+
+
+def _say_line(raw: Mapping[str, Any], lang: str) -> str:
+    qty = _whole(raw["qty"], "qty", minimum=1)
+    name = _clean(raw["name"], "name", SAY_NAME)
+    pack = say_pack(raw["pack"], lang)
+    if qty == 1:
+        return f"{name}, {pack}"
+    return f"{name}, {pack}, {qty} ಪ್ಯಾಕೆಟ್" if lang == "kn" else f"{qty} of {name}, {pack}"
+
+
+def _say_items(payload: Mapping[str, Any], lang: str) -> str:
+    """Each line as a sentence. Over SAY_ALL lines: the first SAY_FIRST and how many more."""
+    lines = payload["lines"]
+    shown = lines if len(lines) <= SAY_ALL else lines[:SAY_FIRST]
+    said = [f"{_say_line(raw, lang)}." for raw in shown]
+    if len(shown) < len(lines):
+        said.append(_t(lang, "say_more", n=len(lines) - len(shown)))
+    return " ".join(said)
+
+
+def _say_named(payload: Mapping[str, Any], lang: str, text: str) -> str:
+    """The asker's label first, when the payload has it: "Amma, your list: ..."."""
+    if not payload.get("asker_label"):
+        return text
+    name = _asker(payload)
+    if lang == "en" and text[:1].isupper() and not text.startswith("AI"):
+        text = text[0].lower() + text[1:]
+    return f"{name}, {text}"
+
+
+def _say_readback(p: Mapping[str, Any], lang: str, dup: bool) -> str:
+    key = "say_list_agent" if p.get("via_agent") is True else "say_list"
+    parts = [_t(lang, key, items=_say_items(p, lang), total=say_money(p["total_paise"], lang))]
+    if p.get("changing") is True:
+        parts.insert(0, _t(lang, "say_change"))
+    if dup:
+        parts.insert(0, _t(lang, "say_dup"))
+    return _say_named(p, lang, " ".join(parts))
+
+
+def _item_count(p: Mapping[str, Any], lang: str) -> str:
+    n = sum(_whole(raw["qty"], "qty", minimum=1) for raw in p["lines"])
+    return _t(lang, "one_item" if n == 1 else "many_items", n=n)
+
+
 # ----- one builder per kind ----------------------------------------------------------------
 # Each takes (payload, role, lang, duplicate) and returns (draft, default buttons). The default
 # is used only when the payload has no "buttons" list.
@@ -1192,15 +1314,13 @@ def _added_text(p: Mapping[str, Any], lang: str) -> str | None:
 
 def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
-    ceiling = money(p["max_total_paise"], lang)
     # A list an outside agent made says so first: the asker did not say it themselves.
     head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
     if p.get("changing") is True:
         head = "readback_head_change"
     added = _added_text(p, lang)
-    draft = _card(
-        p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling)
-    )
+    draft = _card(p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total))
+    draft.spoken = _say_readback(p, lang, dup)  # the voice note: names, packs, total only
     # A product this asker confirmed before is always marked, so a remembered choice is seen.
     for i, raw in enumerate(p["lines"]):
         if raw.get("usual") is True:
@@ -1216,15 +1336,15 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
         try:
             _assemble(draft, lang, None)
         except MessageTooLong:  # no room for the extra line: the normal head, the full list
-            draft.head, draft.spoken = _t(lang, head), None
+            draft.head, draft.spoken = _t(lang, head), _say_readback(p, lang, dup)
     return draft, [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
 
 
 def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
-    ceiling = money(p["max_total_paise"], lang)
-    draft = _card(
-        p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total, max=ceiling)
+    draft = _card(p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total))
+    draft.spoken = _t(
+        lang, "say_sent", count=_item_count(p, lang), total=say_money(p["total_paise"], lang)
     )
     draft.end.append(
         _t(lang, "sent_close", change=label(Action.CHANGE, lang), stop=label(Action.STOP, lang))
@@ -1376,6 +1496,8 @@ def _receipt(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     total = _t(lang, key, total=money(p["total_paise"], lang))
     draft = _card(p, lang, _t(lang, "receipt_head"), total, droppable=True)
     draft.mid.insert(0, _t(lang, "order_id", order_id=_clean(p["order_id"], "order id")))
+    if role is Role.PARENT:
+        draft.spoken = _t(lang, "say_receipt", total=say_money(p["total_paise"], lang))
     return draft, []
 
 
@@ -1402,7 +1524,10 @@ def _delivery_status(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> 
     more = _whole(p.get("more", 0), "more")
     if more:
         items = _t(lang, "track_more", items=items, n=more)
-    return _plain(_t(lang, key, **values), _t(lang, "track_items", items=items)), []
+    draft = _plain(_t(lang, key, **values), _t(lang, "track_items", items=items))
+    if role is Role.PARENT:
+        draft.spoken = draft.head  # the stage only: item names are in the text
+    return draft, []
 
 
 def _delivery_line(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1477,7 +1602,10 @@ def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draf
     key = "held_self" if _own(p) else "held"
     if key == "held" and p.get("review") is True:
         key = "held_review"
-    return _plain(_t(lang, key, stop=label(Action.STOP, lang))), [Action.STOP]
+    draft = _plain(_t(lang, key, stop=label(Action.STOP, lang)))
+    if role is Role.PARENT and key != "held_self":
+        draft.spoken = _t(lang, f"say_{key}")  # without the button sentence: the hint says it
+    return draft, [Action.STOP]
 
 
 def _still_waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1502,7 +1630,9 @@ def _order_failed(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 
 def _rejected(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    return _plain(_t(lang, "rejected_parent")), []
+    draft = _plain(_t(lang, "rejected_parent"))
+    draft.spoken = _t(lang, "say_rejected")
+    return draft, []
 
 
 def _stopped(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1510,6 +1640,8 @@ def _stopped(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     who = Role.PARENT if _own(p) else role  # a self-order's Stop came from the approver
     key = f"stopped_{who.value}" + ("_dnp" if dnp else "")
     draft = _plain(_t(lang, key))
+    if role is Role.PARENT:
+        draft.spoken = draft.head  # never the order ID
     order_id = p.get("order_id")
     if dnp and order_id:
         draft.end.append(_t(lang, "order_id", order_id=_clean(order_id, "order id")))

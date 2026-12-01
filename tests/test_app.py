@@ -205,7 +205,7 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
     first = readback[0]
     assert (first["number"], first["speak"], first["lang"]) == (PARENT, True, "en")
     assert money(row["total_paise"]) in first["text"]
-    assert f"up to {money(row['max_total_paise'])}" in first["text"]
+    assert "up to" not in first["text"]  # no ceiling for the asker (UX-A)
     assert "Sunrise Whole Wheat Atta" in first["text"] and PHRASE not in first["text"]
     assert first["buttons"] == [
         {"action": "confirm", "ref": mandate_id, "label": "✅ Confirm"},

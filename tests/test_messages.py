@@ -341,7 +341,7 @@ def test_a_float_price_in_a_payload_is_refused():
         render("readback", Role.PARENT, bad, lang="en")
 
 
-def test_readback_has_confirm_add_item_and_stop_and_shows_up_to():
+def test_readback_has_confirm_add_item_and_stop_and_no_ceiling():
     out = show("readback", Role.PARENT)
     assert [(a, t) for a, t in out.buttons] == [
         (Action.CONFIRM, "✅ Confirm"),
@@ -349,7 +349,7 @@ def test_readback_has_confirm_add_item_and_stop_and_shows_up_to():
         (Action.STOP, "❌ Stop"),
     ]
     assert "Total: Rs 345." in out.text
-    assert "up to Rs 375" in out.text
+    assert "up to" not in out.text and "Rs 375" not in out.text  # the ceiling is the approver's
     assert "Includes delivery and other fees: Rs 20." in out.text
     assert "2 x" not in out.text
     assert "1 x Sunrise Atta, 5 kg: Rs 270" in out.text
@@ -720,7 +720,7 @@ def test_a_plain_readback_also_offers_add_item_and_says_how():
     out = render("readback", Role.PARENT, CARD, lang="en")
     assert [a for a, _ in out.buttons] == [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
     assert "To add more, tap ➕ Add item." in out.text
-    assert out.spoken is None  # no diff: the voice note speaks the whole text as before
+    assert out.spoken.startswith("Your list: Sunrise Atta")  # no diff: the short list script
 
 
 def test_an_added_readback_leads_with_the_diff_then_the_full_list_in_text():
@@ -774,7 +774,7 @@ def test_when_the_added_line_does_not_fit_the_normal_head_and_full_list_are_sent
     out = render("readback", Role.PARENT, added_card(), lang="en")
     assert out.text == plain.text
     assert out.text.startswith("Please check your order:")
-    assert out.spoken is None
+    assert out.spoken.startswith("Your list: Sunrise Atta")  # the list script, not "Added"
 
 
 @pytest.mark.parametrize("bad", [[], "milk", [{"name": "Milk", "pack": "1 L", "qty": 0}]])
