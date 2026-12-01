@@ -98,11 +98,11 @@ def test_simulation_uses_the_real_templates():
     assert "Simulation on this page only. Nothing is sent or ordered." in html
     # Every bot step is the real template output for the made-up cart.
     for text in (
-        "Sent to your family for approval:",
+        "Sent to your approver for approval:",
         "Stopped. Nothing was ordered.",
         "Order from Amma:",
         "You rejected this order. Nothing was ordered.",
-        "Your family rejected this order. Nothing was ordered.",
+        "Your approver rejected this order. Nothing was ordered.",
         "Order blocked.",
         "Store total now: Rs 405.",
         "Your order is placed at the store. Pay to complete it.",
