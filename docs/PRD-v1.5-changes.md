@@ -218,6 +218,12 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - No earlier timed reminder was added: the urgent card is itself the immediate nudge, and the normal reminder (section 8) still comes later. Never an automatic approval or payment.
 - Backup approver (W4 part 2): not built. Roadmap and Q&A line.
 
+**As built: UX-A, short spoken scripts (2 Dec)**
+- A voice-on asker's voice note no longer reads the whole message. Code writes a short script for the read-back, "sent for approval", held, rejected, stopped, receipt and delivery status, in English and Kannada. The bot still adds one hint per button after it.
+- Read-back script: "{asker}, your list: Annapurna Whole Wheat Atta, 5 kilo. 2 of Kaveri Toned Milk, 1 litre. Total 345 rupees." Units and money are spelled out. No address, no ceiling, no "x", no "Rs". Over 5 lines: the first 3 and "And N more items." A duplicate adds one warning sentence. Add item still says only the "Added" line.
+- The asker's text total is now just "Total: Rs 345." The ceiling ("up to Rs 375") stays on the approver's card only (rule 10 unchanged).
+- The read-back payload now carries the asker's label, so the script can start with their name.
+
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.

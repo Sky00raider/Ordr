@@ -1263,7 +1263,11 @@ class Actions:
                 (by, PromptKind.ADD.value),
             ).fetchall():
                 gdb.close_prompt(conn, prompt["prompt_id"], now)
-            readback = {**_card(row), "changing": True}
+            readback = {
+                **_card(row),
+                "changing": True,
+                "asker_label": asker_label(conn, row["asker_id"]),
+            }
             if not transition(
                 conn,
                 mandate_id,

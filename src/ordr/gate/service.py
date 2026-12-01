@@ -723,6 +723,8 @@ class Gate:
                 card["buttons"] = self.card_buttons()
                 first = OutboxMsg(Role.KID, "kid_card", card)
             else:
+                # The asker's label opens their voice note ("Amma, your list: ...").
+                readback["asker_label"] = asker_label(conn, row["asker_id"])
                 first = OutboxMsg(Role.PARENT, "readback", readback)
             moved = transition(
                 conn,
