@@ -21,7 +21,12 @@ def load_config(repo_root: Path | None = None) -> StrataConfig:
     path = repo_root / ".strata.toml"
     if not path.is_file():
         return StrataConfig()
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    try:
+        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return StrataConfig()
+    if not isinstance(raw, dict):
+        return StrataConfig()
     proj = raw.get("project", {})
     cls_raw = raw.get("classify", {})
     hooks_raw = raw.get("hooks", {})

@@ -17,6 +17,20 @@ WHACK_PREFIXES: tuple[str, ...] = (
     "checkpoint",
 )
 
+WHACKIEST_PREFIXES: tuple[str, ...] = WHACK_PREFIXES
+
+PREFIX_PURPOSE: dict[str, str] = {
+    "whack": "New features",
+    "unbreak": "Bug fixes",
+    "polish": "UI/UX improvements",
+    "brainwave": "AI/ML implementations",
+    "experiment": "Experiments and prototypes",
+    "blueprint": "Architecture and refactoring",
+    "scribble": "Documentation",
+    "tune": "Performance improvements",
+    "checkpoint": "Testing and validation",
+}
+
 ClaimKind = Literal["path", "env_var", "script", "flag", "port"]
 ClaimStatus = Literal["supported", "missing", "unknown"]
 Archetype = Literal["ai-ml", "fintech", "web-app", "dev-tool", "mixed"]
@@ -207,27 +221,56 @@ class AuditReport:
 
 @dataclass
 class SplitGroup:
+    """Group of staged files sharing one inferred wHACKiest prefix."""
+
     prefix: str
-    files: list[str]
-    lines_changed: int
-    share: float
+    files: list[str] = field(default_factory=list)
+    added_lines: int = 0
+    deleted_lines: int = 0
+    percentage: float = 0.0
+    reason: str = ""
+
+    @property
+    def lines_changed(self) -> int:
+        return self.added_lines + self.deleted_lines
+
+    @property
+    def share(self) -> float:
+        return self.percentage
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SplitGroup:
-        return cls(**data)
+        return cls(
+            prefix=str(data.get("prefix", "")),
+            files=list(data.get("files", [])),
+            added_lines=int(data.get("added_lines", data.get("lines_changed", 0))),
+            deleted_lines=int(data.get("deleted_lines", 0)),
+            percentage=float(data.get("percentage", data.get("share", 0.0))),
+            reason=str(data.get("reason", "")),
+        )
 
 
 @dataclass
 class ClassificationResult:
+    """Output of hybrid commit classification over staged changes."""
+
     primary: str
     description: str
     confidence: float
-    source: Literal["rules", "llm", "fallback"]
+    source: str
     is_mixed: bool = False
     groups: list[SplitGroup] = field(default_factory=list)
+    secondary: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    evidence: list[str] = field(default_factory=list)
+    redacted_secrets: list[str] = field(default_factory=list)
+
+    @property
+    def commit_line(self) -> str:
+        return f"{self.primary}: {self.description}"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -238,12 +281,16 @@ class ClassificationResult:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ClassificationResult:
         return cls(
-            primary=str(data["primary"]),
-            description=str(data["description"]),
-            confidence=float(data["confidence"]),
-            source=data["source"],
+            primary=str(data.get("primary", "whack")),
+            description=str(data.get("description", "")),
+            confidence=float(data.get("confidence", 0.0)),
+            source=str(data.get("source", "offline-fallback")),
             is_mixed=bool(data.get("is_mixed", False)),
             groups=[SplitGroup.from_dict(g) for g in data.get("groups", [])],
+            secondary=list(data.get("secondary", [])),
+            reasons=list(data.get("reasons", [])),
+            evidence=list(data.get("evidence", [])),
+            redacted_secrets=list(data.get("redacted_secrets", [])),
         )
 
 

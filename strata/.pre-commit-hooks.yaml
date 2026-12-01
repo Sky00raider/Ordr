@@ -1,0 +1,17 @@
+- id: strata-prepare-commit-msg
+  name: Strata prepare-commit-msg
+  description: Suggest a wHACKiest commit prefix, description, and split hints for staged changes.
+  entry: strata hook prepare-commit-msg
+  language: python
+  stages: [prepare-commit-msg]
+  always_run: true
+  pass_filenames: false
+
+- id: strata-commit-msg
+  name: Strata commit-msg
+  description: Block staged secrets and validate wHACKiest commit format and intent.
+  entry: strata hook commit-msg
+  language: python
+  stages: [commit-msg]
+  always_run: true
+  pass_filenames: false

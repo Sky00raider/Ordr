@@ -14,6 +14,7 @@ SUBCOMMANDS: dict[str, tuple[str, str]] = {
     "install-hook": ("strata.install", "cmd_install_hook"),
     "hook": ("strata.hooks", "cmd_hook"),
     "split": ("strata.split", "cmd_split"),
+    "classify": ("strata.classify", "cmd_classify"),
 }
 
 

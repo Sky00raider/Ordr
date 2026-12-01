@@ -10,13 +10,13 @@ from strata.audit import audit_repo, cmd_audit
 
 def test_audit_local_repo_facts_only_and_cache(make_git_repo, commit_file, tmp_path, capsys):
     repo = make_git_repo("local")
-    commit_file(repo, ".env.example", "BOT_KEY=\nUNDOC_VAR=\n", "blueprint: env")
-    commit_file(repo, "src/bot.py", "print('bot')\n", "whack: add bot")
+    commit_file(repo, ".env.example", "BOT_KEY=\nUNDOC_VAR=\n", "add env")
+    commit_file(repo, "src/bot.py", "print('bot')\n", "add bot")
     commit_file(
         repo,
         "README.md",
         "# Bot\n\nUses `src/bot.py`, `BOT_KEY`, and `GHOST_KEY`.\n",
-        "scribble: add readme",
+        "add readme",
     )
 
     report = audit_repo(str(repo))

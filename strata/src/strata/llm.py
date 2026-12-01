@@ -1,15 +1,42 @@
-"""Gemini 3.8 Flash REST client with JSON/text helpers and clean offline fallback."""
+"""Gemini 3.8 Flash REST client with nonce-tagged untrusted framing and offline fallback."""
 
 from __future__ import annotations
 
 import json
 import os
+import re
+import secrets
 from typing import Any
 
 import httpx
 
 DEFAULT_MODEL = "gemini-3.8-flash"
 GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+
+
+class LLMError(RuntimeError):
+    """Raised when an LLM call cannot produce a valid structured response."""
+
+
+def get_api_key() -> str:
+    """Return Gemini API key from environment if configured."""
+    return (os.environ.get("GEMINI_API_KEY") or os.environ.get("STRATA_API_KEY") or "").strip()
+
+
+def get_model_name(override: str | None = None) -> str:
+    """Resolve model name from explicit override, env, or default."""
+    if override and override.strip():
+        return override.strip()
+    return os.environ.get("STRATA_MODEL", "").strip() or DEFAULT_MODEL
+
+
+def wrap_untrusted(label: str, text: str) -> str:
+    """Fence untrusted repository text inside a random-nonce XML tag."""
+    safe_label = re.sub(r"[^a-zA-Z0-9_-]", "_", label)
+    nonce = secrets.token_hex(6)
+    closing = f"</{safe_label}>"
+    sanitized = text.replace(closing, f"</{safe_label}_escaped>")
+    return f'<{safe_label} nonce="{nonce}">\n{sanitized}\n{closing}'
 
 
 class GeminiClient:
@@ -22,13 +49,17 @@ class GeminiClient:
         *,
         timeout: float = 15.0,
         client: httpx.Client | None = None,
+        transport: httpx.BaseTransport | None = None,
     ) -> None:
-        resolved_key = api_key if api_key is not None else os.environ.get("GEMINI_API_KEY", "")
+        resolved_key = api_key if api_key is not None else get_api_key()
         self.api_key = resolved_key.strip()
-        self.model = (model or os.environ.get("STRATA_MODEL") or DEFAULT_MODEL).strip()
+        self.model = get_model_name(model)
         self.timeout = timeout
         self._owns_client = client is None
-        self._client = client or httpx.Client(timeout=timeout)
+        if client is not None:
+            self._client = client
+        else:
+            self._client = httpx.Client(timeout=timeout, transport=transport)
 
     @property
     def enabled(self) -> bool:
