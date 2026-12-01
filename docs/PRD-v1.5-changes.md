@@ -17,7 +17,7 @@
 - No hard-coded types such as "elder" or "cook". The approver gives each asker a **label** ("Amma", "Lakshmi, cook"). Cards say "Order from {label}".
 - Behaviour comes from each member's own settings: `lang` (`en` or `kn`) and `voice` (on or off). No special code per type of person.
 - In code the roles stay `parent` (asker) and `kid` (approver) for now. New docs say asker and approver.
-- **Askers are adults only.** Under-18 askers are out of scope: India's DPDP Rules 2025 (Rule 10) require verifiable parental consent for children's data and ban behavioural tracking of children, and item memory is a kind of tracking.
+- **Askers can be any age** (team decision, 1 Dec; reverses 29 Nov). Example: a child asks, a parent approves. The approver adds every asker themselves, so a parent is in the loop from the start, and every order needs their tap. Same data as for any asker, including item memory. Known gap: India's DPDP Rules 2025 (Rule 10) ask for *verifiable* parental consent for children's data and ban behavioural tracking of children; most obligations phase in over about 18 months from Nov 2025 (to verify). Before a real launch: a verifiable-consent step (for example DigiLocker) and a review of item memory for children. If a judge asks, say this.
 
 **Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `status`, `created_at`, `joined_at`.
 - `status` is one of `invited`, `active`, `removed`, `expired`. Moves: invited to active (Join), removed (No, or the approver removes the invite) or expired (24 h), and active to removed. Nothing else (database trigger).

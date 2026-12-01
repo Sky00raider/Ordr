@@ -62,7 +62,7 @@ Letting an AI fill someone else's cart has to be safe. In Swiggy Instamart's pub
 5. Ordr re-reads the live cart. If it is not exactly what was approved, nothing is ordered.
 6. The approver pays with their own UPI PIN (simulated in the demo).
 
-In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. Askers are adults only for now.
+In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. An asker can be anyone, for example an elder parent, a cook or a child; the approver adds each one and taps to approve every order.
 
 ```mermaid
 flowchart LR
