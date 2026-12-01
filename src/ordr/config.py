@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     # Only this port may be tunnelled, never 8001 or 8002.
     store_app_name: str = "Demo Mart"
     store_app_port: int = 8004
+    # Demo store delivery stages (PRD v1.5 s. 9C): seconds per stage, PLACED to DELIVERED.
+    delivery_stage_seconds: float = Field(default=20.0, gt=0)
     # People, numbers and languages are not here: they are members, made by `python -m ordr.setup`.
     safe_phrase: str = ""  # one approver per household for now, so one phrase
     # The demo store app's cart page, for "Open in store" (N8). Empty: no Open in store button.

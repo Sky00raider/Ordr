@@ -23,6 +23,9 @@ UPI = "UPI"
 PENDING_PAYMENT = "PENDING_PAYMENT"
 ORDERS_READ = 50
 PAYMENT_STATUSES = frozenset({"PENDING", "SUCCESS", "FAILED"})
+# Delivery stages, in order (PRD v1.5 s. 9C). The demo store's values: Swiggy documents none.
+DELIVERY_STAGES = ("PLACED", "PACKED", "OUT_FOR_DELIVERY", "DELIVERED")
+MAX_ETA_MINUTES = 600
 
 
 class StoreUnavailable(Exception):
@@ -82,6 +85,18 @@ class PaymentStatus:
     def failed(self) -> bool:
         """The store says both the payment and the order are dead. Nothing less is UNPAID."""
         return self.status == "FAILED" and self.order_status in ("FAILED", "CANCELLED")
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """Where a confirmed order is. `minutes_left` only while OUT_FOR_DELIVERY."""
+
+    stage: str
+    minutes_left: int | None
+
+    @property
+    def rank(self) -> int:
+        return DELIVERY_STAGES.index(self.stage)
 
 
 # ----- parsing helpers ---------------------------------------------------------------------
@@ -294,6 +309,21 @@ def parse_payment_status(data: dict, order_id: str, paas_id: str) -> PaymentStat
     )
 
 
+def parse_delivery(data: dict, order_id: str) -> Delivery:
+    """Only a known stage counts. Anything odd raises, so a bad answer is never sent on."""
+    _same(data.get("orderId"), order_id, "orderId")
+    stage = data.get("stage")
+    if stage not in DELIVERY_STAGES:
+        raise _fail("delivery stage")
+    if _flag(data.get("delivered"), "delivered") is not (stage == "DELIVERED"):
+        raise _fail("delivered flag")
+    minutes = data.get("etaMinutes")
+    if stage != "OUT_FOR_DELIVERY" or minutes is None:
+        return Delivery(stage, None)
+    minutes = _whole(minutes, "etaMinutes", minimum=1)
+    return Delivery(stage, min(minutes, MAX_ETA_MINUTES))
+
+
 # ----- the client --------------------------------------------------------------------------
 
 
@@ -350,6 +380,13 @@ class StoreClient:
     async def get_orders(self) -> list[StoreOrder]:
         args = {"count": ORDERS_READ, "orderType": "INSTAMART"}
         return parse_orders(await self._call("get_orders", args))
+
+    async def delivery_status(self, order_id: str, address_id: str) -> Delivery:
+        """Read only. Never changes the order (PRD v1.5 s. 9C)."""
+        data = await self._call(
+            "get_delivery_status", {"orderId": order_id, "addressId": address_id}
+        )
+        return parse_delivery(data, order_id)
 
     async def check_payment_status(self, order_id: str, paas_id: str) -> PaymentStatus:
         data = await self._call("check_payment_status", {"paasId": paas_id, "orderId": order_id})

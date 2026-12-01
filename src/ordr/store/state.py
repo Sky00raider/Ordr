@@ -6,10 +6,13 @@ PENDING_PAYMENT and `confirm_order` completes them, there is no cancel tool.
 Our assumptions, not from the docs: unpaid UPI orders fail after 5 minutes, delivery, handling
 and small cart fees, the Rs 49 minimum, the duplicate window, and that checkout delivers to the
 cart's address.
+Delivery stages (PRD v1.5 s. 9C): see `delivery_status`. Swiggy documents `get_delivery_status`
+and `track_order` but no stage values, so the stages, their timing and `stage` are ours.
 Money is whole paise inside. Rupee values appear only in responses, as the docs show them.
 """
 
 import itertools
+import math
 import re
 import threading
 import time
@@ -35,6 +38,21 @@ FREE_DELIVERY_FROM_PAISE = 19900
 UNPAID_EXPIRY_S = 300
 DUPLICATE_WINDOW_S = 600
 PAGE_SIZE = 10
+
+# Delivery stages after an order is confirmed (PRD v1.5 s. 9C). Our assumption: Swiggy's docs give
+# no stage values. Each stage lasts `stage_seconds` (DELIVERY_STAGE_SECONDS, demo speed).
+STAGES = ("PLACED", "PACKED", "OUT_FOR_DELIVERY", "DELIVERED")
+STAGE_TEXT = {
+    "PLACED": "Order placed",
+    "PACKED": "Packed",
+    "OUT_FOR_DELIVERY": "Out for delivery",
+    "DELIVERED": "Delivered",
+}
+DELIVERY_STAGE_SECONDS = 20.0
+# Minutes the rider is modelled to take. The demo squeezes them into one stage, so "minutes
+# left" counts down from this during OUT_FOR_DELIVERY. Our assumption.
+OUT_FOR_DELIVERY_MINUTES = 8
+DELIVERY_POLL_S = 5
 
 ADDRESSES = [
     {
@@ -67,8 +85,13 @@ def money(paise: int) -> str:
 
 
 class DemoStore:
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.time,
+        stage_seconds: float = DELIVERY_STAGE_SECONDS,
+    ) -> None:
         self.clock = clock
+        self.stage_seconds = stage_seconds
         self._lock = threading.RLock()
         self.reset()
 
@@ -437,6 +460,8 @@ class DemoStore:
                 "payment_method": method,
                 "created_at": now,
                 "updated_at": now,
+                # Delivery stages count from here. A Cash order is confirmed when placed.
+                "confirmed_at": None if method == "UPI" else now,
                 "lines": lines,
                 "item_total": item_total,
                 "fees": fees,
@@ -523,6 +548,7 @@ class DemoStore:
             if order["payment_status"] == "SUCCESS" and order["status"] == "PENDING_PAYMENT":
                 order["status"] = "CONFIRMED"
                 order["updated_at"] = self.clock()
+                order["confirmed_at"] = order["updated_at"]
             paid = order["payment_status"] == "SUCCESS"
             result = "success" if paid else "failed"
             return {
@@ -531,6 +557,67 @@ class DemoStore:
                 "orderStatus": order["status"],
                 "result": result,
             }
+
+    # ----- delivery stages (PRD v1.5 s. 9C) ----------------------------------------------
+
+    def _stage(self, order: dict) -> tuple[str, int | None, float] | None:
+        """(stage, minutes left, delivered at) for a confirmed order, else None. Worked out from
+        the clock, so there is no timer thread. Minutes left only while OUT_FOR_DELIVERY."""
+        if order["status"] != "CONFIRMED" or order.get("confirmed_at") is None:
+            return None
+        step = self.stage_seconds
+        start = order["confirmed_at"]
+        elapsed = max(0.0, self.clock() - start)
+        index = min(int(elapsed // step), len(STAGES) - 1)
+        stage = STAGES[index]
+        delivered_at = start + step * (len(STAGES) - 1)
+        minutes = None
+        if stage == "OUT_FOR_DELIVERY":
+            share = (delivered_at - self.clock()) / step
+            minutes = max(1, math.ceil(OUT_FOR_DELIVERY_MINUTES * share))
+        return stage, minutes, delivered_at
+
+    def get_delivery_status(self, order_id: str, address_id: str) -> dict:
+        """Shaped like Swiggy's documented `get_delivery_status` (orderId, addressId; deliveryBy,
+        serverNow, etaText, cancelled, delivered, disabled, statusText, pollIntervalSec).
+        Our additions, not in the docs: `stage` (one of STAGES, or null before confirmation)
+        and `etaMinutes` (as in `track_order`'s status.etaMinutes; only out for delivery)."""
+        with self._lock:
+            self._expire()
+            order = self._order_by_id(order_id)
+            if order["address"]["id"] != address_id:
+                raise StoreError("addressId does not match the order")
+            now = self.clock()
+            found = self._stage(order)
+            stage, minutes, delivered_at = found if found else (None, None, None)
+            if stage is not None:
+                text = STAGE_TEXT[stage]
+            elif order["status"] == "FAILED":
+                text = "Cancelled"
+            else:
+                text = "Waiting for payment"
+            eta = None
+            if minutes is not None:
+                eta = f"{minutes} min"
+            return {
+                "orderId": order["order_id"],
+                "deliveryBy": None if delivered_at is None else int(delivered_at * 1000),
+                "serverNow": int(now * 1000),
+                "etaText": eta,
+                "cancelled": order["status"] == "FAILED",
+                "delivered": stage == "DELIVERED",
+                "disabled": False,
+                "statusText": text,
+                "pollIntervalSec": DELIVERY_POLL_S,
+                "stage": stage,
+                "etaMinutes": minutes,
+            }
+
+    def _order_by_id(self, order_id: str) -> dict:
+        for order in self.orders:
+            if order["order_id"] == order_id:
+                return order
+        raise StoreError(f"Unknown orderId {order_id!r}")
 
     def get_orders(
         self, count: int = 10, order_type: str | None = None, active_only: bool = False
@@ -541,10 +628,24 @@ class DemoStore:
                 return {"orders": [], "hasMore": False}
             rows = []
             for order in reversed(self.orders):
-                active = order["status"] in ("PENDING_PAYMENT", "CONFIRMED")
+                found = self._stage(order)
+                stage = found[0] if found else None
+                active = order["status"] in ("PENDING_PAYMENT", "CONFIRMED") and (
+                    stage != "DELIVERED"
+                )
                 if active_only and not active:
                     continue
                 fees = order["fees"]
+                # `status` stays the order's state (the gate checks CONFIRMED). The docs give
+                # no values for currentStatus or statusMessage: the delivery stage there is ours.
+                delivery: dict[str, Any] = {}
+                if found:
+                    delivery = {
+                        "currentStatus": stage,
+                        "statusMessage": STAGE_TEXT[stage],
+                    }
+                    if stage != "DELIVERED":
+                        delivery["estimatedDeliveryTime"] = _iso(found[2])
                 rows.append(
                     {
                         "orderId": order["order_id"],
@@ -581,6 +682,7 @@ class DemoStore:
                             "grandTotal": rupees(order["total"]),
                         },
                         "paymentStatus": order["payment_status"],
+                        **delivery,
                     }
                 )
             return {"orders": rows[:count], "hasMore": len(rows) > count}
@@ -673,6 +775,9 @@ class DemoStore:
             "item_count": sum(line["quantity"] for line in order["lines"]),
             "total_paise": order["total"],
         }
+        found = self._stage(order)
+        view["stage"] = found[0] if found else None
+        view["minutes_left"] = found[1] if found else None
         if full:
             view["lines"] = [
                 {

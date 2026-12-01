@@ -73,6 +73,7 @@ Ports. Everything binds to `127.0.0.1`.
 - Checking out on `/cart` places a demo order, marks it `CONFIRMED`, and empties the cart so queued orders can proceed after Open in store.
 - There is no login. A tunnel makes it public to anyone with the link, so tunnel it only for the demo and stop the tunnel afterwards.
 - The name is `STORE_APP_NAME`. Keep Swiggy's name, logo and colours out of it. The banner stays.
+- Delivery tracking (PRD v1.5 s. 9C): a confirmed order moves `PLACED`, `PACKED`, `OUT_FOR_DELIVERY`, `DELIVERED`, one stage every `DELIVERY_STAGE_SECONDS` (default 20). The order page shows it; the store's `get_delivery_status` tool returns it; the gate's sweep sends each new stage to the asker and approver once.
 - `STORE_APP_PORT=0` turns the app off. Set `CATALOGUE_PATH=catalogue.json` to load the full catalogue (about 320 products). To change it, edit the table in `scripts/build_catalogue.py` and run `python scripts/build_catalogue.py`; never hand-edit the 42 original products, the demo and tests use them.
 
 ### Ordr's web pages (home page and judge screen)

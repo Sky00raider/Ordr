@@ -149,6 +149,21 @@ Requires `STORE_APP_URL` set in `.env` to the public `/cart` tunnel URL of port 
 | 11.3 | From 11.2 warning, B taps Cancel | Back to the card, cart untouched. Approve and pay still works | Skip (Meta blocked) | Skip (no store tunnel) | |
 | 11.4 | B opens the store app via Open in store while a second asker's order is held in the queue, then taps Place order (demo) in `/cart` | Cart empties, `/orders` shows the order CONFIRMED, and the held order is released | Skip (Meta blocked) | Skip (no store tunnel) | |
 
+## 12. Delivery tracking (PRD v1.5 section 9C, P2)
+Stages move every `DELIVERY_STAGE_SECONDS` (default 20 s): `PLACED`, `PACKED`, `OUT_FOR_DELIVERY`, `DELIVERED`. Run 12.2 to 12.4 on one order, straight after 1.4.
+| # | Do | Expect | Meta | Telegram | Notes |
+|---|---|---|---|---|---|
+| 12.1 | Before any paid order, A types "where is my order" | "You have no order on the way." No model reply | Skip (Meta blocked) | | |
+| 12.2 | Right after the receipt (1.4), A types "Where's my order?" | Code-written answer: "Your order is confirmed. The store is packing it." and up to 2 item names | Skip (Meta blocked) | | |
+| 12.3 | Wait about 20 s | A gets "Your order is packed..." (voice note too if voice is on). B gets one line: "Order from Amma: packed." No message for PLACED | Skip (Meta blocked) | | |
+| 12.4 | Wait for the next two stages | A: "on the way, about N minutes left", then "delivered". B: one short line for each. Each stage comes once only | Skip (Meta blocked) | | |
+| 12.5 | Store app `/orders/IM-...` during 12.3 and 12.4 | Steps show Packed, Out for delivery (minutes left), Delivered, live. The orders list pill says the stage | Skip (Meta blocked) | | |
+| 12.6 | A in Kannada sends a voice note "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ" | "I heard: ..." then the stage in Kannada, as a voice note if voice is on | Skip (Meta blocked) | | |
+| 12.7 | Restart the gate during 12.4, then wait | No stage is sent twice after the restart | Skip (Meta blocked) | | |
+| 12.8 | B types "where is my order" | B's usual fixed reply. Nothing from the store | Skip (Meta blocked) | | |
+| 12.9 | An order that ended UNPAID or BLOCKED (3.x) | No tracking messages for it. "where is my order" says none on the way | Skip (Meta blocked) | | |
+| 12.10 | B's own AI order (one tap), paid | B gets one message per stage, none to A | Skip (Meta blocked) | | |
+
 ## Rehearsals (2 Dec)
 At least 5 full demo runs, Telegram backup ready. Time each one.
 | Run | Channel | Phones | Time | Anything went wrong |

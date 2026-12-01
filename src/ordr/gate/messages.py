@@ -427,6 +427,48 @@ T: dict[str, dict[str, str]] = {
     },
 }
 
+# Delivery tracking (PRD v1.5 s. 9C). The stage and minutes come from the store, the item names
+# from the saved quote. `track_*` answers "where is my order".
+T["en"].update(
+    {
+        "track_PLACED": "Your order is confirmed. The store is packing it.",
+        "track_PACKED": "Your order is packed. It will leave the store soon.",
+        "track_OUT_FOR_DELIVERY": "Your order is on the way.",
+        "track_OUT_FOR_DELIVERY_eta": "Your order is on the way. About {n} minutes left.",
+        "track_DELIVERED": "Your order has been delivered.",
+        "track_items": "Items: {items}.",
+        "track_more": "{items} and {n} more",
+        "line_PLACED": "confirmed",
+        "line_PACKED": "packed",
+        "line_OUT_FOR_DELIVERY": "out for delivery",
+        "line_OUT_FOR_DELIVERY_eta": "out for delivery, about {n} min left",
+        "line_DELIVERED": "delivered",
+        "track_line": "Order from {label}: {stage}.",
+        "track_none": "You have no order on the way.",
+        "track_unknown": "I could not check the store just now. Please ask again in a minute.",
+    }
+)
+# TODO(Farzin): check every Kannada tracking string below.
+T["kn"].update(
+    {
+        "track_PLACED": "ನಿಮ್ಮ ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ. ಅಂಗಡಿಯವರು ಪ್ಯಾಕ್ ಮಾಡುತ್ತಿದ್ದಾರೆ.",
+        "track_PACKED": "ನಿಮ್ಮ ಆರ್ಡರ್ ಪ್ಯಾಕ್ ಆಗಿದೆ. ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಅಂಗಡಿಯಿಂದ ಹೊರಡುತ್ತದೆ.",
+        "track_OUT_FOR_DELIVERY": "ನಿಮ್ಮ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿದೆ.",
+        "track_OUT_FOR_DELIVERY_eta": "ನಿಮ್ಮ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿದೆ. ಸುಮಾರು {n} ನಿಮಿಷ ಉಳಿದಿದೆ.",
+        "track_DELIVERED": "ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ.",
+        "track_items": "ವಸ್ತುಗಳು: {items}.",
+        "track_more": "{items} ಮತ್ತು ಇನ್ನೂ {n}",
+        "line_PLACED": "ದೃಢಪಟ್ಟಿದೆ",
+        "line_PACKED": "ಪ್ಯಾಕ್ ಆಗಿದೆ",
+        "line_OUT_FOR_DELIVERY": "ದಾರಿಯಲ್ಲಿದೆ",
+        "line_OUT_FOR_DELIVERY_eta": "ದಾರಿಯಲ್ಲಿದೆ, ಸುಮಾರು {n} ನಿಮಿಷ ಉಳಿದಿದೆ",
+        "line_DELIVERED": "ತಲುಪಿದೆ",
+        "track_line": "{label} ಅವರ ಆರ್ಡರ್: {stage}.",
+        "track_none": "ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿ ಇಲ್ಲ.",
+        "track_unknown": "ಈಗ ಅಂಗಡಿಯಿಂದ ಮಾಹಿತಿ ಸಿಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳಿ.",
+    }
+)
+
 # order_failed: code -> {lang: (parent text, kid text)}
 FAILED: dict[str, dict[str, tuple[str, str]]] = {
     "not_available": {
@@ -679,6 +721,12 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "agent_connected": frozenset({Role.KID}),
     "agent_disconnected": frozenset({Role.KID}),
     "reorder_none": frozenset({Role.PARENT}),
+    # Delivery tracking: the asker's update (the approver's own, for a self-order), the
+    # approver's short line, and the answers to "where is my order".
+    "delivery_status": BOTH,
+    "delivery_line": frozenset({Role.KID}),
+    "track_none": frozenset({Role.PARENT}),
+    "track_unknown": frozenset({Role.PARENT}),
     "choice_ask": frozenset({Role.PARENT}),
     "choice_expired": frozenset({Role.PARENT}),
     **{
@@ -1001,6 +1049,37 @@ def _receipt(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     return draft, []
 
 
+MAX_TRACK_ITEMS = 2  # item names named in a tracking message; the rest are counted
+TRACK_NAME = 40  # characters of each
+
+
+def _stage_key(prefix: str, p: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The template key and values for the payload's stage. Unknown stage: MissingTemplate."""
+    stage = _text(p["stage"], "stage")
+    minutes = p.get("minutes_left")
+    if stage == "OUT_FOR_DELIVERY" and minutes is not None:
+        return f"{prefix}_{stage}_eta", {"n": _whole(minutes, "minutes", minimum=1)}
+    return f"{prefix}_{stage}", {}
+
+
+def _delivery_status(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key, values = _stage_key("track", p)
+    names = p["items"]
+    if not isinstance(names, Sequence) or isinstance(names, str) or not names:
+        raise ValueError("items must be a list")
+    shown = [_clean(name, "item", TRACK_NAME) for name in names[:MAX_TRACK_ITEMS]]
+    items = ", ".join(shown)
+    more = _whole(p.get("more", 0), "more")
+    if more:
+        items = _t(lang, "track_more", items=items, n=more)
+    return _plain(_t(lang, key, **values), _t(lang, "track_items", items=items)), []
+
+
+def _delivery_line(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key, values = _stage_key("line", p)
+    return _plain(_t(lang, "track_line", label=_asker(p), stage=_t(lang, key, **values))), []
+
+
 def _plain(text: str, *extra: str) -> _Draft:
     return _Draft(head=text, items=[], mid=[], address=None, end=list(extra))
 
@@ -1307,6 +1386,10 @@ BUILDERS = {
     "agent_connected": _fixed("agent_connected"),
     "agent_disconnected": _fixed("agent_disconnected"),
     "reorder_none": _fixed("reorder_none"),
+    "delivery_status": _delivery_status,
+    "delivery_line": _delivery_line,
+    "track_none": _fixed("track_none"),
+    "track_unknown": _fixed("track_unknown"),
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
     **{
