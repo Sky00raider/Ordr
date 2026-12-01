@@ -145,6 +145,24 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 ## 11A. Parked ideas (not in this build)
 - **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
 
+## 11C. What data Ordr keeps (1 Dec)
+For judges and privacy questions. The same for every asker, any age.
+- **People:** household address and store account; each member's label, number (or Telegram id), role, language, voice setting, join time. Agent keys as a hash only.
+- **Orders:** who asked, items and quantities, prices, total, ceiling, state, approval signature, and the words heard for each item.
+- **Search results:** store products from the last 15 minutes, so the model can only pick real items (rule 5).
+- **Item memory:** each asker's usual pack per phrase. Cleared with "forget".
+- **Records:** the hash-chained audit log (labels and amounts), the outbox, and message IDs already handled.
+- **Not kept:** voice recordings (our copy is deleted after speech-to-text), the model conversation (memory only, until the order ends), payment details (payment is simulated), raw keys and tokens.
+- **Sent outside:** voice to ElevenLabs (may keep it under its own policy), text and search results to Google (Gemini), the order to the store.
+
+## 11D. Latency plan (1 Dec, after phone tests)
+Measured as slow on phones. Causes found in the code, fix in this order:
+1. Log the time of each step (speech-to-text, model, store, text-to-speech, send) to find the real bottleneck.
+2. Send the text and buttons first, the voice note after (today the outbox makes the voice note before sending the text). Make voice notes in parallel, so one person's voice note never holds up another person's message.
+3. Faster model: Opus 5.5 was the default; moving to Gemini 4 Hydrogen (in progress). Prompt caching where the provider supports it.
+4. Run the searches for all items at once, and cache voice notes of fixed texts by text and language.
+5. Telegram "typing" / "recording" indicator while working; skip audio conversion if the provider already returns OGG Opus.
+
 ## 12. Open
 - **Channel for the demo (1 Dec).** Meta WhatsApp blocked, appeal pending (about 24 h). Telegram for testing and backup, and we say so if we demo on it. Vonage sandbox hoped for the final demo. Voice notes on Vonage are built (#45, not yet tested live): inbound audio is fetched from the signed webhook's media URL; outbound voice notes are kept in memory for 10 minutes under a random token and served at `BOT_PUBLIC_URL/vonage/media/...` through the bot's tunnel, since Vonage only sends audio from a public URL. 100 messages a month, so one live test only. If Meta approves, Meta.
 - **Approver setup is a terminal command** (`python -m ordr.setup`). Real families cannot run it. Setup inside the chat is future work; for the demo we run setup ourselves.
