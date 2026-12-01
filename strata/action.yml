@@ -10,6 +10,10 @@ inputs:
   pr-branch:
     required: false
     default: "strata/readme"
+  readme-path:
+    description: "README file to generate (default: [readme] path in .strata.toml, else README.md)"
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -30,9 +34,11 @@ runs:
       env:
         GEMINI_API_KEY: "${{ inputs.gemini-api-key }}"
         STRATA_MODEL: "${{ inputs.model }}"
+        README_PATH: "${{ inputs.readme-path }}"
       run: |
         "${RUNNER_TEMP}/strata-venv/bin/strata" readme \
           --write \
+          ${README_PATH:+--output "$README_PATH"} \
           --pr-body "${RUNNER_TEMP}/pr_body.md" \
           --github-output
 
@@ -40,7 +46,7 @@ runs:
       uses: peter-evans/create-pull-request@v7
       with:
         branch: "${{ inputs.pr-branch }}"
-        add-paths: README.md
+        add-paths: "${{ steps.gen.outputs.path }}"
         title: "scribble: update README from repo facts & commits"
         commit-message: "scribble: update README from repo facts & commits"
         body-path: "${{ runner.temp }}/pr_body.md"

@@ -49,5 +49,6 @@ def load_config(repo_root: Path | None = None) -> StrataConfig:
             claims_warn=[str(w) for w in readme_raw.get("claims_warn", [])],
             sections_keep=[str(s) for s in readme_raw.get("sections_keep", [])],
             commit_window=int(readme_raw.get("commit_window", 30)),
+            path=str(readme_raw.get("path", "README.md")).replace("\\", "/") or "README.md",
         ),
     )

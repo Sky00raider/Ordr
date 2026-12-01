@@ -1,0 +1,31 @@
+# TRIAL: Strata keeps docs/README.strata.md up to date (see .strata.toml). The hand-written
+# README.md is never touched. Runs only on pushes to the strata-readme-test branch and opens
+# a PR into that same branch, never into main. Ignores its own file so it cannot loop.
+#
+# One-time repo setting needed for the PR step: Settings -> Actions -> General -> Workflow
+# permissions -> "Allow GitHub Actions to create and approve pull requests".
+# Optional secret GEMINI_API_KEY: without it the text is built from repo facts only.
+name: strata-readme
+
+on:
+  push:
+    branches: [strata-readme-test]
+    paths-ignore: ["docs/README.strata.md"]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  readme:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - uses: ./strata
+        with:
+          gemini-api-key: "${{ secrets.GEMINI_API_KEY }}"
+          readme-path: docs/README.strata.md
+          pr-branch: strata/readme-trial

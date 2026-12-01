@@ -12,13 +12,14 @@ from strata.git import resolve_repo_root
 from strata.readme.render import generate_readme
 
 
-def _write_github_output(changed: bool, archetype: str) -> None:
+def _write_github_output(changed: bool, archetype: str, path: str = "README.md") -> None:
     out_path = os.environ.get("GITHUB_OUTPUT")
     if not out_path:
         return
     with Path(out_path).open("a", encoding="utf-8") as handle:
         handle.write(f"changed={'true' if changed else 'false'}\n")
         handle.write(f"archetype={archetype}\n")
+        handle.write(f"path={path}\n")
 
 
 def cmd_readme(argv: Sequence[str] | None = None) -> int:
@@ -27,7 +28,14 @@ def cmd_readme(argv: Sequence[str] | None = None) -> int:
         description="Generate and fact-check personalized README sections.",
     )
     parser.add_argument("path", nargs="?", default=".", help="Path inside git repository")
-    parser.add_argument("--write", action="store_true", help="Write updated README.md to disk")
+    parser.add_argument(
+        "--write", action="store_true", help="Write the updated README (see --output) to disk"
+    )
+    parser.add_argument(
+        "--output",
+        help="README file to generate, relative to the repo root "
+        "(default: [readme] path in .strata.toml, else README.md)",
+    )
     parser.add_argument("--pr-body", type=Path, help="Write Claim -> Proof PR body markdown")
     parser.add_argument(
         "--github-output",
@@ -42,10 +50,17 @@ def cmd_readme(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv or []))
 
     root = resolve_repo_root(Path(args.path))
-    result = generate_readme(root, init=args.init)
+    result = generate_readme(root, init=args.init, target=args.output)
 
     if args.write and result.changed:
-        write_keeping_eol(root / "README.md", result.readme_text)
+        dest = (root / result.path).resolve()
+        if not dest.is_relative_to(root.resolve()):
+            print(
+                f"strata readme: refusing to write outside the repo: {result.path}", file=sys.stderr
+            )
+            return 2
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        write_keeping_eol(dest, result.readme_text)
     elif not args.write:
         print(result.readme_text)
 
@@ -54,7 +69,7 @@ def cmd_readme(argv: Sequence[str] | None = None) -> int:
         args.pr_body.write_text(_lf(result.pr_body), encoding="utf-8", newline="\n")
 
     if args.github_output:
-        _write_github_output(result.changed, result.archetype)
+        _write_github_output(result.changed, result.archetype, result.path)
     return 0
 
 

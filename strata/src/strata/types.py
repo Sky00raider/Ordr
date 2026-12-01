@@ -318,6 +318,9 @@ class ReadmeConfig:
     claims_warn: list[str] = field(default_factory=list)
     sections_keep: list[str] = field(default_factory=list)
     commit_window: int = 30
+    # The file the generator reads markers from and writes to. Another path (for example
+    # docs/README.strata.md) leaves the hand-written README.md untouched.
+    path: str = "README.md"
 
 
 @dataclass

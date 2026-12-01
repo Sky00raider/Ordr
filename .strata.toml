@@ -15,5 +15,7 @@ paths = { "src/ordr/bot/llm.py" = "brainwave", "src/ordr/bot/gemini.py" = "brain
 protected = ["src/ordr/gate/db.py"]
 
 [readme]
+# Strata writes only this file. The judge-facing README.md is hand-written and never changed.
+path = "docs/README.strata.md"
 # CLAUDE.md "Never say" list: flagged in generated README text.
 claims_warn = ["first", "only", "proves", "immutable", "real orders", "live Swiggy", "fully automatic", "stops scam calls"]
