@@ -19,7 +19,7 @@ from bot_fakes import (
 
 from ordr.bot import llm as llm_module
 from ordr.bot import texts
-from ordr.bot.llm import SYSTEM, Llm, asker_text, clip_question
+from ordr.bot.llm import ROUTE_TOOL, SYSTEM, Llm, asker_text, clip_question
 from ordr.bot.mcp_tools import KNOWN_CODES, CallLog, ToolResult, error_code
 
 SEARCH = ToolResult(True, data={"products": [{"sku_id": "s1", "spin_id": "p1", "name": "Milk"}]})
@@ -45,7 +45,7 @@ async def test_the_request_uses_the_five_gate_tools_and_a_fixed_system_prompt():
     assert request["model"] == "claude-opus-5-5"
     # Only prepare_order differs from the gate's own list: strict mode, same name and fields.
     assert [{k: v for k, v in tool.items() if k != "strict"} for tool in request["tools"]] == (
-        TOOL_DEFS
+        [*TOOL_DEFS, ROUTE_TOOL]
     )
     assert [tool["name"] for tool in request["tools"] if tool.get("strict")] == ["prepare_order"]
     assert request["system"] == SYSTEM
@@ -361,7 +361,7 @@ async def test_ask_choice_calls_gate_returns_none_and_enforces_two_round_limit()
     )
 
     r1 = await llm.reply(PARENT, "milk", "en")
-    assert client.requests[0]["tools"][-1] == ASK_CHOICE_TOOL
+    assert client.requests[0]["tools"][-2:] == [ASK_CHOICE_TOOL, ROUTE_TOOL]
     assert r1 is None  # gate owns the choice question + buttons
     assert choices_called == [(PARENT, "Which milk?", [{"sku_id": "s1", "spin_id": "p1"}])]
 

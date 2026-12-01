@@ -45,7 +45,7 @@ from ordr.bot import texts
 from ordr.bot.channel import AudioTooLarge, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.lanes import Lanes, lanes_for, showing
-from ordr.bot.llm import reorder_note
+from ordr.bot.llm import Routed, reorder_note
 from ordr.bot.photos import PhotoShelf
 from ordr.bot.seen import SeenStore
 from ordr.bot.speech import (
@@ -155,6 +155,8 @@ class Pipeline:
                 kind = None  # no item memory for the approver: the fixed reply
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
+            elif texts.is_help(inc.text):
+                await self._help(number, member["role"], _lang(member), _speak(member))
             elif kind is not None:
                 await self._ask(number, kind, _lang(member), _speak(member))
             elif member["role"] == "kid":
@@ -246,11 +248,15 @@ class Pipeline:
     # ----- settings words ---------------------------------------------------------------
 
     async def _ask(self, number: str, kind: str, lang: str, speak: bool = False) -> None:
-        """The gate writes the buttons into its outbox. Nothing else happens here."""
+        """The gate writes the buttons into its outbox. Nothing else happens here, except for a
+        problem word before delivery: that is answered with the order's tracking."""
         try:
-            await self.gate.ask(number, kind)
+            result = await self.gate.ask(number, kind)
         except GateUnavailable:
             await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
+            return
+        if kind == "problem" and isinstance(result, dict) and result.get("code") == "on_the_way":
+            await self._where(number, lang, speak=speak)
 
     # ----- the kid ----------------------------------------------------------------------
 
@@ -301,6 +307,9 @@ class Pipeline:
             if kind is not None:
                 await self._ask(number, kind, lang, speak=speak)
                 return
+            if texts.is_help(text):
+                await self._help(number, "parent", lang, speak)
+                return
         else:
             text = (inc.text or "").strip()
             if not text:
@@ -330,8 +339,32 @@ class Pipeline:
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
+        if isinstance(answer, Routed):
+            await self._route(number, answer.kind, lang, speak)
+            return
         if answer:
             await self._say(number, answer, lang=lang, speak=speak)
+
+    async def _route(self, number: str, kind: str, lang: str, speak: bool) -> None:
+        """The model said what a non-order message is about (PRD v1.5 s. 9E). Code answers:
+        the gate for status, problem and settings, fixed text for help. Nothing is ordered."""
+        if kind == "where_is_order":
+            await self._where(number, lang, speak=speak)
+        elif kind == "problem_after_delivery":
+            await self._ask(number, "problem", lang, speak=speak)
+        elif kind == "help":
+            await self._help(number, "parent", lang, speak)
+        elif kind == "my_settings":
+            await self._ask(number, "settings", lang, speak=speak)
+        elif kind == "language":
+            await self._ask(number, "lang", lang, speak=speak)
+        elif kind == "voice":
+            await self._ask(number, "voice", lang, speak=speak)
+
+    async def _help(self, number: str, role: str, lang: str, speak: bool) -> None:
+        """Every command for this role, code-written. Spoken too for a voice-on asker."""
+        table = texts.HELP_APPROVER if role == "kid" else texts.HELP_ASKER
+        await self._say(number, texts.pick(table, lang), lang=lang, speak=speak and role != "kid")
 
     async def _reorder(
         self, number: str, text: str, lang: str, *, exact: bool, speak: bool = False

@@ -504,6 +504,66 @@ T["kn"].update(
     }
 )
 
+# "Where is my order" before payment, or after an order ended without one, and "my settings"
+# (PRD v1.5 s. 9E). From the gate's own state and the household's saved data, never the model.
+T["en"].update(
+    {
+        "state_held": "Your order is in line. It goes to {approver} after the order before it.",
+        "state_cart_wait": "Your order is waiting for {approver} to make room in the store cart.",
+        "state_confirm": "Your order is ready but not sent yet. Check it above and tap Confirm.",
+        "state_approve_wait": "Your order is with {approver}. They have not approved it yet.",
+        "state_pay_wait": "{approver} approved your order. Payment is the next step.",
+        "state_rejected": "{approver} did not approve your last order. Nothing was ordered.",
+        "state_unpaid": "{approver} did not pay for your last order. Nothing was charged.",
+        "state_expired": "Your last order timed out before it was approved. Nothing was ordered.",
+        "state_stopped": "You stopped your last order. Nothing was ordered.",
+        "state_review": "{approver} is checking your last order in the store app.",
+        "state_handed": "{approver} took over your last order in the store app.",
+        "settings_head": "Your settings",
+        "settings_name": "Name: {label} ({role})",
+        "role_parent": "orders",
+        "role_kid": "approves and pays",
+        "settings_lang": "Language: {language}",
+        "settings_voice": "Voice notes: {voice}",
+        "voice_on_word": "on",
+        "voice_off_word": "off",
+        "settings_approver": "Approver: {approver}",
+        "settings_address": "Delivery address (saved in the store account): {address}",
+        "settings_caps": "Limit per order: {order_cap}. Left this month: {month_left}.",
+        "settings_change": "Send language or voice to change those. The address is changed by "
+        "{approver} in the store app.",
+    }
+)
+# TODO(Farzin): check every Kannada string below.
+T["kn"].update(
+    {
+        "state_held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ಹಿಂದಿನ ಆರ್ಡರ್ ಮುಗಿದ ನಂತರ {approver} ಅವರಿಗೆ ಹೋಗುತ್ತದೆ.",
+        "state_cart_wait": "ಅಂಗಡಿಯ ಕಾರ್ಟ್ ಖಾಲಿ ಮಾಡಲು ನಿಮ್ಮ ಆರ್ಡರ್ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ.",
+        "state_confirm": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಿದ್ಧವಾಗಿದೆ, ಆದರೆ ಇನ್ನೂ ಕಳುಹಿಸಿಲ್ಲ. ಮೇಲೆ ನೋಡಿ Confirm ಒತ್ತಿ.",
+        "state_approve_wait": "ನಿಮ್ಮ ಆರ್ಡರ್ {approver} ಅವರ ಬಳಿ ಇದೆ. ಅವರು ಇನ್ನೂ ಒಪ್ಪಿಲ್ಲ.",
+        "state_pay_wait": "{approver} ನಿಮ್ಮ ಆರ್ಡರ್ ಒಪ್ಪಿದ್ದಾರೆ. ಮುಂದೆ ಪಾವತಿ.",
+        "state_rejected": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಒಪ್ಪಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "state_unpaid": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್‌ಗೆ ಪಾವತಿಸಲಿಲ್ಲ. ಹಣ ಕಡಿತವಾಗಿಲ್ಲ.",
+        "state_expired": "ಒಪ್ಪಿಗೆ ಸಿಗುವ ಮೊದಲೇ ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಸಮಯ ಮೀರಿತು. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "state_stopped": "ನೀವು ಹಿಂದಿನ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "state_review": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸುತ್ತಿದ್ದಾರೆ.",
+        "state_handed": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ತಾವೇ ನೋಡಿಕೊಳ್ಳುತ್ತಿದ್ದಾರೆ.",
+        "settings_head": "ನಿಮ್ಮ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+        "settings_name": "ಹೆಸರು: {label} ({role})",
+        "role_parent": "ಆರ್ಡರ್ ಮಾಡುತ್ತಾರೆ",
+        "role_kid": "ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ",
+        "settings_lang": "ಭಾಷೆ: {language}",
+        "settings_voice": "ಧ್ವನಿ ಸಂದೇಶ: {voice}",
+        "voice_on_word": "ಆನ್",
+        "voice_off_word": "ಆಫ್",
+        "settings_approver": "ಒಪ್ಪುವವರು: {approver}",
+        "settings_address": "ವಿತರಣಾ ವಿಳಾಸ (ಅಂಗಡಿ ಖಾತೆಯಲ್ಲಿ ಉಳಿಸಿದ್ದು): {address}",
+        "settings_caps": "ಒಂದು ಆರ್ಡರ್ ಮಿತಿ: {order_cap}. ಈ ತಿಂಗಳು ಉಳಿದಿದೆ: {month_left}.",
+        "settings_change": "ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ. ವಿಳಾಸವನ್ನು {approver} ಅವರು "
+        "ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಾಯಿಸುತ್ತಾರೆ.",
+    }
+)
+
 # After delivery (PRD v1.5 s. 9D). Item names and packs come from the saved quote (store data),
 # the reason is a fixed code, and "{label} said" is the asker's own voice note, filtered.
 T["en"].update(
@@ -837,6 +897,8 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "delivery_line": frozenset({Role.KID}),
     "track_none": frozenset({Role.PARENT}),
     "track_unknown": frozenset({Role.PARENT}),
+    "track_state": frozenset({Role.PARENT}),
+    "settings_show": BOTH,
     # After delivery (PRD v1.5 s. 9D): the asker's check and problem steps, the approver's
     # report and All OK line.
     "arrival_ask": frozenset({Role.PARENT}),
@@ -1279,6 +1341,54 @@ def _delivery_line(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
     return _plain(_t(lang, "track_line", label=_asker(p), stage=_t(lang, key, **values))), []
 
 
+TRACK_STATES = frozenset(
+    {
+        "held",
+        "cart_wait",
+        "confirm",
+        "approve_wait",
+        "pay_wait",
+        "rejected",
+        "unpaid",
+        "expired",
+        "stopped",
+        "review",
+        "handed",
+    }
+)
+LANG_NAMES = {"en": "English", "kn": "ಕನ್ನಡ"}
+MAX_ADDRESS_TEXT = 200
+
+
+def _track_state(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    state = p["state"]
+    if state not in TRACK_STATES:
+        raise ValueError("unknown track state")
+    return _plain(_t(lang, f"state_{state}", approver=_name(p, "approver"))), []
+
+
+def _settings_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    if p["lang"] not in LANG_NAMES:
+        raise ValueError("unknown language")
+    approver = _name(p, "approver")
+    voice = _t(lang, "voice_on_word" if p["voice"] is True else "voice_off_word")
+    lines = [
+        _t(lang, "settings_name", label=_name(p), role=_t(lang, f"role_{role.value}")),
+        _t(lang, "settings_lang", language=LANG_NAMES[p["lang"]]),
+        _t(lang, "settings_voice", voice=voice),
+        _t(lang, "settings_approver", approver=approver),
+        _t(lang, "settings_address", address=_clean(p["address"], "address", MAX_ADDRESS_TEXT)),
+        _t(
+            lang,
+            "settings_caps",
+            order_cap=money(p["order_cap"], lang),
+            month_left=money(p["month_left"], lang),
+        ),
+        _t(lang, "settings_change", approver=approver),
+    ]
+    return _plain(_t(lang, "settings_head"), *lines), []
+
+
 def _plain(text: str, *extra: str) -> _Draft:
     return _Draft(head=text, items=[], mid=[], address=None, end=list(extra))
 
@@ -1713,6 +1823,8 @@ BUILDERS = {
     "delivery_line": _delivery_line,
     "track_none": _fixed("track_none"),
     "track_unknown": _fixed("track_unknown"),
+    "track_state": _track_state,
+    "settings_show": _settings_show,
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
     "arrival_ask": _arrival_ask,

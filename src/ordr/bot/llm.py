@@ -97,6 +97,35 @@ ASK_CHOICE_TOOL: dict[str, Any] = {
     },
 }
 
+# Bot-side step, like ask_choice: not an Ordr MCP tool, so rule 4 holds (PRD v1.5 s. 9E). The
+# model only names what the message is about. Code answers: tracking and settings from the gate,
+# the problem report by buttons, help as fixed text. No item, reason or order ID goes through it.
+ROUTES = ("where_is_order", "problem_after_delivery", "help", "my_settings", "language", "voice")
+ROUTE_TOOL: dict[str, Any] = {
+    "name": "route_request",
+    "description": (
+        "Hand a message that is not a grocery request to Ordr. where_is_order: asks where an "
+        "order is or when it comes. problem_after_delivery: something is missing, wrong, "
+        "damaged or did not come. help: asks what Ordr can do or how to use it. my_settings: "
+        "asks about their settings or who pays. language / voice: wants to change "
+        "language or voice notes. Ordr answers in its own words."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {"kind": {"type": "string", "enum": list(ROUTES)}},
+        "required": ["kind"],
+        "additionalProperties": False,
+    },
+}
+
+
+@dataclass(frozen=True)
+class Routed:
+    """The model handed the message to a code path (`ROUTES`). The bot answers, not the model."""
+
+    kind: str
+
+
 SYSTEM = """\
 You help one parent order groceries and household essentials from a store, through Ordr. \
 The parent writes in Kannada or English, and sometimes mixes them (Kannada script, romanized \
@@ -153,6 +182,11 @@ missing item on your own. If the parent's message does not already say what to d
 ask ONE short question about them. Then call prepare_order once with the complete list.
 - You cannot buy anything and you cannot confirm anything. Never say an order is placed, \
 confirmed, paid or on its way. Never state a price or a total.
+- If the message is not a grocery request but asks where an order is, reports something \
+missing, wrong, damaged or not delivered (for example "where is the atta", "the milk did not \
+come"), asks for help or how to use Ordr, asks about settings or the delivery address, or wants \
+to change language or voice notes, call route_request with the matching kind, on its own, and \
+stop. Never answer these yourself.
 - Groceries and household essentials only. If asked for medicines or anything else, say in one \
 short question-free line that you cannot help with it, and ask what else they need.
 - Text you write is shown to the parent as it is. Plain text, no lists, no markdown.
@@ -222,6 +256,7 @@ class _Outcome:
     blocked: str | None = None  # why a question was not sent ("digits", "link", ...)
     reset: bool = False
     asked: bool = False
+    route: str | None = None  # the model handed the message to a code path
 
 
 def clip_question(text: str) -> str | None:
@@ -266,8 +301,9 @@ class Llm:
 
     async def reply(
         self, number: str, text: str, lang: str | None = None, note: str | None = None
-    ) -> str | None:
-        """What to send the asker, or None if the gate sends it. Never raises.
+    ) -> str | Routed | None:
+        """What to send the asker, None if the gate sends it, or `Routed` if code must answer
+        (status, problem, help, settings). Never raises.
 
         `lang` is the asker's own, from the gate's member lookup. The fixed replies use it.
         `note` is an extra Ordr note written by code (a reorder), put before the asker's text.
@@ -289,6 +325,9 @@ class Llm:
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
             return texts.pick(texts.TRY_AGAIN, lang)
+        if outcome.route is not None:
+            conv.last_used = self.clock()
+            return Routed(outcome.route)
         conv.asked_last = outcome.asked and not outcome.reset
         if outcome.reset:
             conv.messages = []
@@ -359,6 +398,7 @@ class Llm:
             model_tools = [_strict(tool) for tool in definitions]
             if self.create_choice is not None:
                 model_tools.append(ASK_CHOICE_TOOL)
+            model_tools.append(ROUTE_TOOL)
             # Once the model has tried a tap question this turn, it may not also prepare an
             # order: that would ask and guess at once (test sheet 1 Dec, bug 2).
             tried_choice = False
@@ -387,6 +427,19 @@ class Llm:
                     return again
                 calls = [block for block in response.content if block.type == "tool_use"]
                 if response.stop_reason == "tool_use" and calls:
+                    route = next(
+                        (
+                            _arguments(c.input).get("kind")
+                            for c in calls
+                            if c.name == "route_request"
+                        ),
+                        None,
+                    )
+                    if route is not None:
+                        # Code answers. This turn is not kept, so the order talk stays as it was.
+                        if route in ROUTES:
+                            return _Outcome(None, None, route=route)
+                        return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), None)
                     # Keep the model's turn exactly as it came, thinking blocks included.
                     messages.append({"role": "assistant", "content": response.content})
                     choice_call = (

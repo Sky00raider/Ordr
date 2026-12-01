@@ -421,7 +421,7 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off", "problem"]
+    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off", "problem", "settings"]
 
 
 class ReorderIn(BaseModel):

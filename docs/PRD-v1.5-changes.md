@@ -190,6 +190,14 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - **Daily items**: the 11A daily nudge (Yes builds a normal order and card). No standing orders that skip the approver.
 - **Recipe ask**: "I'm making X" gets a clarifying question listing the usual ingredients. Nothing added until the asker names items. Prompt only.
 
+**As built: W1 (2 Dec)**
+- "Where is my order" answers for every state from the gate's own data: in line, waiting for the cart, tap Confirm, with {approver}, approved and payment next, rejected, not paid, timed out, stopped, being checked, taken over in the store app. A paid order on the way and a newer order both answer (two messages). Read only, no store write.
+- Fast path widened: a short message of only a "where" word, an order word (order, delivery, parcel, ಆರ್ಡರ್, ಡೆಲಿವರಿ) and filler counts. "where is the atta" does not: it goes to the model.
+- Bot-side step `route_request` (not a server tool): the model only picks one kind (where_is_order, problem_after_delivery, help, my_settings, language, voice). No item, reason or ID goes through it. An unknown kind gets the fixed "did not understand" text. That turn is not kept in the model's history.
+- "problem" (word or routed) while the newest paid order is not delivered yet answers with its tracking instead of "no delivered order".
+- "help" / "commands" / "what can you do" / ಸಹಾಯ: code-written list per role, spoken for voice-on askers. "hi" still gets the welcome. "did not understand" now adds "or say help".
+- "my settings" / ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್ (any member): label and role, language, voice, approver, the household address saved from the store account at setup, per-order cap, and what is left of the monthly cap.
+
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.

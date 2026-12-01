@@ -495,8 +495,10 @@ async def test_the_problem_word_finds_the_latest_delivery_in_48_hours(w):
     assert w.actions.ask(PARENT, "problem") == {"ok": True, "code": "asked"}
     assert w.outbox()[-1]["kind"] == "problem_none"  # nothing delivered yet
     mandate_id = await paid(w)
-    assert w.actions.ask(PARENT, "problem")["code"] == "asked"
-    assert w.outbox()[-1]["kind"] == "problem_none"  # paid, not delivered
+    # Paid, not delivered: the bot answers with tracking instead (PRD v1.5 s. 9E).
+    n = len(w.outbox())
+    assert w.actions.ask(PARENT, "problem")["code"] == "on_the_way"
+    assert len(w.outbox()) == n
     await delivered(w, mandate_id)
     assert w.actions.ask(PARENT, "problem")["code"] == "asked"
     assert w.outbox()[-1]["kind"] == "problem_which"

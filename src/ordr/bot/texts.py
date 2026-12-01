@@ -10,9 +10,68 @@ TRY_AGAIN = {
     "kn": "ಕ್ಷಮಿಸಿ, ಏನೋ ತಪ್ಪಾಯಿತು. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
 }
 NOT_UNDERSTOOD = {
-    "en": "I did not understand. Please tell me the items again.",
-    "kn": "ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ವಸ್ತುಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
+    "en": "I did not understand. Please tell me the items again, or say help to see what I can do.",
+    "kn": "ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ವಸ್ತುಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ, ಅಥವಾ ನಾನು ಏನು ಮಾಡಬಹುದು ಎಂದು ತಿಳಿಯಲು ಸಹಾಯ ಎಂದು ಹೇಳಿ.",
 }
+# "help" (PRD v1.5 s. 9E): every command, by role. Code-written, also spoken for voice-on askers.
+HELP_ASKER = {
+    "en": "What you can say or type:\n"
+    "- Your groceries, by voice note or text. Example: 2 packets of milk and 5 kg atta.\n"
+    "- On the list I send: Confirm, Add item or Stop. After Confirm you can still Stop until it "
+    "is approved.\n"
+    "- where is my order: what is happening with it.\n"
+    "- problem: something missing, wrong or damaged after delivery.\n"
+    "- the usual: your usual brand. same as last time: your last order again.\n"
+    "- forget: clear the brands I remember for you.\n"
+    "- language, voice: change your language or voice notes.\n"
+    "- my settings: your name, language, approver and delivery address.\n"
+    "Nothing is bought until your family approver approves and pays.",
+    "kn": "ನೀವು ಹೇಳಬಹುದಾದ ಅಥವಾ ಟೈಪ್ ಮಾಡಬಹುದಾದವು:\n"
+    "- ನಿಮ್ಮ ದಿನಸಿ, ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ. ಉದಾಹರಣೆ: 2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು.\n"
+    "- ನಾನು ಕಳುಹಿಸುವ ಪಟ್ಟಿಯಲ್ಲಿ: Confirm, Add item ಅಥವಾ Stop. Confirm ನಂತರವೂ ಒಪ್ಪಿಗೆ ಸಿಗುವವರೆಗೆ Stop "
+    "ಮಾಡಬಹುದು.\n"
+    "- ಆರ್ಡರ್ ಎಲ್ಲಿದೆ: ನಿಮ್ಮ ಆರ್ಡರ್ ಎಲ್ಲಿ ತಲುಪಿದೆ.\n"
+    "- ಸಮಸ್ಯೆ: ತಲುಪಿದ ನಂತರ ಏನಾದರೂ ಕಾಣೆಯಾಗಿದ್ದರೆ, ತಪ್ಪಾಗಿದ್ದರೆ ಅಥವಾ ಹಾಳಾಗಿದ್ದರೆ.\n"
+    "- ಹಿಂದಿನ ಸಲದ ಹಾಗೆ: ಕೊನೆಯ ಆರ್ಡರ್ ಮತ್ತೆ.\n"
+    "- ಮರೆತುಬಿಡಿ: ನಾನು ನೆನಪಿಟ್ಟ ಬ್ರ್ಯಾಂಡ್‌ಗಳನ್ನು ಅಳಿಸಿ.\n"
+    "- ಭಾಷೆ, ಧ್ವನಿ: ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶ ಬದಲಿಸಿ.\n"
+    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಹೆಸರು, ಭಾಷೆ, ಒಪ್ಪುವವರು ಮತ್ತು ವಿಳಾಸ.\n"
+    "ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುವವರೆಗೆ ಏನನ್ನೂ ಖರೀದಿಸುವುದಿಲ್ಲ.",
+}
+HELP_APPROVER = {
+    "en": "What you can do:\n"
+    "- On each order card: Approve and pay, Open in store, or Reject. Then Pay or Don't pay. "
+    "Typing yes or no never approves anything.\n"
+    "- add: invite someone to order (send their contact). remove: take someone off.\n"
+    "- language, voice: change your language or voice notes.\n"
+    "- my settings: your household, delivery address and spending limits.\n"
+    "- log: the latest entries of the audit log.\n"
+    "- connect AI: a key for your own AI assistant to fill orders for you.",
+    "kn": "ನೀವು ಮಾಡಬಹುದಾದವು:\n"
+    "- ಪ್ರತಿ ಆರ್ಡರ್ ಕಾರ್ಡ್‌ನಲ್ಲಿ: Approve and pay, Open in store ಅಥವಾ Reject. ನಂತರ Pay ಅಥವಾ Don't pay. "
+    "ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.\n"
+    "- add (ಸೇರಿಸಿ): ಆರ್ಡರ್ ಮಾಡಲು ಯಾರನ್ನಾದರೂ ಸೇರಿಸಿ. remove (ತೆಗೆದುಹಾಕಿ): ಯಾರನ್ನಾದರೂ ತೆಗೆಯಿರಿ.\n"
+    "- ಭಾಷೆ, ಧ್ವನಿ: ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶ ಬದಲಿಸಿ.\n"
+    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಮನೆ, ವಿಳಾಸ ಮತ್ತು ಖರ್ಚಿನ ಮಿತಿ.\n"
+    "- log: ಆಡಿಟ್ ಲಾಗ್‌ನ ಕೊನೆಯ ಸಾಲುಗಳು.\n"
+    "- connect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಗೆ ಒಂದು ಕೀ.",
+}
+HELP_WORDS = frozenset(
+    {
+        "help",
+        "commands",
+        "command",
+        "menu",
+        "options",
+        "what can you do",
+        "how do i use this",
+        "how to use",
+        "how does this work",
+        "ಸಹಾಯ",
+        "ಸಹಾಯ ಬೇಕು",
+        "ಏನು ಮಾಡಬಹುದು",
+    }
+)
 VOICE_SOON = {
     "en": "Voice notes are coming next. For now, please type your order.",
     "kn": "ಧ್ವನಿ ಸಂದೇಶ ಮುಂದಿನ ಹಂತದಲ್ಲಿ ಬರುತ್ತದೆ. ಈಗ ದಯವಿಟ್ಟು ಆರ್ಡರ್ ಟೈಪ್ ಮಾಡಿ.",
@@ -67,14 +126,12 @@ GREETING_WORDS = frozenset(
         "hii",
         "hello",
         "hey",
-        "help",
         "start",
         "namaste",
         "namaskara",
         "ನಮಸ್ಕಾರ",
         "ಹಾಯ್",
         "ಹಲೋ",
-        "ಸಹಾಯ",
     }
 )
 BUTTON_STALE = {
@@ -132,6 +189,13 @@ ASK_WORDS = {
     "there is a problem": "problem",
     "ಸಮಸ್ಯೆ": "problem",
     "ಸಮಸ್ಯೆ ಇದೆ": "problem",
+    # Any member: what Ordr knows about them (PRD v1.5 s. 9E). Read only.
+    "settings": "settings",
+    "my settings": "settings",
+    "show settings": "settings",
+    "ಸೆಟ್ಟಿಂಗ್ಸ್": "settings",
+    "ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್": "settings",
+    "ಸೆಟ್ಟಿಂಗ್": "settings",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
 ASKER_ONLY = frozenset({"forget", "problem"})
@@ -224,12 +288,60 @@ TRACK_PHRASES = frozenset(
 )
 
 
+# Also a short message of only a "where" word, an order word and filler (PRD v1.5 s. 9E):
+# "where is my delivery bro", "order yelli". Any other word ("where is the atta", "where is my
+# order of milk") goes to the model, which can hand it to the status or problem step.
+TRACK_WHERE = frozenset({"where", "wheres", "status", "track", "yelli", "elli", "ಎಲ್ಲಿ", "ಎಲ್ಲಿದೆ"})
+TRACK_ORDER = frozenset(
+    {"order", "delivery", "parcel", "package", "groceries", "ಆರ್ಡರ್", "ಡೆಲಿವರಿ", "ಪಾರ್ಸೆಲ್"}
+)
+TRACK_FILLER = frozenset(
+    {
+        "is",
+        "s",
+        "my",
+        "the",
+        "our",
+        "a",
+        "of",
+        "bro",
+        "now",
+        "yet",
+        "today",
+        "still",
+        "hey",
+        "hi",
+        "ordr",
+        "ide",
+        "ಇದೆ",
+        "ನನ್ನ",
+        "ನಮ್ಮ",
+    }
+)
+
+
 def is_track(text: str | None) -> bool:
-    """True if the whole message asks where the order is (polite words allowed)."""
+    """True if the message asks where the order is (polite words allowed)."""
     if text is None:
         return False
-    core = [w for w in _reorder_words(text).split() if w not in REORDER_POLITE]
-    return bool(core) and " ".join(core) in TRACK_PHRASES
+    core = [w for w in _reorder_words(text).lower().split() if w not in REORDER_POLITE]
+    if not core:
+        return False
+    if " ".join(core) in TRACK_PHRASES:
+        return True
+    words = set(core)
+    return (
+        bool(words & TRACK_WHERE)
+        and bool(words & TRACK_ORDER)
+        and words <= TRACK_WHERE | TRACK_ORDER | TRACK_FILLER
+    )
+
+
+def is_help(text: str | None) -> bool:
+    """True for "help", "commands", "what can you do" and the Kannada words."""
+    if text is None:
+        return False
+    return " ".join(_reorder_words(text).lower().split()) in HELP_WORDS
 
 
 def ask_kind(text: str | None) -> str | None:
