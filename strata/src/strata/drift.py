@@ -26,9 +26,7 @@ def _parse_log_line(output: str, token: str) -> DriftResult | None:
 
 def _removed_in(repo: Path, sha: str, token: str) -> bool:
     """True if commit `sha` took away more lines with `token` than it added (docs excluded)."""
-    proc = run_git(
-        repo, "show", sha, "--format=", "--unified=0", "--", ".", ":!*.md", timeout=15.0
-    )
+    proc = run_git(repo, "show", sha, "--format=", "--unified=0", "--", ".", ":!*.md", timeout=15.0)
     minus = plus = 0
     for line in proc.stdout.splitlines():
         if token not in line:
