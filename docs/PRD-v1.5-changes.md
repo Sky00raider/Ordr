@@ -120,6 +120,13 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - "❌ Don't pay" stays a chat press (rule 2). Without an https `STORE_APP_URL`, the old in-chat "💳 Pay" (simulated PIN) is used.
 - Claims: say "Razorpay test mode" and "no real money". Never "real payments".
 
+## 9C. Delivery tracking for the asker (1 Dec, P2)
+- The demo store gets delivery stages after payment: `PLACED`, `PACKED`, `OUT_FOR_DELIVERY` (with minutes left), `DELIVERED`, moved on a timer (demo speed, set in the store). Modelled on Swiggy's published order tools where they have one; our assumption otherwise.
+- **Ask any time:** the asker says or types "where is my order" / "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ" (and close variants). Code answers from the store's order status, never the model; voice note if voice is on. No open paid order: says so.
+- **Updates sent automatically:** each stage change for a paid order goes to the asker (voice note if voice is on) and a short line to the approver. Code-written, both languages, from store data. One message per stage, never repeated.
+- Read only: tracking never changes an order and adds no assistant tool (rule 4).
+- Later (depends on the ElevenLabs challenge rules): a phone call to the asker when the order is out for delivery.
+
 ## 9A. Home page and judge screen (1 Dec, Niranjan)
 - **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data. Built (#59). It has a try-it simulation: visitors tap the real buttons against a made-up cart, rendered from the real message templates, including a tamper test that blocks with 0 checkout calls. It runs on the page only, makes no requests, and is labelled "Simulation on this page only. Nothing is sent or ordered." `BOT_LINK` accepts only `https://t.me/<bot>` or `https://wa.me/message/<code>`, never a phone-number link.
 - **Judge screen:** runs on the demo laptop only (127.0.0.1, never tunnelled), read-only. Shows the current order's state and, after Approve, each check (state, signature, cart hash, total, stock, caps) passing or failing, from the gate's audit log. Shows labels, never numbers. Built (#59). The gate writes no row per check, so the screen derives them: `committing` means all passed; `blocked` with a reason means that check failed and later ones did not run. The demo laptop needs Windows animation effects on.
@@ -159,6 +166,8 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 
 ## 11A. Parked ideas (not in this build)
 - **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
+
+- **More than one approver** (1 Dec, after the payment page if time, else roadmap): up to 2 approvers, each with their own store account, cart and caps, same household address. The asker picks with a tap when confirming, or "Send to {other} instead" at the reminder. Every check stays per approver. Needs table changes (Niranjan).
 
 ## 11C. What data Ordr keeps (1 Dec)
 For judges and privacy questions. The same for every asker, any age.
