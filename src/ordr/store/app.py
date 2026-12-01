@@ -4,12 +4,14 @@ It shows the same cart and orders as the store's MCP tools, because it reads and
 `DemoStore` object under the same lock. Anyone who opens it can add or remove items, which is the
 live test of "the cart changed after the asker confirmed".
 
-Pages: / (search), /cart, /orders, /orders/<id>. Each page polls its JSON about once a second.
+Pages: / (home), /c/<aisle>, /search, /categories, /cart, /orders, /orders/<id>. They are one
+page shell that switches views in the browser; each view polls its JSON about once a second.
 No login, no build step, phone width first. Nothing here prints a phone number.
 Only this app's port may be tunnelled. Never the store's MCP port, never the gate.
 """
 
 import html
+import re
 import threading
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,7 @@ BANNER = (
     "Not affiliated with Swiggy. No real orders."
 )
 MAX_DELTA = 20
+CATEGORY_KEY = re.compile(r"[a-z-]{1,24}")
 
 # telegram.org only for telegram-web-app.js, which the page loads only inside Telegram.
 # frame-ancestors stays 'none': Mini Apps open in a phone webview, not a frame.
@@ -61,10 +64,16 @@ def manifest(name: str) -> dict[str, Any]:
         "start_url": "/cart",
         "scope": "/",
         "display": "standalone",
+        "orientation": "portrait",
         "theme_color": THEME,
         "background_color": BACKGROUND,
         "icons": [
-            {"src": f"/icons/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+            {
+                "src": f"/icons/icon-{size}.png",
+                "sizes": f"{size}x{size}",
+                "type": "image/png",
+                "purpose": "any",
+            }
             for size in ICON_SIZES
         ],
     }
@@ -87,8 +96,17 @@ def _json(data: Any, status: int = 200) -> JSONResponse:
 def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
     """The pages and their JSON, over `store`. Pass the object the MCP tools use."""
 
+    def home_page(_: Request) -> Response:
+        return _page(name, "home")
+
     def search_page(_: Request) -> Response:
         return _page(name, "search")
+
+    def categories_page(_: Request) -> Response:
+        return _page(name, "categories")
+
+    def category_page(_: Request) -> Response:
+        return _page(name, "category")
 
     def cart_page(_: Request) -> Response:
         return _page(name, "cart")
@@ -114,7 +132,13 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
         return Response(ICONS[size], media_type="image/png", headers=STATIC_HEADERS)
 
     def products(request: Request) -> Response:
-        return _json(store.app_products(request.query_params.get("q", "")[:80]))
+        category = request.query_params.get("category") or None
+        if category is not None and not CATEGORY_KEY.fullmatch(category):
+            return _json({"error": "Unknown category."}, 400)
+        return _json(store.app_products(request.query_params.get("q", "")[:80], category))
+
+    def categories(_: Request) -> Response:
+        return _json(store.app_categories())
 
     def cart(_: Request) -> Response:
         return _json(store.app_cart())
@@ -154,7 +178,10 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
 
     return Starlette(
         routes=[
-            Route("/", search_page),
+            Route("/", home_page),
+            Route("/search", search_page),
+            Route("/categories", categories_page),
+            Route("/c/{key}", category_page),
             Route("/cart", cart_page),
             Route("/orders", orders_page),
             Route("/orders/{order_id}", order_page),
@@ -162,6 +189,7 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
             Route("/sw.js", worker),
             Route("/icons/{file}", icon),
             Route("/api/products", products),
+            Route("/api/categories", categories),
             Route("/api/cart", cart),
             Route("/api/cart/add", cart_add, methods=["POST"]),
             Route("/api/cart/checkout", cart_checkout, methods=["POST"]),

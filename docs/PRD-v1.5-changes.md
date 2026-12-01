@@ -100,7 +100,10 @@ The approver has one store cart. Only one order can be in it.
 If the approver has not acted within a new policy key `approver_reminder_minutes` (demo: 10), one reminder goes to the approver and the asker hears "Still waiting for {approver label}." There is never a second reminder and never an automatic approval.
 
 ## 9. Demo store app (P0, Joel, built)
-- Web pages served by the dummy store on port 8004: search (`/`), cart (`/cart`), orders (`/orders`) and order status (`/orders/{id}`). Working name "Demo Mart". Catalogue: 42 made-up items in `catalogue.json`. It refreshes by itself (polling about every second).
+- Web pages served by the dummy store on port 8004: home (`/`), search (`/search`), aisles (`/categories`, `/c/{aisle}`), cart (`/cart`), orders (`/orders`) and order status (`/orders/{id}`). One page shell that switches views in the browser, so it feels like an app: bottom tab bar, add buttons that turn into - qty +, a pack picker sheet, a floating cart bar, light and dark. Working name "Demo Mart". It refreshes by itself (polling about every second) and says "Cart updated outside this app" when the AI or another screen changes the cart.
+- Catalogue (2 Dec): about 320 made-up products in 24 aisles in `catalogue.json`, built by `scripts/build_catalogue.py`. The 42 original products keep their ids and prices. Pictures are drawn icons per aisle, no product photos or real brands. English and Kannada keywords. Groceries and essentials only.
+- Search (2 Dec): each word must start a word of the product (name, keyword, brand), name hits rank first, ties keep catalogue order. "oil" no longer finds "boiled". Same ranking for the MCP `search_products` tool and the app.
+- Bill (2 Dec): small cart fee Rs 20 when the item total is under Rs 99, store minimum lowered from Rs 99 to Rs 49. The demo order (Rs 345) is unchanged. Fees stay out of the cart hash (rule 10).
 - It shows the approver's store account, the same cart the MCP tools fill. Anyone using it can add or remove items: that is the live tamper test.
 - "Open in store" (N8, P2) links the approver to this app's cart page.
 - Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."

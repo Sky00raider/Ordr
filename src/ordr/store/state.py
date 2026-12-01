@@ -2,22 +2,33 @@
 
 Behaviour copied from Swiggy Instamart's published MCP tools: `update_cart` replaces the whole
 cart, `checkout` takes no items and buys whatever is in the cart, UPI orders start in
-PENDING_PAYMENT and `confirm_order` completes them, there is no cancel tool, Rs 99 minimum.
-Our assumptions, not from the docs: unpaid UPI orders fail after 5 minutes, delivery and
-handling fees, the duplicate window, and that checkout delivers to the cart's address.
+PENDING_PAYMENT and `confirm_order` completes them, there is no cancel tool.
+Our assumptions, not from the docs: unpaid UPI orders fail after 5 minutes, delivery, handling
+and small cart fees, the Rs 49 minimum, the duplicate window, and that checkout delivers to the
+cart's address.
 Money is whole paise inside. Rupee values appear only in responses, as the docs show them.
 """
 
 import itertools
+import re
 import threading
 import time
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from ordr.store.catalogue import HAMPER_SKU, HAMPER_SPIN, load_catalogue
+from ordr.store.catalogue import (
+    CATEGORIES,
+    CATEGORY_LABELS,
+    HAMPER_SKU,
+    HAMPER_SPIN,
+    aisle,
+    load_catalogue,
+)
 
-MIN_ORDER_PAISE = 9900
+MIN_ORDER_PAISE = 4900
+SMALL_CART_FEE_PAISE = 2000
+SMALL_CART_UNDER_PAISE = 9900
 HANDLING_FEE_PAISE = 500
 DELIVERY_FEE_PAISE = 2500
 FREE_DELIVERY_FROM_PAISE = 19900
@@ -154,6 +165,22 @@ class DemoStore:
                 },
             }
 
+    def _matches(self, tokens: list[str], category: str | None = None) -> list[dict]:
+        """Products for a search, best first. Ties keep catalogue order.
+
+        Each word must start a word of the product (name, keyword, brand, category), so "oil"
+        finds oils but not "boiled". Only if nothing matches that way does a word count
+        anywhere inside the text, as the store did before.
+        """
+        pool = [p for p in self.products if category is None or aisle(p) == category]
+        if not tokens:
+            return pool
+        hits = [(score, i, p) for i, p in enumerate(pool) if (score := _score(p, tokens))]
+        if not hits:
+            hits = [(1, i, p) for i, p in enumerate(pool) if all(t in _haystack(p) for t in tokens)]
+        hits.sort(key=lambda hit: (-hit[0], hit[1]))
+        return [p for _, _, p in hits]
+
     @staticmethod
     def _search_product(product: dict) -> dict:
         variations = [
@@ -189,14 +216,10 @@ class DemoStore:
             tokens = query.lower().split()
             if not tokens:
                 raise StoreError("query cannot be empty")
-
-            def haystack(p: dict) -> str:
-                return " ".join([p["name"], p["brand"], p["category"], *p["keywords"]]).lower()
-
-            hits = [p for p in self.products if all(t in haystack(p) for t in tokens)]
+            hits = self._matches(tokens)
             page = hits[offset : offset + PAGE_SIZE]
-            categories = {p["category"] for p in hits}
-            similar = [p for p in self.products if p["category"] in categories and p not in hits]
+            categories = {aisle(p) for p in hits}
+            similar = [p for p in self.products if aisle(p) in categories and p not in hits]
             data: dict[str, Any] = {
                 "nextOffset": str(offset + len(page)),
                 "products": [self._search_product(p) for p in page],
@@ -237,6 +260,8 @@ class DemoStore:
                 0 if item_total >= FREE_DELIVERY_FROM_PAISE else DELIVERY_FEE_PAISE
             )
             fees["Handling fee"] = HANDLING_FEE_PAISE
+            if item_total < SMALL_CART_UNDER_PAISE:
+                fees["Small cart fee"] = SMALL_CART_FEE_PAISE
             if self.extra_fee_paise:
                 fees["Surge fee"] = self.extra_fee_paise
         return item_total, fees, item_total + sum(fees.values())
@@ -563,37 +588,22 @@ class DemoStore:
     # ----- store app: what the web pages read and change ---------------------------------
     # The same cart, orders and lock as the MCP tools. Money stays in paise; the pages format it.
 
-    def app_products(self, query: str = "") -> list[dict]:
-        """Catalogue for the search page. An empty query lists everything."""
+    def app_products(self, query: str = "", category: str | None = None) -> list[dict]:
+        """Catalogue for the store app, best match first. An empty query lists everything."""
         with self._lock:
-            tokens = query.lower().split()
-            found = []
+            return [_app_product(p) for p in self._matches(query.lower().split(), category)]
+
+    def app_categories(self) -> list[dict]:
+        """Aisles with how many products each has, in display order."""
+        with self._lock:
+            counts: dict[str, int] = {}
             for p in self.products:
-                text = " ".join([p["name"], p["brand"], p["category"], *p["keywords"]]).lower()
-                if all(t in text for t in tokens):
-                    found.append(
-                        {
-                            "product_id": p["product_id"],
-                            "name": p["name"],
-                            "brand": p["brand"],
-                            "variations": [
-                                {
-                                    k: v[k]
-                                    for k in (
-                                        "sku_id",
-                                        "spin_id",
-                                        "pack",
-                                        "mrp_paise",
-                                        "price_paise",
-                                        "max_qty",
-                                        "in_stock",
-                                    )
-                                }
-                                for v in p["variations"]
-                            ],
-                        }
-                    )
-            return found
+                counts[aisle(p)] = counts.get(aisle(p), 0) + 1
+            return [
+                {"key": key, "label": label, "icon": icon, "count": counts[key]}
+                for key, label, icon in CATEGORIES
+                if counts.get(key)
+            ]
 
     def app_cart(self) -> dict:
         with self._lock:
@@ -611,15 +621,21 @@ class DemoStore:
                         "unit_price_paise": v["price_paise"],
                         "in_stock": v["in_stock"],
                         "max_qty": v["max_qty"],
+                        "mrp_paise": v["mrp_paise"],
+                        "category": aisle(product),
                     }
                 )
+            mrp_total = sum(line["mrp_paise"] * line["qty"] for line in lines if line["in_stock"])
             return {
                 "lines": lines,
                 "item_total_paise": item_total,
+                "mrp_total_paise": mrp_total,
                 "fees": [{"label": k, "paise": v} for k, v in fees.items()],
                 "to_pay_paise": to_pay,
                 "address": self._address(self.cart_address_id)["addressLine"],
                 "min_order_paise": MIN_ORDER_PAISE,
+                "free_delivery_from_paise": FREE_DELIVERY_FROM_PAISE,
+                "small_cart_under_paise": SMALL_CART_UNDER_PAISE,
             }
 
     def app_adjust(self, spin_id: str, delta: int) -> dict:
@@ -684,6 +700,61 @@ class DemoStore:
                 if order["order_id"] == order_id:
                     return self._app_order(order, full=True)
             raise StoreError(f"Unknown order {order_id!r}")
+
+
+# Words split on spaces and punctuation only, so Kannada vowel signs stay inside their word.
+_SPLIT = re.compile(r"[\s,.()'&%/+-]+")
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in _SPLIT.split(text.lower()) if w]
+
+
+def _haystack(product: dict) -> str:
+    label = CATEGORY_LABELS.get(aisle(product), "")
+    parts = [product["name"], product["brand"], product["category"], label, *product["keywords"]]
+    return " ".join(parts).lower()
+
+
+def _score(product: dict, tokens: list[str]) -> int:
+    """0 unless every word starts a word of the product. Name beats keyword beats the rest."""
+    name = _words(product["name"])
+    keywords = [_words(k) for k in product["keywords"]]
+    keyword_words = [w for k in keywords for w in k]
+    # Not the aisle label: "atta" must not find all of "Atta, Rice and Dal". The label only
+    # counts in the fallback, so "spices" still finds the masala aisle.
+    other = _words(f"{product['brand']} {product['category']}")
+    total = 0
+    for token in tokens:
+        if any(w.startswith(token) for w in name):
+            total += 3
+        elif any(w.startswith(token) for w in keyword_words):
+            total += 2
+        elif any(w.startswith(token) for w in other):
+            total += 1
+        else:
+            return 0
+    if tokens in keywords:  # the whole query is one of its keywords, e.g. "toor dal"
+        total += 2
+    return total
+
+
+def _app_product(p: dict) -> dict:
+    keys = ("sku_id", "spin_id", "pack", "mrp_paise", "price_paise", "max_qty", "in_stock")
+    variations = []
+    for v in p["variations"]:
+        off = 0
+        if v["mrp_paise"] > v["price_paise"]:
+            off = (v["mrp_paise"] - v["price_paise"]) * 100 // v["mrp_paise"]
+        variations.append({**{k: v[k] for k in keys}, "discount_pct": off})
+    return {
+        "product_id": p["product_id"],
+        "name": p["name"],
+        "brand": p["brand"],
+        "category": aisle(p),
+        "veg": all(v.get("veg", True) for v in p["variations"]),
+        "variations": variations,
+    }
 
 
 def _iso(ts: float) -> str:

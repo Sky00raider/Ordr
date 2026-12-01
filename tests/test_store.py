@@ -145,11 +145,22 @@ async def test_preload_switch_puts_items_in_the_kids_cart():
     assert len((await call("get_cart"))["items"]) == 2
 
 
-async def test_minimum_order_is_rs_99():
+async def test_minimum_order_is_rs_49():
     cart = await fill(SALT)
     assert "Minimum order" in cart["cartWarning"]["message"]
     with pytest.raises(ToolError, match="Minimum order"):
         await call("checkout", addressId=HOME)
+
+
+async def test_small_cart_fee_applies_under_rs_99_only():
+    cart = await fill({**MILK, "quantity": 1})  # Rs 55
+    labels = {row["label"]: row["value"] for row in cart["billBreakdown"]["lineItems"]}
+    assert labels["Small cart fee"] == "20.00"
+    assert cart["cartTotalAmount"] == "105.00"  # 55 + 25 delivery + 5 handling + 20
+    assert "cartWarning" not in cart
+    cart = await fill({**MILK, "quantity": 2})  # Rs 110
+    labels = {row["label"] for row in cart["billBreakdown"]["lineItems"]}
+    assert "Small cart fee" not in labels
 
 
 async def test_empty_cart_and_bad_inputs_place_nothing():
