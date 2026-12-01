@@ -65,8 +65,8 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Niranjan | Store app as a PWA plus Telegram Mini App button for Open in store (PRD section 9) | Merged (#54). Not yet tried on a phone |
 | Joel | Fixed https address for the store app (8004): named Cloudflare tunnel or static ngrok domain. **Needed by the PWA** | To do |
 | Niranjan | Payment page in the store app: Razorpay test mode, simulated UPI without keys (PRD section 9B) | Merged (#83). Not yet tried on a phone. Needs the fixed https store address (origin 39 characters or less) to show the page; Razorpay needs test keys |
-| Niranjan | Delivery tracking: store delivery stages, "where is my order", automatic stage updates (PRD section 9C) | In progress |
-| Niranjan | After delivery: "Did everything arrive?", problem reports to the approver (PRD section 9D). After tracking merges | To do |
+| Niranjan | Delivery tracking: store delivery stages, "where is my order", automatic stage updates (PRD section 9C) | Merged (#77). Not yet tried on a phone |
+| Niranjan | After delivery: "Did everything arrive?", problem reports to the approver (PRD section 9D) | Merged (#80). Not yet tried on a phone |
 | Anyone | Razorpay test keys: sign up, verify email, Test mode, API Keys, Generate. Secret shown once: straight into `.env`, never in chat | To do |
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
 | Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Gemini 4 Hydrogen on the same notes (eval uses `LLM_PROVIDER`) | To do |
