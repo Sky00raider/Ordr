@@ -325,6 +325,8 @@ def sim_templates() -> dict[str, str]:
     return {
         "tap-confirm": _tap(Action.CONFIRM),
         "tap-stop": _tap(Action.STOP),
+        "tap-add_more": _tap(Action.ADD_MORE),
+        "add-ask": _bot("add_items", Role.PARENT),
         "tap-approve": _tap(Action.APPROVE),
         "tap-reject": _tap(Action.REJECT),
         "tap-pay": _tap(Action.PAY),
@@ -594,12 +596,13 @@ def render(bot_link: str = "", *, caps: tuple[int, int] | None = None) -> str:
             + voice_note("0:04")
             + "</ol>",
             t(
-                "Ordr reads it back. If it is right, tap Confirm. You can tap Stop until it "
-                "is approved.",
-                "Ordr ಅದನ್ನು ಓದಿ ಹೇಳುತ್ತದೆ. ಸರಿಯಾಗಿದ್ದರೆ ಸರಿ, ಮುಂದುವರಿಸಿ ಒತ್ತಿ. ಒಪ್ಪುವವರೆಗೆ ನಿಲ್ಲಿಸಿ ಒತ್ತಬಹುದು.",
+                "Ordr reads it back. If it is right, tap Confirm. To add something, tap Add "
+                "item. You can tap Stop until it is approved.",
+                "Ordr ಅದನ್ನು ಓದಿ ಹೇಳುತ್ತದೆ. ಸರಿಯಾಗಿದ್ದರೆ ಸರಿ, ಮುಂದುವರಿಸಿ ಒತ್ತಿ. "
+                "ಇನ್ನೂ ಬೇಕಿದ್ದರೆ ಇನ್ನೂ ಸೇರಿಸಿ ಒತ್ತಿ. ಒಪ್ಪುವವರೆಗೆ ನಿಲ್ಲಿಸಿ ಒತ್ತಬಹುದು.",
                 todo=True,
             )
-            + buttons(Action.CONFIRM, Action.STOP),
+            + buttons(Action.CONFIRM, Action.ADD_MORE, Action.STOP),
         ]
     )
     approver_steps = _steps(

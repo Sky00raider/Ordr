@@ -28,6 +28,7 @@ from bot_fakes import (
     text_block,
     tool_use,
 )
+from test_arrival import all_ok
 from test_queue import COOK, EGGS, QueueWorld
 from test_service import ATTA, KID, MILK, PARENT, SUGAR, TEA
 
@@ -86,6 +87,7 @@ def mandate_count(w) -> int:
 
 async def test_exact_reorder_with_every_item_back_is_the_normal_read_back(w):
     first = await paid(w, w.amma, PARENT, said(ATTA, "atta"), said(MILK, "haalu", 2))
+    await all_ok(w, first)  # item memory is saved on All OK (PRD v1.5 s. 9D)
     w.now[0] += DAY  # the old search results are long stale: only a fresh search can count
     out = await w.gate.reorder(w.amma, prepare=True)
     assert out["status"] == "prepared"

@@ -741,3 +741,26 @@ async def test_greeting_reply_is_spoken_for_a_voice_on_asker(seen):
     await pipeline.drain()
     assert [s[0] for s in channel.sent] == ["text", "voice"]
     assert tts.calls == [(texts.WELCOME_ASKER["en"], "en")]
+
+
+# ----- Add item (PRD v1.5 s. 5) ----------------------------------------------------------------
+
+
+async def test_an_add_item_press_goes_to_the_gate_and_follows_the_order_for_the_model(seen):
+    llm = FakeReplier()
+    pipeline, gate, channel, _ = make(seen, llm=llm)
+    gate.act_result = {"ok": True, "code": "add_open"}
+    await pipeline.handle(press(Action.ADD_MORE, PARENT, "p7", "m7"))
+    assert [(a[0], a[2], a[3]) for a in gate.acts] == [(PARENT, "add_more", "m7")]
+    assert llm.tracked == [(PARENT, "m7")]  # the next message is a change to this order
+    assert llm.calls == []  # the press never reaches the model (rule 2)
+    assert channel.sent == []  # the gate's outbox sends the fixed text
+
+
+async def test_a_refused_add_item_press_is_a_stale_button_and_never_follows(seen):
+    llm = FakeReplier()
+    pipeline, gate, channel, _ = make(seen, llm=llm)
+    gate.act_result = {"ok": False, "code": "not_current"}
+    await pipeline.handle(press(Action.ADD_MORE, PARENT, "p8", "m7"))
+    assert llm.tracked == [] and llm.calls == []
+    assert channel.texts(PARENT) == [texts.pick(texts.BUTTON_STALE, "en")]

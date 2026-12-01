@@ -40,6 +40,12 @@ class GateApi(Protocol):
 
     async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]: ...
 
+    async def where(self, number: str) -> dict[str, Any]: ...
+
+    async def problem_note(
+        self, number: str, *, text: str | None = None, photo: str | None = None
+    ) -> dict[str, Any]: ...
+
     async def create_choice(
         self, number: str, question: str, options: list[dict[str, str]]
     ) -> dict[str, Any]: ...
@@ -134,6 +140,26 @@ class HttpGate:
         found = _json(response)
         if not isinstance(found, dict):
             raise GateUnavailable("reorder answer was not usable")
+        return found
+
+    async def where(self, number: str) -> dict[str, Any]:
+        """ "Where is my order" from an asker. The gate reads the store and answers through
+        its outbox. Read only. It asks the store, so the long timeout."""
+        response = await self._request("POST", "/where", number=number, timeout=ACT_TIMEOUT)
+        found = _json(response)
+        if not isinstance(found, dict):
+            raise GateUnavailable("where answer was not usable")
+        return found
+
+    async def problem_note(
+        self, number: str, *, text: str | None = None, photo: str | None = None
+    ) -> dict[str, Any]:
+        """The asker's voice note (as text) or photo token while a problem report waits
+        (PRD v1.5 s. 9D). `sent`: the gate sent the report. `none`: no report waits."""
+        body = {"text": text} if photo is None else {"photo": photo}
+        found = _json(await self._request("POST", "/problem_note", number=number, json=body))
+        if not isinstance(found, dict):
+            raise GateUnavailable("problem note answer was not usable")
         return found
 
     async def create_choice(

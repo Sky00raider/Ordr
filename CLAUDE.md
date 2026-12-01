@@ -2,7 +2,7 @@
 
 Full spec: `docs/Ordr-PRD-v1.4.md` (v1.4.2) plus `docs/PRD-v1.5-changes.md`, which wins where they differ. Plan and per-person prompts: `docs/plan-phase1.md`. If this file and the PRD differ, follow the PRD and flag it.
 
-**Phase:** selected for the offline finals. Phase 1: finish the original idea (voice first, English and Kannada, many askers, store app). Phase 2 after that: any MCP agent can connect. Stack: Python 3.11+, FastMCP, FastAPI, SQLite. Built with tests: store, gate, checks, bot (Meta, Telegram, console), store app, voice in and out, tap choices, queue, item memory, Phase 2 agent keys. Setup: `CONTRIBUTING.md`.
+**Phase:** selected for the offline finals. Phase 1: finish the original idea (voice first, English and Kannada, many askers, store app). Phase 2 after that: any MCP agent can connect. Stack: Python 3.11+, FastMCP, FastAPI, SQLite. Built with tests: store, gate, checks, bot (Meta, Telegram, console), store app, voice in and out, tap choices, queue, item memory (saved after delivery), delivery tracking, "Did everything arrive?" and problem reports, Phase 2 agent keys. Setup: `CONTRIBUTING.md`.
 
 ## Team and style
 - Niranjan and Joel (Claude Code), Arya (Antigravity Pro), Farzin (no coding). CSE AI&ML, 3rd year, MSRIT Bangalore.

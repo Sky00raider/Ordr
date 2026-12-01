@@ -97,6 +97,13 @@ def get_orders(count: int = 10, orderType: str | None = None, activeOnly: bool =
     return _run(STORE.get_orders, count, orderType, activeOnly)
 
 
+@mcp.tool
+def get_delivery_status(orderId: str, addressId: str) -> dict:
+    """Delivery progress for an order. Shaped like the documented tool, plus `stage` and
+    `etaMinutes` (our assumption, see state.py). Read only."""
+    return _run(STORE.get_delivery_status, orderId, addressId)
+
+
 @mcp.custom_route("/demo/pay", methods=["POST"])
 async def demo_pay(request: Request) -> JSONResponse:
     """Simulated UPI PIN. Body: {"paasId": ...}. Marks a pending, unexpired payment SUCCESS.
@@ -136,14 +143,31 @@ async def demo_switch(request: Request) -> JSONResponse:
 
 
 if __name__ == "__main__":
-    from ordr.config import Settings
+    from ordr.config import Settings, https_origin
     from ordr.store.app import serve_in_thread
+    from ordr.store.razorpay import Razorpay, RazorpayConfigError, keys_from
 
     settings = Settings()
+    STORE.stage_seconds = settings.delivery_stage_seconds
     if settings.store_app_port:
+        try:
+            keys = keys_from(
+                settings.razorpay_key_id, settings.razorpay_key_secret.get_secret_value()
+            )
+        except RazorpayConfigError as exc:
+            raise SystemExit(f"Store not started: {exc}") from None
+        razorpay = Razorpay(keys) if keys else None
+        # The payment page is the store's bridgeUrl, on the store app's https address.
+        STORE.pay_base = https_origin(settings.store_app_url)
         # Same process, same STORE object, so the pages and the MCP tools show one cart.
         serve_in_thread(
-            STORE, host="127.0.0.1", port=settings.store_app_port, name=settings.store_app_name
+            STORE,
+            host="127.0.0.1",
+            port=settings.store_app_port,
+            name=settings.store_app_name,
+            razorpay=razorpay,
         )
+        mode = "Razorpay test mode" if razorpay else "simulated UPI"
         print(f"Store app: http://127.0.0.1:{settings.store_app_port}/  (cart: /cart)")
+        print(f"Payment page: /pay/<paasId>, {mode}")
     mcp.run(transport="http", host="127.0.0.1", port=8001)

@@ -28,6 +28,7 @@ from ordr.contracts import (
     ACTION_ROLES,
     MAX_LABEL_UNITS,
     MAX_OPTIONS,
+    PROBLEM_REASONS,
     PROMPT_ACTIONS,
     Action,
     PromptKind,
@@ -82,6 +83,11 @@ class Rendered:
     buttons: tuple[tuple[Action, str], ...]  # (action, label)
     speak: bool
     options: tuple[int | None, ...] = ()  # per button: the option an option button carries
+    # What the voice note says, when it is not the whole text (an "Added" read-back). Else None.
+    spoken: str | None = None
+    # A link button (label, url) next to the text, for channels that have one (Telegram's Mini
+    # App). Never a press: it has no callback. The url is in the text too.
+    link: tuple[str, str] | None = None
 
 
 # ----- fixed wording -----------------------------------------------------------------------
@@ -97,12 +103,24 @@ T: dict[str, dict[str, str]] = {
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
         "usual": "(usual)",
+        # Add item (PRD v1.5 s. 5). The head replaces readback_head when the gate's own diff
+        # says what was added. The voice note speaks only this line, then the button hints.
+        "added_head": "Added: {added}. Now {count}, total {total}.",
+        "added_more": "and {n} more",
+        "add_items": "Say or type what to add. The items above stay.",
+        # An Add item that changed nothing: the order above is as it was, and its buttons work.
+        "add_refused_already": "Those items are already on your order. Nothing changed.",
+        "add_refused_cap_order": "Adding that goes over the limit of {cap}. Your order above is "
+        "unchanged.",
+        "add_refused_cap_month": "Adding that goes over this month's limit of {cap}. Your order "
+        "above is unchanged.",
+        "add_refused_other": "I could not add that. Your order above is unchanged.",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again. To cancel, tap {stop}.",
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
-        "approve. To cancel, tap {stop}.",
+        "approve. To add more, tap {add}. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
         "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
@@ -167,8 +185,12 @@ T: dict[str, dict[str, str]] = {
         "pay_changed": "To pay: {total}, was {was}. You approved up to {max}.",
         "pay_sim": "This is a simulated UPI payment. No real money moves.",
         "pay_close": "Tap {pay} and enter your UPI PIN. Tap {dont} to leave it unpaid.",
+        # Payment page (PRD v1.5 s. 9B). Short: the link must fit a full 12-item message.
+        "pay_page": "Test payment, no real money. Pay here: {url}",
+        "pay_button": "💳 Pay {amount}",
         "receipt_head": "Paid. Your order is confirmed.",
         "receipt_total": "Paid: {total} (simulated UPI).",
+        "receipt_total_page": "Paid: {total} (store's payment page, no real money).",
         "unpaid": "The order was not paid, and the store has closed it. No payment was made "
         "(simulated UPI).",
         "review_parent": "I am not sure what happened with this order. It may have been placed at "
@@ -274,10 +296,18 @@ T: dict[str, dict[str, str]] = {
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
         "usual": "(ಎಂದಿನದು)",
+        "added_head": "ಸೇರಿಸಿದ್ದು: {added}. ಈಗ {count}, ಒಟ್ಟು {total}.",
+        "added_more": "ಮತ್ತು ಇನ್ನೂ {n}",
+        "add_items": "ಏನು ಸೇರಿಸಬೇಕು ಎಂದು ಹೇಳಿ ಅಥವಾ ಬರೆಯಿರಿ. ಮೇಲಿನ ವಸ್ತುಗಳು ಹಾಗೇ ಇರುತ್ತವೆ.",
+        "add_refused_already": "ಆ ವಸ್ತುಗಳು ಈಗಾಗಲೇ ನಿಮ್ಮ ಆರ್ಡರ್‌ನಲ್ಲಿವೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "add_refused_cap_order": "ಅದನ್ನು ಸೇರಿಸಿದರೆ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
+        "add_refused_cap_month": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಈ ತಿಂಗಳ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
+        "add_refused_other": "ಅದನ್ನು ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
-        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
+        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
+        "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
@@ -334,8 +364,13 @@ T: dict[str, dict[str, str]] = {
         "pay_changed": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}, ಮೊದಲು {was}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
         "pay_sim": "ಇದು ಅನುಕರಣೆ (simulated) UPI ಪಾವತಿ. ನಿಜವಾದ ಹಣ ಹೋಗುವುದಿಲ್ಲ.",
         "pay_close": "{pay} ಒತ್ತಿ UPI ಪಿನ್ ಹಾಕಿ. ಪಾವತಿಸಬಾರದೆಂದರೆ {dont} ಒತ್ತಿ.",
+        # TODO(Farzin): check the payment page strings: pay_page, pay_button,
+        # receipt_total_page.
+        "pay_page": "ಪರೀಕ್ಷಾ ಪಾವತಿ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ. ಇಲ್ಲಿ ಪಾವತಿಸಿ: {url}",
+        "pay_button": "💳 {amount} ಪಾವತಿಸಿ",
         "receipt_head": "ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
         "receipt_total": "ಪಾವತಿಸಿದ್ದು: {total} (ಅನುಕರಣೆ UPI).",
+        "receipt_total_page": "ಪಾವತಿಸಿದ್ದು: {total} (ಅಂಗಡಿಯ ಪಾವತಿ ಪುಟ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ).",
         "unpaid": "ಆರ್ಡರ್‌ಗೆ ಪಾವತಿ ಆಗಿಲ್ಲ, ಮತ್ತು ಅಂಗಡಿ ಅದನ್ನು ಮುಚ್ಚಿದೆ. ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ (ಅನುಕರಣೆ UPI).",
         "review_parent": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
         "ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
@@ -426,6 +461,121 @@ T: dict[str, dict[str, str]] = {
         "ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
     },
 }
+
+# Delivery tracking (PRD v1.5 s. 9C). The stage and minutes come from the store, the item names
+# from the saved quote. `track_*` answers "where is my order".
+T["en"].update(
+    {
+        "track_PLACED": "Your order is confirmed. The store is packing it.",
+        "track_PACKED": "Your order is packed. It will leave the store soon.",
+        "track_OUT_FOR_DELIVERY": "Your order is on the way.",
+        "track_OUT_FOR_DELIVERY_eta": "Your order is on the way. About {n} minutes left.",
+        "track_DELIVERED": "Your order has been delivered.",
+        "track_items": "Items: {items}.",
+        "track_more": "{items} and {n} more",
+        "line_PLACED": "confirmed",
+        "line_PACKED": "packed",
+        "line_OUT_FOR_DELIVERY": "out for delivery",
+        "line_OUT_FOR_DELIVERY_eta": "out for delivery, about {n} min left",
+        "line_DELIVERED": "delivered",
+        "track_line": "Order from {label}: {stage}.",
+        "track_none": "You have no order on the way.",
+        "track_unknown": "I could not check the store just now. Please ask again in a minute.",
+    }
+)
+# TODO(Farzin): check every Kannada tracking string below.
+T["kn"].update(
+    {
+        "track_PLACED": "ನಿಮ್ಮ ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ. ಅಂಗಡಿಯವರು ಪ್ಯಾಕ್ ಮಾಡುತ್ತಿದ್ದಾರೆ.",
+        "track_PACKED": "ನಿಮ್ಮ ಆರ್ಡರ್ ಪ್ಯಾಕ್ ಆಗಿದೆ. ಸ್ವಲ್ಪ ಹೊತ್ತಿನಲ್ಲಿ ಅಂಗಡಿಯಿಂದ ಹೊರಡುತ್ತದೆ.",
+        "track_OUT_FOR_DELIVERY": "ನಿಮ್ಮ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿದೆ.",
+        "track_OUT_FOR_DELIVERY_eta": "ನಿಮ್ಮ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿದೆ. ಸುಮಾರು {n} ನಿಮಿಷ ಉಳಿದಿದೆ.",
+        "track_DELIVERED": "ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ.",
+        "track_items": "ವಸ್ತುಗಳು: {items}.",
+        "track_more": "{items} ಮತ್ತು ಇನ್ನೂ {n}",
+        "line_PLACED": "ದೃಢಪಟ್ಟಿದೆ",
+        "line_PACKED": "ಪ್ಯಾಕ್ ಆಗಿದೆ",
+        "line_OUT_FOR_DELIVERY": "ದಾರಿಯಲ್ಲಿದೆ",
+        "line_OUT_FOR_DELIVERY_eta": "ದಾರಿಯಲ್ಲಿದೆ, ಸುಮಾರು {n} ನಿಮಿಷ ಉಳಿದಿದೆ",
+        "line_DELIVERED": "ತಲುಪಿದೆ",
+        "track_line": "{label} ಅವರ ಆರ್ಡರ್: {stage}.",
+        "track_none": "ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿ ಇಲ್ಲ.",
+        "track_unknown": "ಈಗ ಅಂಗಡಿಯಿಂದ ಮಾಹಿತಿ ಸಿಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳಿ.",
+    }
+)
+
+# After delivery (PRD v1.5 s. 9D). Item names and packs come from the saved quote (store data),
+# the reason is a fixed code, and "{label} said" is the asker's own voice note, filtered.
+T["en"].update(
+    {
+        "arrival_ask": "Your order has arrived. Items: {items}.\nDid everything arrive?",
+        "arrival_ok": "✅ {label} says everything arrived.",
+        "arrival_thanks": "Thank you. I told {approver}.",
+        "problem_which": "Which item has a problem?",
+        "problem_why": "What is wrong with {item}?",
+        "problem_extra": "Send a voice note or photo if you want, or tap {send}.",
+        "problem_sent": "I sent this to {approver}: {item}, {reason}. "
+        "{approver} will take it up with the store.",
+        "problem_note_blocked": "Your voice note was not passed on: it had a number, link or "
+        "PIN word.",
+        "problem_report": "⚠ Problem from {label}: {item}, {reason}.",
+        "problem_said": '{label} said: "{said}"',
+        "problem_said_blocked": "{label} sent a voice note. It is not shown: it had a number, "
+        "link or PIN word.",
+        "problem_photo": "📷 {label} sent the photo above.",
+        "problem_link": "Report it to the store here:",
+        "problem_no_link": "Please report it in the store app.",
+        "problem_not_ordr": "Ordr does not contact the store or move money. You paid, so any "
+        "refund comes back to you.",
+        "problem_noted": "{approver} has seen your report.",
+        "problem_none": "I could not find an order delivered in the last 2 days.",
+        "report_store": "🛒 Report to store",
+        "why_missing": "missing",
+        "why_wrong_item": "wrong item",
+        "why_damaged": "damaged or expired",
+        "why_other": "other problem",
+        "rbtn_missing": "❌ Missing",
+        "rbtn_wrong_item": "🔄 Wrong item",
+        "rbtn_damaged": "🥀 Damaged/expired",
+        "rbtn_other": "💬 Other",
+    }
+)
+# TODO(Farzin): check every Kannada after-delivery string below, and the four button labels.
+T["kn"].update(
+    {
+        "arrival_ask": "ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ. ವಸ್ತುಗಳು: {items}.\nಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತೇ?",
+        "arrival_ok": "✅ ಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತು ಎಂದು {label} ಹೇಳಿದ್ದಾರೆ.",
+        "arrival_thanks": "ಧನ್ಯವಾದ. {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
+        "problem_which": "ಯಾವ ವಸ್ತುವಿನಲ್ಲಿ ಸಮಸ್ಯೆ ಇದೆ?",
+        "problem_why": "{item}: ಏನು ಸಮಸ್ಯೆ?",
+        "problem_extra": "ಬೇಕಿದ್ದರೆ ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಫೋಟೋ ಕಳುಹಿಸಿ, ಅಥವಾ {send} ಒತ್ತಿ.",
+        "problem_sent": "ಇದನ್ನು {approver} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ: {item}, {reason}. "
+        "{approver} ಅಂಗಡಿಯೊಂದಿಗೆ ಮಾತನಾಡುತ್ತಾರೆ.",
+        "problem_note_blocked": "ನಿಮ್ಮ ಧ್ವನಿ ಸಂದೇಶದಲ್ಲಿ ಸಂಖ್ಯೆ, ಲಿಂಕ್ ಅಥವಾ ಪಿನ್ ಪದ ಇದ್ದುದರಿಂದ ಅದನ್ನು ಕಳುಹಿಸಿಲ್ಲ.",
+        "problem_report": "⚠ {label} ಅವರಿಂದ ಸಮಸ್ಯೆ: {item}, {reason}.",
+        "problem_said": '{label} ಹೇಳಿದ್ದು: "{said}"',
+        "problem_said_blocked": "{label} ಧ್ವನಿ ಸಂದೇಶ ಕಳುಹಿಸಿದ್ದರು. ಅದರಲ್ಲಿ ಸಂಖ್ಯೆ, ಲಿಂಕ್ ಅಥವಾ "
+        "ಪಿನ್ ಪದ ಇದ್ದುದರಿಂದ ತೋರಿಸಿಲ್ಲ.",
+        "problem_photo": "📷 {label} ಮೇಲಿನ ಫೋಟೋ ಕಳುಹಿಸಿದ್ದಾರೆ.",
+        "problem_link": "ಅಂಗಡಿಗೆ ಇಲ್ಲಿ ತಿಳಿಸಿ:",
+        "problem_no_link": "ದಯವಿಟ್ಟು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ತಿಳಿಸಿ.",
+        "problem_not_ordr": "Ordr ಅಂಗಡಿಯನ್ನು ಸಂಪರ್ಕಿಸುವುದಿಲ್ಲ, ಹಣವನ್ನೂ ಮುಟ್ಟುವುದಿಲ್ಲ. ನೀವು "
+        "ಪಾವತಿಸಿದ್ದರಿಂದ ಹಣ ವಾಪಸ್ ಬಂದರೆ ನಿಮಗೇ ಬರುತ್ತದೆ.",
+        "problem_noted": "{approver} ನಿಮ್ಮ ದೂರು ನೋಡಿದ್ದಾರೆ.",
+        "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
+        "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
+        "why_missing": "ಬಂದಿಲ್ಲ",
+        "why_wrong_item": "ಬೇರೆ ವಸ್ತು ಬಂದಿದೆ",
+        "why_damaged": "ಹಾಳಾಗಿದೆ ಅಥವಾ ಅವಧಿ ಮೀರಿದೆ",
+        "why_other": "ಬೇರೆ ಸಮಸ್ಯೆ",
+        "rbtn_missing": "❌ ಬಂದಿಲ್ಲ",
+        "rbtn_wrong_item": "🔄 ಬೇರೆ ವಸ್ತು",
+        "rbtn_damaged": "🥀 ಹಾಳು/ಅವಧಿ ಮೀರಿದೆ",
+        "rbtn_other": "💬 ಬೇರೆ",
+    }
+)
+MAX_NOTE = 300  # characters of the asker's words in "{label} said", as for a model question
+ARRIVAL_NAMES = 3  # item names in "Did everything arrive?"; the rest are counted
 
 # order_failed: code -> {lang: (parent text, kid text)}
 FAILED: dict[str, dict[str, tuple[str, str]]] = {
@@ -670,6 +820,8 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "voice_set": BOTH,
     "join_invite": frozenset({Role.PARENT}),
     "forget_ask": frozenset({Role.PARENT}),
+    "add_items": frozenset({Role.PARENT}),
+    "add_refused": frozenset({Role.PARENT}),
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": BOTH,  # the approver's Not now on their own agent prompt
@@ -679,6 +831,24 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "agent_connected": frozenset({Role.KID}),
     "agent_disconnected": frozenset({Role.KID}),
     "reorder_none": frozenset({Role.PARENT}),
+    # Delivery tracking: the asker's update (the approver's own, for a self-order), the
+    # approver's short line, and the answers to "where is my order".
+    "delivery_status": BOTH,
+    "delivery_line": frozenset({Role.KID}),
+    "track_none": frozenset({Role.PARENT}),
+    "track_unknown": frozenset({Role.PARENT}),
+    # After delivery (PRD v1.5 s. 9D): the asker's check and problem steps, the approver's
+    # report and All OK line.
+    "arrival_ask": frozenset({Role.PARENT}),
+    "arrival_ok": frozenset({Role.KID}),
+    "arrival_thanks": frozenset({Role.PARENT}),
+    "problem_which": frozenset({Role.PARENT}),
+    "problem_why": frozenset({Role.PARENT}),
+    "problem_extra": frozenset({Role.PARENT}),
+    "problem_sent": frozenset({Role.PARENT}),
+    "problem_report": frozenset({Role.KID}),
+    "problem_noted": frozenset({Role.PARENT}),
+    "problem_none": frozenset({Role.PARENT}),
     "choice_ask": frozenset({Role.PARENT}),
     "choice_expired": frozenset({Role.PARENT}),
     **{
@@ -715,11 +885,18 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "forget_ask": PromptKind.FORGET,
     "agent_ask": PromptKind.AGENT,
     "choice_ask": PromptKind.CHOICE,
+    "arrival_ask": PromptKind.ARRIVAL,
+    "problem_which": PromptKind.PROBLEM_ITEM,
+    "problem_why": PromptKind.PROBLEM_REASON,
+    "problem_extra": PromptKind.PROBLEM_SEND,
+    "problem_report": PromptKind.PROBLEM_NOTED,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
-OPTION_KINDS = frozenset({"remove_choose", "choice_ask"})
+OPTION_KINDS = frozenset({"remove_choose", "choice_ask", "problem_which", "problem_why"})
 # Kinds that become a list message when they have more than 3 buttons.
-LIST_KINDS = frozenset({"choice_ask"})
+LIST_KINDS = frozenset({"choice_ask", "problem_which", "problem_why"})
+# Kinds with a link button where the channel has one: kind -> its label's template key.
+LINK_KINDS = {"problem_report": "report_store"}
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -797,6 +974,8 @@ class _Draft:
     address: str | None
     end: list[str]
     droppable: bool = False
+    spoken: str | None = None  # the voice note's text, when it is not the whole message
+    link: tuple[str, str] | None = None  # see Rendered.link
 
 
 def _fees(payload: Mapping[str, Any], lang: str) -> list[str]:
@@ -880,19 +1059,59 @@ def _buttons(
 # is used only when the payload has no "buttons" list.
 
 
+MAX_ADDED_SHOWN = 3  # added items named in the "Added" line; the full list follows anyway
+ADDED_NAME = 40  # characters of an added item's name in that line
+
+
+def _added_text(p: Mapping[str, Any], lang: str) -> str | None:
+    """The "Added: ..." line from the gate's own diff, or None if this read-back has no diff.
+    Names are cut to ADDED_NAME and at most MAX_ADDED_SHOWN are named: the full list follows."""
+    added = p.get("added")
+    if added is None:
+        return None
+    if not isinstance(added, Sequence) or isinstance(added, str) or not added:
+        raise ValueError("added must be a list")
+    named = []
+    for raw in added[:MAX_ADDED_SHOWN]:
+        qty = _whole(raw["qty"], "qty", minimum=1)
+        name = _clean(raw["name"], "name", ADDED_NAME)
+        pack = _clean(raw["pack"], "pack", ADDED_NAME)
+        named.append(f"{qty} x {name} ({pack})")
+    if len(added) > MAX_ADDED_SHOWN:
+        named.append(_t(lang, "added_more", n=len(added) - MAX_ADDED_SHOWN))
+    n = sum(_whole(raw["qty"], "qty", minimum=1) for raw in p["lines"])
+    count = _t(lang, "one_item" if n == 1 else "many_items", n=n)
+    return _t(
+        lang, "added_head", added=", ".join(named), count=count, total=money(p["total_paise"], lang)
+    )
+
+
 def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
     # A list an outside agent made says so first: the asker did not say it themselves.
     head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
-    draft = _card(p, lang, _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling))
+    added = _added_text(p, lang)
+    draft = _card(
+        p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling)
+    )
     # A product this asker confirmed before is always marked, so a remembered choice is seen.
     for i, raw in enumerate(p["lines"]):
         if raw.get("usual") is True:
             draft.items[i] = f"{draft.items[i]} {_t(lang, 'usual')}"
-    labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
+    labels = {
+        "confirm": label(Action.CONFIRM, lang, dup),
+        "add": label(Action.ADD_MORE, lang),
+        "stop": label(Action.STOP, lang),
+    }
     draft.end.append(_t(lang, "dup_parent" if dup else "readback_close", **labels))
-    return draft, [Action.CONFIRM, Action.STOP]
+    if added is not None:
+        draft.spoken = added  # the voice note says what was added and the total, not the list
+        try:
+            _assemble(draft, lang, None)
+        except MessageTooLong:  # no room for the extra line: the normal head, the full list
+            draft.head, draft.spoken = _t(lang, head), None
+    return draft, [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
 
 
 def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -987,6 +1206,13 @@ def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     if len(order_id) > MAX_ORDER_ID:
         raise ValueError("order id is too long")
     draft.mid.insert(0, _t(lang, "order_id", order_id=order_id))
+    if "pay_url" in p:
+        # The store's payment page (PRD v1.5 s. 9B): Pay is a link, Don't pay a press.
+        url = _pay_url(p["pay_url"])
+        draft.end.append(_t(lang, "pay_page", url=url))
+        amount = "₹" + money(p["total_paise"]).removeprefix("Rs ")
+        draft.link = (_t(lang, "pay_button", amount=amount), url)
+        return draft, [Action.DONT_PAY]
     draft.end.append(_t(lang, "pay_sim"))
     draft.end.append(
         _t(lang, "pay_close", pay=label(Action.PAY, lang), dont=label(Action.DONT_PAY, lang))
@@ -994,11 +1220,63 @@ def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     return draft, [Action.PAY, Action.DONT_PAY]
 
 
+# Payment page link, in characters: <origin>/pay/paas + 16 hex, so an origin of up to 39
+# characters (a cloudflared or ngrok address is about 36). A longer link is not used: the
+# in-chat PIN is (actions.py). check_fits proves every payment message fits with one this long.
+MAX_PAY_URL = 64
+
+
+def _pay_url(url: Any) -> str:
+    """The payment page link, written into the payload by the gate: https, no spaces, has
+    /pay/ in it."""
+    if (
+        not isinstance(url, str)
+        or not url.startswith("https://")
+        or len(url) > MAX_PAY_URL
+        or any(c.isspace() for c in url)
+        or "/pay/" not in url
+    ):
+        raise ValueError("pay_url must be the store's https payment page")
+    return url
+
+
 def _receipt(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    total = _t(lang, "receipt_total", total=money(p["total_paise"], lang))
+    key = "receipt_total_page" if p.get("page") is True else "receipt_total"
+    total = _t(lang, key, total=money(p["total_paise"], lang))
     draft = _card(p, lang, _t(lang, "receipt_head"), total, droppable=True)
     draft.mid.insert(0, _t(lang, "order_id", order_id=_clean(p["order_id"], "order id")))
     return draft, []
+
+
+MAX_TRACK_ITEMS = 2  # item names named in a tracking message; the rest are counted
+TRACK_NAME = 40  # characters of each
+
+
+def _stage_key(prefix: str, p: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The template key and values for the payload's stage. Unknown stage: MissingTemplate."""
+    stage = _text(p["stage"], "stage")
+    minutes = p.get("minutes_left")
+    if stage == "OUT_FOR_DELIVERY" and minutes is not None:
+        return f"{prefix}_{stage}_eta", {"n": _whole(minutes, "minutes", minimum=1)}
+    return f"{prefix}_{stage}", {}
+
+
+def _delivery_status(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key, values = _stage_key("track", p)
+    names = p["items"]
+    if not isinstance(names, Sequence) or isinstance(names, str) or not names:
+        raise ValueError("items must be a list")
+    shown = [_clean(name, "item", TRACK_NAME) for name in names[:MAX_TRACK_ITEMS]]
+    items = ", ".join(shown)
+    more = _whole(p.get("more", 0), "more")
+    if more:
+        items = _t(lang, "track_more", items=items, n=more)
+    return _plain(_t(lang, key, **values), _t(lang, "track_items", items=items)), []
+
+
+def _delivery_line(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key, values = _stage_key("line", p)
+    return _plain(_t(lang, "track_line", label=_asker(p), stage=_t(lang, key, **values))), []
 
 
 def _plain(text: str, *extra: str) -> _Draft:
@@ -1145,6 +1423,22 @@ def _forget_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(text), [Action.FORGET, Action.KEEP]
 
 
+ADD_REFUSED = {
+    "already_on_order": "add_refused_already",
+    "over_cap_order": "add_refused_cap_order",
+    "over_cap_month": "add_refused_cap_month",
+    "other": "add_refused_other",
+}
+
+
+def _add_refused(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """An Add item that was refused. The order above is unchanged. The cap is the gate's own
+    policy value, never the model's."""
+    key = ADD_REFUSED[p["why"]]
+    values = {"cap": money(p["cap_paise"], lang)} if "{cap}" in T["en"][key] else {}
+    return _plain(_t(lang, key, **values)), []
+
+
 def _agent_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     """ "connect AI" or "disconnect AI" from an asker. Only the asker's own tap makes or ends
     a key (rule 2). The key is never in this message: see `agent_key_text`."""
@@ -1268,6 +1562,112 @@ def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(question, listed, _t(lang, "choice_tap", again=again)), buttons
 
 
+# ----- after delivery (PRD v1.5 s. 9D) -----------------------------------------------------
+
+
+def _item_text(raw: Any) -> str:
+    """ "Nandini Toned Milk, 1 L" from a stored line (store data), one line."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("item must be a mapping")
+    name = _clean(raw["name"], "name", CHOICE_NAME)
+    pack = " ".join(str(raw.get("pack") or "").split())
+    return f"{name}, {pack}" if pack else name
+
+
+def _reason(p: Mapping[str, Any], lang: str) -> str:
+    reason = p["reason"]
+    if reason not in PROBLEM_REASONS:
+        raise MissingTemplate(f"reason {reason}")
+    return _t(lang, f"why_{reason}")
+
+
+def _arrival_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    names = p["items"]
+    if not isinstance(names, Sequence) or isinstance(names, str) or not names:
+        raise ValueError("items must be a list")
+    items = ", ".join(_clean(name, "item", CHOICE_NAME) for name in names[:ARRIVAL_NAMES])
+    more = _whole(p.get("more", 0), "more")
+    if more:
+        items = _t(lang, "track_more", items=items, n=more)
+    return _plain(_t(lang, "arrival_ask", items=items)), [Action.ALL_OK, Action.PROBLEM]
+
+
+def _problem_which(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """One button or list row per order line, written from the stored quote (rule 3)."""
+    options = p["options"]
+    if not isinstance(options, list) or not 2 <= len(options) <= MAX_OPTIONS:
+        raise ValueError("options must be a list of 2 to 10")
+    shown = []
+    for raw in options:
+        name = _clean(raw["name"], "name")
+        shown.append((name, " ".join(str(raw.get("pack") or "").split())))
+    listed = "\n".join(f"{i + 1}. {_item_text(raw)}" for i, raw in enumerate(options))
+    buttons = [  # within 20 even as list rows (PRD v1.5 s. 9D: every new label)
+        (Action.PROBLEM_ITEM, _choice_label(i, name, pack, MAX_LABEL), i)
+        for i, (name, pack) in enumerate(shown)
+    ]
+    return _plain(_t(lang, "problem_which"), listed), buttons
+
+
+def _problem_why(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The four fixed reasons, as a list (more than 3 buttons)."""
+    buttons = [
+        (Action.PROBLEM_REASON, _t(lang, f"rbtn_{reason}"), i)
+        for i, reason in enumerate(PROBLEM_REASONS)
+    ]
+    return _plain(_t(lang, "problem_why", item=_item_text(p["item"]))), buttons
+
+
+def _problem_extra(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    send = label(Action.PROBLEM_SEND, lang)
+    return _plain(_t(lang, "problem_extra", send=send)), [Action.PROBLEM_SEND]
+
+
+def _problem_sent(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "problem_sent",
+        approver=_name(p, "approver_label"),
+        item=_item_text(p["item"]),
+        reason=_reason(p, lang),
+    )
+    extra = [_t(lang, "problem_note_blocked")] if p.get("note_blocked") is True else []
+    return _plain(text, *extra), []
+
+
+def _problem_report(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """To the approver: what is wrong, the asker's own words if any, the photo line, and where
+    to report it. Ordr carries the complaint only; it never files one (PRD v1.5 s. 9D)."""
+    who = _name(p)
+    item = _item_text(p["item"])
+    head = _t(lang, "problem_report", label=who, item=item, reason=_reason(p, lang))
+    lines: list[str] = []
+    said = p.get("said")
+    if said is not None:
+        lines.append(_t(lang, "problem_said", label=who, said=_clean(said, "said", MAX_NOTE)))
+    elif p.get("note_blocked") is True:
+        lines.append(_t(lang, "problem_said_blocked", label=who))
+    if p.get("photo") is True:
+        lines.append(_t(lang, "problem_photo", label=who))
+    if p.get("url"):
+        mid = [_t(lang, "problem_link"), _store_url(p)]
+    else:
+        mid = [_t(lang, "problem_no_link")]
+    draft = _Draft(
+        head=head, items=lines, mid=mid, address=None, end=[_t(lang, "problem_not_ordr")]
+    )
+    return draft, [Action.NOTED]
+
+
+def _approver_fixed(key: str):
+    """A fixed sentence with the approver's label."""
+
+    def build(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+        return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
+
+    return build
+
+
 BUILDERS = {
     "held": _held,
     "readback": _readback,
@@ -1298,6 +1698,8 @@ BUILDERS = {
     "join_invite": _join_invite,
     "remove_choose": _remove_choose,
     "forget_ask": _forget_ask,
+    "add_items": _fixed("add_items"),
+    "add_refused": _add_refused,
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
@@ -1307,8 +1709,22 @@ BUILDERS = {
     "agent_connected": _fixed("agent_connected"),
     "agent_disconnected": _fixed("agent_disconnected"),
     "reorder_none": _fixed("reorder_none"),
+    "delivery_status": _delivery_status,
+    "delivery_line": _delivery_line,
+    "track_none": _fixed("track_none"),
+    "track_unknown": _fixed("track_unknown"),
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
+    "arrival_ask": _arrival_ask,
+    "arrival_ok": _fixed("arrival_ok"),
+    "arrival_thanks": _approver_fixed("arrival_thanks"),
+    "problem_which": _problem_which,
+    "problem_why": _problem_why,
+    "problem_extra": _problem_extra,
+    "problem_sent": _problem_sent,
+    "problem_report": _problem_report,
+    "problem_noted": _approver_fixed("problem_noted"),
+    "problem_none": _fixed("problem_none"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -1376,8 +1792,16 @@ def render(
     for action, _ in buttons:
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")
+    link = draft.link  # the payment page link (s. 9B), else the kind's own below
+    if kind in LINK_KINDS and payload.get("url"):
+        link = (_t(lang, LINK_KINDS[kind]), _store_url(payload))
     return Rendered(
-        _assemble(draft, lang, footer), buttons, speak=role is Role.PARENT, options=options
+        _assemble(draft, lang, footer),
+        buttons,
+        speak=role is Role.PARENT,
+        options=options,
+        spoken=draft.spoken,
+        link=link,
     )
 
 
@@ -1430,5 +1854,11 @@ def check_fits(
         "order_id": "9" * MAX_ORDER_ID,
         "buttons": ["pay", "dont_pay"],
     }
+    paged = {
+        **placed,
+        "buttons": ["dont_pay"],
+        "pay_url": "https://" + "w" * (MAX_PAY_URL - len("https://") - len("/pay/")) + "/pay/",
+    }
     for lang in LANGS:
         render("payment", Role.KID, placed, lang=lang, phrase=phrase)
+        render("payment", Role.KID, paged, lang=lang, phrase=phrase)

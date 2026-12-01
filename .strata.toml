@@ -1,0 +1,19 @@
+# Strata config for Ordr (see strata/README.md). Read by `strata audit`, the commit hooks
+# and the README generator. Nothing here is used by the Ordr app itself.
+
+[project]
+problem = "docs/Ordr-PRD-v1.4.md"
+# A family grocery bot where an approver pays: payments and approval first, AI second.
+archetype = "fintech"
+
+[classify]
+# Paths the rules can decide without the model.
+paths = { "src/ordr/bot/llm.py" = "brainwave", "src/ordr/bot/gemini.py" = "brainwave", "src/ordr/bot/speech.py" = "brainwave", "src/ordr/store/web/**" = "polish", "src/ordr/web/**" = "polish" }
+
+[hooks]
+# Only Niranjan changes the gate tables (CLAUDE.md). A warning, never a block.
+protected = ["src/ordr/gate/db.py"]
+
+[readme]
+# CLAUDE.md "Never say" list: flagged in generated README text.
+claims_warn = ["first", "only", "proves", "immutable", "real orders", "live Swiggy", "fully automatic", "stops scam calls"]

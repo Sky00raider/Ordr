@@ -21,6 +21,7 @@ from ordr.bot import texts
 from ordr.bot.channel import ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.lanes import Lanes, lanes_for
+from ordr.bot.photos import PhotoShelf
 from ordr.bot.timing import OrderClock, Trace, clock_for, tracing
 from ordr.bot.tts import Speaker, spoken_text
 from ordr.contracts import Action, Button, Channel
@@ -71,8 +72,11 @@ class Outbox:
         clock: OrderClock | None = None,
         lanes: Lanes | None = None,
         clock_fn: Callable[[], float] = time.monotonic,
+        photos: PhotoShelf | None = None,
     ) -> None:
         self.gate = gate
+        # Problem report photos, shared with the pipeline (PRD v1.5 s. 9D). Memory only.
+        self.photos = photos if photos is not None else PhotoShelf()
         self.channel = channel
         self.interval = interval
         self.tts = tts
@@ -110,18 +114,60 @@ class Outbox:
         buttons = _buttons(row)
         lang = str(row.get("lang") or "en")
         speak = self.tts is not None and bool(row.get("speak"))
+        # The gate may say what to speak when it is less than the text (an "Added" read-back).
+        said = row.get("spoken") if isinstance(row.get("spoken"), str) else text
         await self.lanes.deliver(
             self.channel,
             number,
             lambda: self._send_text(row, number, text, buttons),
             tts=self.tts,
-            spoken=spoken_text(text, buttons, lang) if speak else None,
+            spoken=spoken_text(said, buttons, lang) if speak else None,
             lang=lang,
         )
+
+    async def _forward_photo(self, row: dict[str, Any], number: str) -> None:
+        """A problem report's photo, just before its text. Taken from memory once: a retry of
+        the text never sends it twice. Lost (restart) or refused: the text goes without it."""
+        photo_id = self.photos.take(row.get("photo"))
+        forward = getattr(self.channel, "forward_photo", None)
+        if photo_id is None or forward is None:
+            if row.get("photo") is not None:
+                log.warning("outbox row %s: photo not forwarded", row.get("id"))
+            return
+        try:
+            await forward(number, photo_id)
+        except ChannelError as exc:  # no details: the message never holds the reference
+            log.warning("outbox row %s: photo not forwarded (%s)", row.get("id"), exc)
+
+    async def _send_with_link(
+        self, number: str, text: str, buttons: list[Button], link: Any
+    ) -> bool:
+        """Telegram only: the text, its buttons and a Mini App link button (a problem report's
+        Report to store). The link has no callback: never a press. False if not sent this way."""
+        send = getattr(self.channel, "send_buttons_with_link", None)
+        if send is None or not isinstance(link, dict):
+            return False
+        url = web_app_url(str(link.get("url") or ""))
+        label = link.get("label")
+        if url is None or not isinstance(label, str) or not label:
+            return False
+        try:
+            await send(number, text, buttons, label, url)
+        except ChannelError as exc:
+            if not exc.permanent:
+                raise
+            log.warning("link button refused, sending the link as text: %s", exc)
+            return False
+        return True
 
     async def _send_text(
         self, row: dict[str, Any], number: str, text: str, buttons: list[Button]
     ) -> None:
+        if row.get("photo") is not None:
+            await self._forward_photo(row, number)
+        if row.get("link") and not needs_list(buttons):
+            if await self._send_with_link(number, text, buttons, row["link"]):
+                return
         if needs_list(buttons):
             lang = str(row.get("lang") or "en")
             await self.channel.send_list(

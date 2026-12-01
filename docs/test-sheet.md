@@ -149,6 +149,43 @@ Requires `STORE_APP_URL` set in `.env` to the public `/cart` tunnel URL of port 
 | 11.3 | From 11.2 warning, B taps Cancel | Back to the card, cart untouched. Approve and pay still works | Skip (Meta blocked) | Skip (no store tunnel) | |
 | 11.4 | B opens the store app via Open in store while a second asker's order is held in the queue, then taps Place order (demo) in `/cart` | Cart empties, `/orders` shows the order CONFIRMED, and the held order is released | Skip (Meta blocked) | Skip (no store tunnel) | |
 
+## 12. Delivery tracking (PRD v1.5 section 9C, P2)
+Stages move every `DELIVERY_STAGE_SECONDS` (default 20 s): `PLACED`, `PACKED`, `OUT_FOR_DELIVERY`, `DELIVERED`. Run 12.2 to 12.4 on one order, straight after 1.4.
+| # | Do | Expect | Meta | Telegram | Notes |
+|---|---|---|---|---|---|
+| 12.1 | Before any paid order, A types "where is my order" | "You have no order on the way." No model reply | Skip (Meta blocked) | | |
+| 12.2 | Right after the receipt (1.4), A types "Where's my order?" | Code-written answer: "Your order is confirmed. The store is packing it." and up to 2 item names | Skip (Meta blocked) | | |
+| 12.3 | Wait about 20 s | A gets "Your order is packed..." (voice note too if voice is on). B gets one line: "Order from Amma: packed." No message for PLACED | Skip (Meta blocked) | | |
+| 12.4 | Wait for the next two stages | A: "on the way, about N minutes left", then "delivered". B: one short line for each. Each stage comes once only | Skip (Meta blocked) | | |
+| 12.5 | Store app `/orders/IM-...` during 12.3 and 12.4 | Steps show Packed, Out for delivery (minutes left), Delivered, live. The orders list pill says the stage | Skip (Meta blocked) | | |
+| 12.6 | A in Kannada sends a voice note "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ" | "I heard: ..." then the stage in Kannada, as a voice note if voice is on | Skip (Meta blocked) | | |
+| 12.7 | Restart the gate during 12.4, then wait | No stage is sent twice after the restart | Skip (Meta blocked) | | |
+| 12.8 | B types "where is my order" | B's usual fixed reply. Nothing from the store | Skip (Meta blocked) | | |
+| 12.9 | An order that ended UNPAID or BLOCKED (3.x) | No tracking messages for it. "where is my order" says none on the way | Skip (Meta blocked) | | |
+| 12.10 | B's own AI order (one tap), paid | B gets one message per stage, none to A | Skip (Meta blocked) | | |
+
+## 13. After delivery: "Did everything arrive?" and problems (PRD v1.5 section 9D, P2)
+Set `"arrival_check_minutes": 1` in `policy.json` for the run (10 by default) and start from a fresh gate database. Each row starts from a paid order that reached DELIVERED (12.4).
+| # | Do | Expect | Meta | Telegram | Notes |
+|---|---|---|---|---|---|
+| 13.1 | Wait `arrival_check_minutes` after "delivered" | A gets "Your order has arrived. Items: ... Did everything arrive?" with ✅ All OK and ⚠ Problem (voice note too if voice is on). It comes once, also after a gate restart | Skip (Meta blocked) | | |
+| 13.2 | A taps ✅ All OK | B gets "✅ Amma says everything arrived.", A gets "Thank you. I told ...". Next order: A's items show "(usual)" in the read-back | Skip (Meta blocked) | | |
+| 13.3 | Before 13.2, check item memory: confirm an order but do not pay it, then order the same items again | No "(usual)" mark: memory is saved after delivery, not on Confirm | Skip (Meta blocked) | | |
+| 13.4 | New order, delivered. A taps ⚠ Problem | "Which item has a problem?" with one button per item (a list above 3), names and packs from the order | Skip (Meta blocked) | | |
+| 13.5 | A taps the milk, then "🥀 Damaged/expired" | Reasons come as a list of 4. Then "Send a voice note or photo if you want, or tap ✅ Send" | Skip (Meta blocked) | | |
+| 13.6 | A taps ✅ Send | B gets "⚠ Problem from Amma: ..., damaged or expired", the store help link, ✅ Noted (Telegram: also a 🛒 Report to store button). A gets "I sent this to ..." | Skip (Meta blocked) | | |
+| 13.7 | Instead of 13.6, A sends a voice note "the packet was torn" | "I heard: ..." then B's report has `Amma said: "the packet was torn"`. Nothing goes to the model | Skip (Meta blocked) | | |
+| 13.8 | Instead of 13.6, A sends a voice note with a phone number | Report goes without the words: "It is not shown: it had a number, link or PIN word." A is told the same | Skip (Meta blocked) | | |
+| 13.9 | Instead of 13.6, A sends a photo | B gets the photo, then the report with "📷 Amma sent the photo above." `log` and the gate's audit log show no photo or file id | Skip (Meta blocked) | | |
+| 13.10 | Instead of 13.6, A does nothing for 5 minutes | B still gets the report, without a note or photo | Skip (Meta blocked) | | |
+| 13.11 | B taps 🛒 Report to store | The store's help page for that order opens: items with "Request refund", "Demo store. No real refunds." Tapping one shows "Refund requested". No chat message, nothing changes in Ordr | Skip (Meta blocked) | | |
+| 13.12 | B taps ✅ Noted, then taps it again | A gets "... has seen your report." once. The second tap says "This button is no longer active." | Skip (Meta blocked) | | |
+| 13.13 | A types "problem" (and in Kannada, says "ಸಮಸ್ಯೆ") | The item step for A's latest delivered order. No delivery in the last 2 days: "I could not find an order delivered in the last 2 days." B typing "problem" gets B's usual fixed reply | Skip (Meta blocked) | | |
+| 13.14 | A sends a photo with no report open | "I use photos only for a problem with a delivered order..." The photo goes nowhere | Skip (Meta blocked) | | |
+| 13.15 | B forwards A's "Did everything arrive?" buttons, or taps A's old item buttons after a newer "problem" | Nothing counts: "This button is no longer active." or no answer. No report is sent | Skip (Meta blocked) | | |
+| 13.16 | UNPAID, BLOCKED or B's own AI order (one tap), delivered | No "Did everything arrive?" for any of them | Skip (Meta blocked) | | |
+| 13.17 | B types `log` after 13.2 and 13.6 | Rows `arrival_ok` and `problem_reported reason=...`. No voice note words, no photo | Skip (Meta blocked) | | |
+
 ## Rehearsals (2 Dec)
 At least 5 full demo runs, Telegram backup ready. Time each one.
 | Run | Channel | Phones | Time | Anything went wrong |

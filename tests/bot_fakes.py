@@ -66,6 +66,16 @@ class FakeChannel:
         self._maybe_fail(number)
         self.sent.append(("list", number, text, list(buttons)))
 
+    async def forward_photo(self, number: str, photo_id: str) -> None:
+        self._maybe_fail(number)
+        self.sent.append(("photo", number, photo_id, None))
+
+    async def send_buttons_with_link(
+        self, number: str, text: str, buttons: list[Button], label: str, url: str
+    ) -> None:
+        self._maybe_fail(number)
+        self.sent.append(("buttons_link", number, text, [*buttons, (label, url)]))
+
     async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
         self.downloads.append(media_id)
         if self.download_error is not None:
@@ -165,6 +175,12 @@ class FakeGate:
             "mandate_id": MANDATE,
         }
         self.reorder_error = False
+        self.wheres: list[str] = []
+        self.where_result: dict[str, Any] = {"ok": True, "code": "status"}
+        self.where_error = False
+        # Problem report notes (PRD v1.5 s. 9D): (number, text, photo token)
+        self.notes: list[tuple[str, str | None, str | None]] = []
+        self.note_result: dict[str, Any] = {"ok": True, "code": "sent", "report_id": 7}
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -230,6 +246,19 @@ class FakeGate:
             raise GateUnavailable("down")
         return dict(self.reorder_result)
 
+    async def problem_note(
+        self, number: str, *, text: str | None = None, photo: str | None = None
+    ) -> dict[str, Any]:
+        self.notes.append((number, text, photo))
+        return dict(self.note_result)
+
+    async def where(self, number: str) -> dict[str, Any]:
+        """ "Where is my order". `where_result` is what the gate answers. Edit per test."""
+        self.wheres.append(number)
+        if self.where_error:
+            raise GateUnavailable("down")
+        return dict(self.where_result)
+
 
 class FakeReplier:
     """The model side of the pipeline. `gate` makes `reply` wait until set. `boom` raises."""
@@ -247,6 +276,9 @@ class FakeReplier:
         self.picked: list[str] = []
 
     def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    def adding(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
 
     def answered(self, number: str) -> None:
@@ -275,6 +307,9 @@ class ForbiddenReplier:
         self.picked: list[str] = []
 
     def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    def adding(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
 
     def answered(self, number: str) -> None:

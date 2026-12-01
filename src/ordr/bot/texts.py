@@ -124,9 +124,22 @@ ASK_WORDS = {
     "ಎಐ ಸಂಪರ್ಕಿಸಿ": "agent_on",
     "disconnect ai": "agent_off",
     "ಎಐ ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ": "agent_off",
+    # Askers only: report a problem with their latest delivered order (PRD v1.5 s. 9D).
+    # TODO(Farzin): check the Kannada and add what families really say.
+    "problem": "problem",
+    "report problem": "problem",
+    "report a problem": "problem",
+    "there is a problem": "problem",
+    "ಸಮಸ್ಯೆ": "problem",
+    "ಸಮಸ್ಯೆ ಇದೆ": "problem",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget"})
+ASKER_ONLY = frozenset({"forget", "problem"})
+# A photo outside a problem report (PRD v1.5 s. 9D). TODO(Farzin): check the Kannada.
+PHOTO_NOT_NOW = {
+    "en": 'I use photos only for a problem with a delivered order. To report one, say "problem".',
+    "kn": 'ತಲುಪಿದ ಆರ್ಡರ್‌ನಲ್ಲಿ ಸಮಸ್ಯೆ ಇದ್ದಾಗ ಮಾತ್ರ ಫೋಟೋ ಬಳಸುತ್ತೇನೆ. ತಿಳಿಸಲು "ಸಮಸ್ಯೆ" ಎಂದು ಹೇಳಿ.',
+}
 
 
 # "Same as last time" (PRD v1.5 s. 7), askers only. Matched after `_reorder_words`: lower
@@ -181,9 +194,47 @@ def reorder_kind(text: str | None) -> str | None:
     return None
 
 
+# "Where is my order" (PRD v1.5 s. 9C), askers only. The whole message must be one of these,
+# after `_reorder_words` and dropping polite words. The gate answers, never the model.
+# Add variants heard in real voice notes.
+TRACK_PHRASES = frozenset(
+    {
+        "where is my order",
+        "where s my order",  # where's, after punctuation becomes a space
+        "wheres my order",
+        "where is the order",
+        "where is our order",
+        "where is my delivery",
+        "order status",
+        "my order status",
+        "status of my order",
+        "track my order",
+        "track order",
+        "when will my order come",
+        # TODO(Farzin): check these Kannada phrases and add what families really say.
+        "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ",
+        "ನನ್ನ ಆರ್ಡರ್ ಎಲ್ಲಿದೆ",
+        "ಆರ್ಡರ್ ಎಲ್ಲಿ ಇದೆ",
+        "ನನ್ನ ಆರ್ಡರ್ ಎಲ್ಲಿ ಇದೆ",
+        "ಆರ್ಡರ್ ಎಲ್ಲಿ ಬಂತು",
+        "ಆರ್ಡರ್ ಯಾವಾಗ ಬರುತ್ತೆ",
+        "ಆರ್ಡರ್ ಯಾವಾಗ ಬರುತ್ತದೆ",
+        "ಆರ್ಡರ್ ಸ್ಥಿತಿ",
+    }
+)
+
+
+def is_track(text: str | None) -> bool:
+    """True if the whole message asks where the order is (polite words allowed)."""
+    if text is None:
+        return False
+    core = [w for w in _reorder_words(text).split() if w not in REORDER_POLITE]
+    return bool(core) and " ".join(core) in TRACK_PHRASES
+
+
 def ask_kind(text: str | None) -> str | None:
-    """`lang`, `voice`, `forget`, `agent_on` or `agent_off` if the text is one of the ask
-    words, else None."""
+    """`lang`, `voice`, `forget`, `agent_on`, `agent_off` or `problem` if the text is one of
+    the ask words, else None."""
     if text is None:
         return None
     word = text.strip().strip(".!?").strip().lower()

@@ -57,8 +57,8 @@ async def test_get_cart_returns_a_contract_cart_in_paise():
 
 async def test_a_cart_under_the_minimum_is_not_serviceable():
     client = StoreClient(mcp)
-    await client.update_cart("addr_home", [("sku_nandini_toned_1l", "spin_nandini_toned_1l", 1)])
-    assert (await client.get_cart()).serviceable is False
+    await client.update_cart("addr_home", [("sku_saltmark_salt_1kg", "spin_saltmark_salt_1kg", 1)])
+    assert (await client.get_cart()).serviceable is False  # Rs 25, store minimum is Rs 49
 
 
 async def test_search_gives_one_product_per_variation_in_paise():

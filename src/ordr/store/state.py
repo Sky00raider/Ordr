@@ -2,28 +2,58 @@
 
 Behaviour copied from Swiggy Instamart's published MCP tools: `update_cart` replaces the whole
 cart, `checkout` takes no items and buys whatever is in the cart, UPI orders start in
-PENDING_PAYMENT and `confirm_order` completes them, there is no cancel tool, Rs 99 minimum.
-Our assumptions, not from the docs: unpaid UPI orders fail after 5 minutes, delivery and
-handling fees, the duplicate window, and that checkout delivers to the cart's address.
+PENDING_PAYMENT and `confirm_order` completes them, there is no cancel tool.
+Our assumptions, not from the docs: unpaid UPI orders fail after 5 minutes, delivery, handling
+and small cart fees, the Rs 49 minimum, the duplicate window, and that checkout delivers to the
+cart's address.
+Delivery stages (PRD v1.5 s. 9C): see `delivery_status`. Swiggy documents `get_delivery_status`
+and `track_order` but no stage values, so the stages, their timing and `stage` are ours.
 Money is whole paise inside. Rupee values appear only in responses, as the docs show them.
 """
 
 import itertools
+import math
+import re
+import secrets
 import threading
 import time
 from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
-from ordr.store.catalogue import HAMPER_SKU, HAMPER_SPIN, load_catalogue
+from ordr.store.catalogue import (
+    CATEGORIES,
+    CATEGORY_LABELS,
+    HAMPER_SKU,
+    HAMPER_SPIN,
+    aisle,
+    load_catalogue,
+)
 
-MIN_ORDER_PAISE = 9900
+MIN_ORDER_PAISE = 4900
+SMALL_CART_FEE_PAISE = 2000
+SMALL_CART_UNDER_PAISE = 9900
 HANDLING_FEE_PAISE = 500
 DELIVERY_FEE_PAISE = 2500
 FREE_DELIVERY_FROM_PAISE = 19900
 UNPAID_EXPIRY_S = 300
 DUPLICATE_WINDOW_S = 600
 PAGE_SIZE = 10
+
+# Delivery stages after an order is confirmed (PRD v1.5 s. 9C). Our assumption: Swiggy's docs give
+# no stage values. Each stage lasts `stage_seconds` (DELIVERY_STAGE_SECONDS, demo speed).
+STAGES = ("PLACED", "PACKED", "OUT_FOR_DELIVERY", "DELIVERED")
+STAGE_TEXT = {
+    "PLACED": "Order placed",
+    "PACKED": "Packed",
+    "OUT_FOR_DELIVERY": "Out for delivery",
+    "DELIVERED": "Delivered",
+}
+DELIVERY_STAGE_SECONDS = 20.0
+# Minutes the rider is modelled to take. The demo squeezes them into one stage, so "minutes
+# left" counts down from this during OUT_FOR_DELIVERY. Our assumption.
+OUT_FOR_DELIVERY_MINUTES = 8
+DELIVERY_POLL_S = 5
 
 ADDRESSES = [
     {
@@ -56,8 +86,19 @@ def money(paise: int) -> str:
 
 
 class DemoStore:
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+    def __init__(
+        self,
+        clock: Callable[[], float] = time.time,
+        stage_seconds: float = DELIVERY_STAGE_SECONDS,
+    ) -> None:
         self.clock = clock
+        self.stage_seconds = stage_seconds
+        # The payment page's https origin (from STORE_APP_URL), for bridgeUrl. Empty: a
+        # placeholder bridgeUrl and the payment is made in the chat (simulated UPI PIN).
+        self.pay_base = ""
+        # True in Razorpay test mode: only a verified Razorpay payment marks an order paid, so
+        # the simulated PIN (`pay`) is refused (PRD v1.5 s. 9B).
+        self.razorpay_only = False
         self._lock = threading.RLock()
         self.reset()
 
@@ -70,6 +111,9 @@ class DemoStore:
             self.cart_address_id = "addr_home"
             self.extra_fee_paise = 0
             self.orders: list[dict[str, Any]] = []
+            # The help page's "Request refund" (PRD v1.5 s. 9D): order_id -> line indexes.
+            # Demo only: a mark in the store, no money moves, Ordr is never told.
+            self.refunds: dict[str, set[int]] = {}
             self._ids = itertools.count(100001)
 
     def switch_add_expensive_item(self) -> None:
@@ -154,6 +198,22 @@ class DemoStore:
                 },
             }
 
+    def _matches(self, tokens: list[str], category: str | None = None) -> list[dict]:
+        """Products for a search, best first. Ties keep catalogue order.
+
+        Each word must start a word of the product (name, keyword, brand, category), so "oil"
+        finds oils but not "boiled". Only if nothing matches that way does a word count
+        anywhere inside the text, as the store did before.
+        """
+        pool = [p for p in self.products if category is None or aisle(p) == category]
+        if not tokens:
+            return pool
+        hits = [(score, i, p) for i, p in enumerate(pool) if (score := _score(p, tokens))]
+        if not hits:
+            hits = [(1, i, p) for i, p in enumerate(pool) if all(t in _haystack(p) for t in tokens)]
+        hits.sort(key=lambda hit: (-hit[0], hit[1]))
+        return [p for _, _, p in hits]
+
     @staticmethod
     def _search_product(product: dict) -> dict:
         variations = [
@@ -189,14 +249,10 @@ class DemoStore:
             tokens = query.lower().split()
             if not tokens:
                 raise StoreError("query cannot be empty")
-
-            def haystack(p: dict) -> str:
-                return " ".join([p["name"], p["brand"], p["category"], *p["keywords"]]).lower()
-
-            hits = [p for p in self.products if all(t in haystack(p) for t in tokens)]
+            hits = self._matches(tokens)
             page = hits[offset : offset + PAGE_SIZE]
-            categories = {p["category"] for p in hits}
-            similar = [p for p in self.products if p["category"] in categories and p not in hits]
+            categories = {aisle(p) for p in hits}
+            similar = [p for p in self.products if aisle(p) in categories and p not in hits]
             data: dict[str, Any] = {
                 "nextOffset": str(offset + len(page)),
                 "products": [self._search_product(p) for p in page],
@@ -237,6 +293,8 @@ class DemoStore:
                 0 if item_total >= FREE_DELIVERY_FROM_PAISE else DELIVERY_FEE_PAISE
             )
             fees["Handling fee"] = HANDLING_FEE_PAISE
+            if item_total < SMALL_CART_UNDER_PAISE:
+                fees["Small cart fee"] = SMALL_CART_FEE_PAISE
             if self.extra_fee_paise:
                 fees["Surge fee"] = self.extra_fee_paise
         return item_total, fees, item_total + sum(fees.values())
@@ -405,13 +463,17 @@ class DemoStore:
             n = next(self._ids)
             order = {
                 "order_id": f"IM-{n}",
-                "paas_id": f"paas{n}",
+                # Random: the payment page is /pay/<paasId>, so it must not be guessable.
+                "paas_id": f"paas{secrets.token_hex(8)}",
                 "transaction_id": f"txn{n}",
                 "status": "PENDING_PAYMENT" if method == "UPI" else "CONFIRMED",
                 "payment_status": "PENDING" if method == "UPI" else "COD",
                 "payment_method": method,
+                "razorpay_order_id": None,  # made by the payment page in Razorpay mode
                 "created_at": now,
                 "updated_at": now,
+                # Delivery stages count from here. A Cash order is confirmed when placed.
+                "confirmed_at": None if method == "UPI" else now,
                 "lines": lines,
                 "item_total": item_total,
                 "fees": fees,
@@ -437,7 +499,8 @@ class DemoStore:
                     f"upi://pay?pa=demo@upi&pn=Demo%20Store&am={money(to_pay)}"
                     f"&tr={order['transaction_id']}&cu=INR"
                 ),
-                "bridgeUrl": f"https://demo-store.invalid/pay/{order['paas_id']}",
+                "bridgeUrl": f"{self.pay_base or 'https://demo-store.invalid'}"
+                f"/pay/{order['paas_id']}",
                 "isQrFlow": bool(generate_upi_qr),
                 "pollingIntervalInMs": 3000,
                 "maxTimeToPollForInMs": UNPAID_EXPIRY_S * 1000,
@@ -475,17 +538,85 @@ class DemoStore:
                 data["confirmed"] = True
             return data
 
+    def _pending(self, paas_id: str) -> dict:
+        order = self._order_by_paas(paas_id)
+        if order["status"] != "PENDING_PAYMENT" or order["payment_status"] != "PENDING":
+            raise StoreError("Payment is not pending (already paid, expired or not UPI)")
+        return order
+
+    def _mark_paid(self, order: dict) -> dict:
+        order["payment_status"] = "SUCCESS"
+        order["updated_at"] = self.clock()
+        return {"paasId": order["paas_id"], "orderId": order["order_id"], "status": "SUCCESS"}
+
     def pay(self, paas_id: str) -> dict:
-        """Simulated UPI PIN. Marks the payment SUCCESS. The order stays PENDING_PAYMENT
-        until confirm_order. Not an MCP tool: only the demo route calls this."""
+        """Simulated UPI PIN (the chat's demo route and the payment page without keys). Marks
+        the payment SUCCESS. The order stays PENDING_PAYMENT until confirm_order. Not an MCP
+        tool. Refused in Razorpay mode."""
+        with self._lock:
+            self._expire()
+            if self.razorpay_only:
+                raise StoreError("Pay on the store's payment page (Razorpay test mode)")
+            return self._mark_paid(self._pending(paas_id))
+
+    # ----- payment page (PRD v1.5 s. 9B) ------------------------------------------------
+    # Amount, items and order id always come from the store order, never from the page.
+
+    def pay_view(self, paas_id: str) -> dict:
+        """What the payment page shows. Raises StoreError for an unknown paasId."""
         with self._lock:
             self._expire()
             order = self._order_by_paas(paas_id)
-            if order["status"] != "PENDING_PAYMENT" or order["payment_status"] != "PENDING":
-                raise StoreError("Payment is not pending (already paid, expired or not UPI)")
-            order["payment_status"] = "SUCCESS"
-            order["updated_at"] = self.clock()
-            return {"paasId": paas_id, "orderId": order["order_id"], "status": "SUCCESS"}
+            if order["payment_method"] != "UPI":
+                raise StoreError(f"Unknown paasId {paas_id!r}")
+            left = UNPAID_EXPIRY_S - (self.clock() - order["created_at"])
+            return {
+                "paas_id": paas_id,
+                "order_id": order["order_id"],
+                "payment_status": order["payment_status"],
+                "order_status": order["status"],
+                "total_paise": order["total"],
+                "item_total_paise": order["item_total"],
+                "fees": [{"label": k, "paise": v} for k, v in order["fees"].items()],
+                "lines": [
+                    {"name": ln["itemName"], "pack": ln["itemVariant"], "qty": ln["quantity"]}
+                    for ln in order["lines"]
+                ],
+                "seconds_left": max(0, math.floor(left))
+                if order["payment_status"] == "PENDING"
+                else 0,
+            }
+
+    def razorpay_target(self, paas_id: str) -> tuple[str, int, str | None]:
+        """(store order id, amount in paise, Razorpay order id or None) for a pending payment."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            return order["order_id"], order["total"], order["razorpay_order_id"]
+
+    def attach_razorpay_order(self, paas_id: str, amount_paise: int, rzp_order_id: str) -> str:
+        """Keep the Razorpay order made for this payment. The first one wins: a second page
+        load that raced this one gets the same id. Refused if the amount is not the store's."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            if amount_paise != order["total"]:
+                raise StoreError("Razorpay order amount is not the store's total")
+            if order["razorpay_order_id"] is None:
+                order["razorpay_order_id"] = rzp_order_id
+            return order["razorpay_order_id"]
+
+    def pay_razorpay(self, paas_id: str, rzp_order_id: str, amount_paise: int) -> dict:
+        """Mark paid after the page verified a Razorpay payment for `rzp_order_id` and
+        `amount_paise`. Checked again here, under the lock, against the store order."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            if order["razorpay_order_id"] is None or order["razorpay_order_id"] != rzp_order_id:
+                raise StoreError("Razorpay order does not match this payment")
+            if amount_paise != order["total"]:
+                raise StoreError("Paid amount is not the store's total")
+            return self._mark_paid(order)
 
     def confirm_order(self, order_id: str, paas_id: str, transaction_id: str | None = None) -> dict:
         """Completes an order, but only if its payment is SUCCESS. Otherwise result "failed"
@@ -498,6 +629,7 @@ class DemoStore:
             if order["payment_status"] == "SUCCESS" and order["status"] == "PENDING_PAYMENT":
                 order["status"] = "CONFIRMED"
                 order["updated_at"] = self.clock()
+                order["confirmed_at"] = order["updated_at"]
             paid = order["payment_status"] == "SUCCESS"
             result = "success" if paid else "failed"
             return {
@@ -506,6 +638,67 @@ class DemoStore:
                 "orderStatus": order["status"],
                 "result": result,
             }
+
+    # ----- delivery stages (PRD v1.5 s. 9C) ----------------------------------------------
+
+    def _stage(self, order: dict) -> tuple[str, int | None, float] | None:
+        """(stage, minutes left, delivered at) for a confirmed order, else None. Worked out from
+        the clock, so there is no timer thread. Minutes left only while OUT_FOR_DELIVERY."""
+        if order["status"] != "CONFIRMED" or order.get("confirmed_at") is None:
+            return None
+        step = self.stage_seconds
+        start = order["confirmed_at"]
+        elapsed = max(0.0, self.clock() - start)
+        index = min(int(elapsed // step), len(STAGES) - 1)
+        stage = STAGES[index]
+        delivered_at = start + step * (len(STAGES) - 1)
+        minutes = None
+        if stage == "OUT_FOR_DELIVERY":
+            share = (delivered_at - self.clock()) / step
+            minutes = max(1, math.ceil(OUT_FOR_DELIVERY_MINUTES * share))
+        return stage, minutes, delivered_at
+
+    def get_delivery_status(self, order_id: str, address_id: str) -> dict:
+        """Shaped like Swiggy's documented `get_delivery_status` (orderId, addressId; deliveryBy,
+        serverNow, etaText, cancelled, delivered, disabled, statusText, pollIntervalSec).
+        Our additions, not in the docs: `stage` (one of STAGES, or null before confirmation)
+        and `etaMinutes` (as in `track_order`'s status.etaMinutes; only out for delivery)."""
+        with self._lock:
+            self._expire()
+            order = self._order_by_id(order_id)
+            if order["address"]["id"] != address_id:
+                raise StoreError("addressId does not match the order")
+            now = self.clock()
+            found = self._stage(order)
+            stage, minutes, delivered_at = found if found else (None, None, None)
+            if stage is not None:
+                text = STAGE_TEXT[stage]
+            elif order["status"] == "FAILED":
+                text = "Cancelled"
+            else:
+                text = "Waiting for payment"
+            eta = None
+            if minutes is not None:
+                eta = f"{minutes} min"
+            return {
+                "orderId": order["order_id"],
+                "deliveryBy": None if delivered_at is None else int(delivered_at * 1000),
+                "serverNow": int(now * 1000),
+                "etaText": eta,
+                "cancelled": order["status"] == "FAILED",
+                "delivered": stage == "DELIVERED",
+                "disabled": False,
+                "statusText": text,
+                "pollIntervalSec": DELIVERY_POLL_S,
+                "stage": stage,
+                "etaMinutes": minutes,
+            }
+
+    def _order_by_id(self, order_id: str) -> dict:
+        for order in self.orders:
+            if order["order_id"] == order_id:
+                return order
+        raise StoreError(f"Unknown orderId {order_id!r}")
 
     def get_orders(
         self, count: int = 10, order_type: str | None = None, active_only: bool = False
@@ -516,10 +709,24 @@ class DemoStore:
                 return {"orders": [], "hasMore": False}
             rows = []
             for order in reversed(self.orders):
-                active = order["status"] in ("PENDING_PAYMENT", "CONFIRMED")
+                found = self._stage(order)
+                stage = found[0] if found else None
+                active = order["status"] in ("PENDING_PAYMENT", "CONFIRMED") and (
+                    stage != "DELIVERED"
+                )
                 if active_only and not active:
                     continue
                 fees = order["fees"]
+                # `status` stays the order's state (the gate checks CONFIRMED). The docs give
+                # no values for currentStatus or statusMessage: the delivery stage there is ours.
+                delivery: dict[str, Any] = {}
+                if found:
+                    delivery = {
+                        "currentStatus": stage,
+                        "statusMessage": STAGE_TEXT[stage],
+                    }
+                    if stage != "DELIVERED":
+                        delivery["estimatedDeliveryTime"] = _iso(found[2])
                 rows.append(
                     {
                         "orderId": order["order_id"],
@@ -556,6 +763,7 @@ class DemoStore:
                             "grandTotal": rupees(order["total"]),
                         },
                         "paymentStatus": order["payment_status"],
+                        **delivery,
                     }
                 )
             return {"orders": rows[:count], "hasMore": len(rows) > count}
@@ -563,37 +771,22 @@ class DemoStore:
     # ----- store app: what the web pages read and change ---------------------------------
     # The same cart, orders and lock as the MCP tools. Money stays in paise; the pages format it.
 
-    def app_products(self, query: str = "") -> list[dict]:
-        """Catalogue for the search page. An empty query lists everything."""
+    def app_products(self, query: str = "", category: str | None = None) -> list[dict]:
+        """Catalogue for the store app, best match first. An empty query lists everything."""
         with self._lock:
-            tokens = query.lower().split()
-            found = []
+            return [_app_product(p) for p in self._matches(query.lower().split(), category)]
+
+    def app_categories(self) -> list[dict]:
+        """Aisles with how many products each has, in display order."""
+        with self._lock:
+            counts: dict[str, int] = {}
             for p in self.products:
-                text = " ".join([p["name"], p["brand"], p["category"], *p["keywords"]]).lower()
-                if all(t in text for t in tokens):
-                    found.append(
-                        {
-                            "product_id": p["product_id"],
-                            "name": p["name"],
-                            "brand": p["brand"],
-                            "variations": [
-                                {
-                                    k: v[k]
-                                    for k in (
-                                        "sku_id",
-                                        "spin_id",
-                                        "pack",
-                                        "mrp_paise",
-                                        "price_paise",
-                                        "max_qty",
-                                        "in_stock",
-                                    )
-                                }
-                                for v in p["variations"]
-                            ],
-                        }
-                    )
-            return found
+                counts[aisle(p)] = counts.get(aisle(p), 0) + 1
+            return [
+                {"key": key, "label": label, "icon": icon, "count": counts[key]}
+                for key, label, icon in CATEGORIES
+                if counts.get(key)
+            ]
 
     def app_cart(self) -> dict:
         with self._lock:
@@ -611,15 +804,21 @@ class DemoStore:
                         "unit_price_paise": v["price_paise"],
                         "in_stock": v["in_stock"],
                         "max_qty": v["max_qty"],
+                        "mrp_paise": v["mrp_paise"],
+                        "category": aisle(product),
                     }
                 )
+            mrp_total = sum(line["mrp_paise"] * line["qty"] for line in lines if line["in_stock"])
             return {
                 "lines": lines,
                 "item_total_paise": item_total,
+                "mrp_total_paise": mrp_total,
                 "fees": [{"label": k, "paise": v} for k, v in fees.items()],
                 "to_pay_paise": to_pay,
                 "address": self._address(self.cart_address_id)["addressLine"],
                 "min_order_paise": MIN_ORDER_PAISE,
+                "free_delivery_from_paise": FREE_DELIVERY_FROM_PAISE,
+                "small_cart_under_paise": SMALL_CART_UNDER_PAISE,
             }
 
     def app_adjust(self, spin_id: str, delta: int) -> dict:
@@ -657,15 +856,20 @@ class DemoStore:
             "item_count": sum(line["quantity"] for line in order["lines"]),
             "total_paise": order["total"],
         }
+        found = self._stage(order)
+        view["stage"] = found[0] if found else None
+        view["minutes_left"] = found[1] if found else None
         if full:
+            asked = self.refunds.get(order["order_id"], set())
             view["lines"] = [
                 {
                     "name": line["itemName"],
                     "pack": line["itemVariant"],
                     "qty": line["quantity"],
                     "unit_price_paise": round(line["discountedFinalPrice"] * 100),
+                    "refund_requested": i in asked,
                 }
-                for line in order["lines"]
+                for i, line in enumerate(order["lines"])
             ]
             view["item_total_paise"] = order["item_total"]
             view["fees"] = [{"label": k, "paise": v} for k, v in order["fees"].items()]
@@ -684,6 +888,78 @@ class DemoStore:
                 if order["order_id"] == order_id:
                     return self._app_order(order, full=True)
             raise StoreError(f"Unknown order {order_id!r}")
+
+    def app_request_refund(self, order_id: str, line: int) -> dict:
+        """The help page's "Request refund" for one line of a paid order (PRD v1.5 s. 9D).
+        Demo only: marks "Refund requested" in the store. No money moves and no Ordr call.
+        Asking twice changes nothing."""
+        with self._lock:
+            self._expire()
+            for order in self.orders:
+                if order["order_id"] != order_id:
+                    continue
+                if order["status"] != "CONFIRMED":
+                    raise StoreError("Only a paid order can have a refund request.")
+                if not 0 <= line < len(order["lines"]):
+                    raise StoreError("No such item in this order.")
+                self.refunds.setdefault(order_id, set()).add(line)
+                return self._app_order(order, full=True)
+            raise StoreError(f"Unknown order {order_id!r}")
+
+
+# Words split on spaces and punctuation only, so Kannada vowel signs stay inside their word.
+_SPLIT = re.compile(r"[\s,.()'&%/+-]+")
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in _SPLIT.split(text.lower()) if w]
+
+
+def _haystack(product: dict) -> str:
+    label = CATEGORY_LABELS.get(aisle(product), "")
+    parts = [product["name"], product["brand"], product["category"], label, *product["keywords"]]
+    return " ".join(parts).lower()
+
+
+def _score(product: dict, tokens: list[str]) -> int:
+    """0 unless every word starts a word of the product. Name beats keyword beats the rest."""
+    name = _words(product["name"])
+    keywords = [_words(k) for k in product["keywords"]]
+    keyword_words = [w for k in keywords for w in k]
+    # Not the aisle label: "atta" must not find all of "Atta, Rice and Dal". The label only
+    # counts in the fallback, so "spices" still finds the masala aisle.
+    other = _words(f"{product['brand']} {product['category']}")
+    total = 0
+    for token in tokens:
+        if any(w.startswith(token) for w in name):
+            total += 3
+        elif any(w.startswith(token) for w in keyword_words):
+            total += 2
+        elif any(w.startswith(token) for w in other):
+            total += 1
+        else:
+            return 0
+    if tokens in keywords:  # the whole query is one of its keywords, e.g. "toor dal"
+        total += 2
+    return total
+
+
+def _app_product(p: dict) -> dict:
+    keys = ("sku_id", "spin_id", "pack", "mrp_paise", "price_paise", "max_qty", "in_stock")
+    variations = []
+    for v in p["variations"]:
+        off = 0
+        if v["mrp_paise"] > v["price_paise"]:
+            off = (v["mrp_paise"] - v["price_paise"]) * 100 // v["mrp_paise"]
+        variations.append({**{k: v[k] for k in keys}, "discount_pct": off})
+    return {
+        "product_id": p["product_id"],
+        "name": p["name"],
+        "brand": p["brand"],
+        "category": aisle(p),
+        "veg": all(v.get("veg", True) for v in p["variations"]),
+        "variations": variations,
+    }
 
 
 def _iso(ts: float) -> str:

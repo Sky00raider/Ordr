@@ -1,8 +1,8 @@
 // The store app's service worker (PRD v1.5 section 9). It makes the app installable and keeps
 // only the page shell: the pages (their CSS and script are inline), the manifest and the icons.
 // Nothing under /api/ is ever cached or answered from here: cart and orders are always live.
-const CACHE = 'store-shell-v1';
-const SHELL = ['/', '/cart', '/orders', '/manifest.webmanifest',
+const CACHE = 'store-shell-v2';
+const SHELL = ['/', '/cart', '/orders', '/categories', '/search', '/manifest.webmanifest',
   '/icons/icon-192.png', '/icons/icon-512.png'];
 const OFFLINE = '<!doctype html><html lang="en"><meta charset="utf-8">' +
   '<meta name="viewport" content="width=device-width, initial-scale=1"><title>No connection</title>' +
@@ -35,7 +35,9 @@ self.addEventListener('fetch', event => {
         caches.open(CACHE).then(cache => cache.put(url.pathname, copy));
       }
       return response;
-    }).catch(() => caches.match(url.pathname).then(hit => hit || new Response(OFFLINE,
+    // Every page is the same app shell, so any cached page can stand in for an aisle or order.
+    }).catch(() => caches.match(url.pathname).then(hit => hit || caches.match('/'))
+      .then(hit => hit || new Response(OFFLINE,
       {status: 503, headers: {'content-type': 'text/html; charset=utf-8'}}))));
     return;
   }

@@ -1,8 +1,9 @@
 """Product list for the demo store. Made-up products, prices in whole paise.
 
-A small built-in list until Joel's catalogue.json arrives. Set CATALOGUE_PATH to load a file
-instead. File format: a JSON list of products shaped like the entries below
-(`variations` hold `sku_id`, `spin_id`, `pack`, `mrp_paise`, `price_paise`, `max_qty`).
+A small built-in list, used by the tests. Set CATALOGUE_PATH=catalogue.json for the full store
+(built by scripts/build_catalogue.py). File format: a JSON list of products shaped like the
+entries below (`variations` hold `sku_id`, `spin_id`, `pack`, `mrp_paise`, `price_paise`,
+`max_qty`).
 """
 
 import json
@@ -12,6 +13,54 @@ from typing import Any
 
 HAMPER_SKU = "sku_hamper_1"
 HAMPER_SPIN = "spin_hamper_1"
+
+# Aisles for the store app, in display order: (key, label, icon). The icon names a <symbol> in
+# page.html. Labels are in the search text too, so "spices" or "pickles" still finds the aisle.
+CATEGORIES: list[tuple[str, str, str]] = [
+    ("vegetables", "Fresh Vegetables", "veg"),
+    ("fruits", "Fresh Fruits", "fruit"),
+    ("dairy", "Milk, Curd and Paneer", "milk"),
+    ("bakery", "Bread and Eggs", "bread"),
+    ("staples", "Atta, Rice and Dal", "grain"),
+    ("oil-ghee", "Oils and Ghee", "oil"),
+    ("masala", "Masalas and Spices", "spice"),
+    ("sugar-salt", "Salt, Sugar and Jaggery", "sugar"),
+    ("breakfast", "Breakfast and Spreads", "bowl"),
+    ("tea-coffee", "Tea and Coffee", "cup"),
+    ("snacks", "Chips and Namkeen", "chips"),
+    ("biscuits", "Biscuits and Cookies", "biscuit"),
+    ("sweets", "Sweets and Chocolates", "sweet"),
+    ("instant", "Instant and Frozen", "noodles"),
+    ("sauces", "Sauces and Pickles", "jar"),
+    ("dry-fruits", "Dry Fruits and Nuts", "nut"),
+    ("drinks", "Cold Drinks and Juices", "bottle"),
+    ("baby", "Baby Care", "baby"),
+    ("personal", "Personal Care", "soap"),
+    ("cleaning", "Cleaning Essentials", "spray"),
+    ("kitchen", "Home and Kitchen", "home"),
+    ("pooja", "Pooja Needs", "lamp"),
+    ("pet", "Pet Care", "paw"),
+    ("gifting", "Gifting", "gift"),
+]
+CATEGORY_KEYS = frozenset(key for key, _, _ in CATEGORIES)
+CATEGORY_LABELS = {key: label for key, label, _ in CATEGORIES}
+# Older category names (the built-in list below) shown under the nearest aisle.
+LEGACY_CATEGORIES = {
+    "milk": "dairy",
+    "eggs": "bakery",
+    "oil": "oil-ghee",
+    "spices": "masala",
+    "beverages": "tea-coffee",
+    "household": "cleaning",
+    "personal care": "personal",
+}
+
+
+def aisle(product: dict) -> str:
+    """The store-app aisle for a product. Unknown categories land in staples."""
+    category = product.get("category", "")
+    category = LEGACY_CATEGORIES.get(category, category)
+    return category if category in CATEGORY_KEYS else "staples"
 
 
 def _v(sku: str, pack: str, mrp: int, price: int, max_qty: int = 6, veg: bool = True) -> dict:

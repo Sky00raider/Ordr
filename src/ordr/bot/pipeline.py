@@ -20,6 +20,13 @@ Order of work for every message, no exceptions:
    paid order and searches it again. The whole message was the phrase and every item is back:
    the gate orders it, no model. Otherwise (an item missing, or more words such as "but no
    sugar") the model gets the gate's answer as a note with the asker's full text.
+8. "Where is my order" from an asker (typed or heard, PRD v1.5 s. 9C): the gate reads the store
+   and answers through its outbox. Never the model.
+9. After delivery (PRD v1.5 s. 9D): "problem" / "ಸಮಸ್ಯೆ" is an ask word (askers only). While a
+   problem report waits (the gate's member lookup says `problem_open`), the asker's voice note
+   is transcribed and goes to the gate as the report's note, never the model. A photo from an
+   asker goes to the gate as a random token; the photo's reference stays in this process
+   (`photos.py`) until the outbox forwards it with the report. No open report: a fixed reply.
 
 Sending (PRD v1.5 s. 11D): every reply goes text first, in that person's lane (`lanes.py`).
 A voice-on asker's voice note is made and sent after it in the background, so the person can tap
@@ -39,6 +46,7 @@ from ordr.bot.channel import AudioTooLarge, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.lanes import Lanes, lanes_for, showing
 from ordr.bot.llm import reorder_note
+from ordr.bot.photos import PhotoShelf
 from ordr.bot.seen import SeenStore
 from ordr.bot.speech import (
     MAX_AUDIO_BYTES,
@@ -92,8 +100,10 @@ class Pipeline:
         tts: Speaker | None = None,
         clock: OrderClock | None = None,
         lanes: Lanes | None = None,
+        photos: PhotoShelf | None = None,
     ) -> None:
         self.seen = seen
+        self.photos = photos if photos is not None else PhotoShelf()
         self.gate = gate
         self.channel = channel
         self.llm = llm
@@ -150,7 +160,13 @@ class Pipeline:
             elif member["role"] == "kid":
                 await self._kid_message(inc, number, _lang(member))
             else:
-                await self._parent_message(inc, number, _lang(member), _speak(member))
+                await self._parent_message(
+                    inc,
+                    number,
+                    _lang(member),
+                    _speak(member),
+                    problem_open=member.get("problem_open") is True,
+                )
 
     async def _member(self, number: str) -> dict | None:
         """The gate's answer for this number now. None for a stranger, a removed member, or no
@@ -193,6 +209,9 @@ class Pipeline:
                     async with self._locks.setdefault(number, asyncio.Lock()):
                         self.llm.answered(number)
                         await self._model(number, sentence, lang, speak=speak)
+            elif inc.action is Action.ADD_MORE:
+                if code == "add_open":  # the next message is a change to this order
+                    self.llm.adding(number, inc.ref)
             elif inc.action is Action.SAY_AGAIN:
                 if code == "say_again":
                     async with self._locks.setdefault(number, asyncio.Lock()):
@@ -260,13 +279,24 @@ class Pipeline:
     # ----- the parent -------------------------------------------------------------------
 
     async def _parent_message(
-        self, inc: Incoming, number: str, lang: str, speak: bool = False
+        self,
+        inc: Incoming,
+        number: str,
+        lang: str,
+        speak: bool = False,
+        *,
+        problem_open: bool = False,
     ) -> None:
+        if inc.photo_id is not None:
+            await self._photo(inc.photo_id, number, lang, speak=speak)
+            return
         if inc.audio is not None or inc.audio_id is not None:
             text = await self._transcribe(inc, number, lang, speak=speak)
             if text is None:
                 return
             await self._say(number, texts.pick(texts.I_HEARD, lang).format(transcript=text))
+            if problem_open and await self._problem_note(number, text):
+                return  # the gate sent the report with these words, and tells the asker
             kind = texts.ask_kind(text)
             if kind is not None:
                 await self._ask(number, kind, lang, speak=speak)
@@ -277,6 +307,9 @@ class Pipeline:
                 return
         if texts.is_greeting(text):
             await self._say(number, texts.pick(texts.WELCOME_ASKER, lang), lang=lang, speak=speak)
+            return
+        if texts.is_track(text):
+            await self._where(number, lang, speak=speak)
             return
         trace = current()
         if trace is not None:  # the order's clock starts when the message came in
@@ -321,6 +354,39 @@ class Pipeline:
                 self.llm.track(number, mandate_id)
             return
         await self._say(number, texts.prepare_failed(code, lang), lang=lang, speak=speak)
+
+    async def _problem_note(self, number: str, text: str) -> bool:
+        """The voice note's words for the waiting problem report. True if the gate sent the
+        report; False (no report waits any more, or the gate is down) means: route as usual."""
+        try:
+            result = await self.gate.problem_note(number, text=text)
+        except GateUnavailable:
+            return False
+        return result.get("code") == "sent"
+
+    async def _photo(self, photo_id: str, number: str, lang: str, speak: bool = False) -> None:
+        """An asker's photo: for the waiting problem report, or a fixed reply. The reference
+        stays here under a token; the gate gets only the token."""
+        token = self.photos.put(photo_id)
+        try:
+            result = await self.gate.problem_note(number, photo=token)
+        except GateUnavailable:
+            self.photos.drop(token)
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
+            return
+        if result.get("code") != "sent":
+            self.photos.drop(token)
+            await self._say(number, texts.pick(texts.PHOTO_NOT_NOW, lang), lang=lang, speak=speak)
+
+    async def _where(self, number: str, lang: str, speak: bool = False) -> None:
+        """ "Where is my order". The gate writes the answer into its outbox, from store data."""
+        try:
+            result = await self.gate.where(number)
+        except GateUnavailable:
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
+            return
+        if not result.get("ok"):
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
 
     async def _transcribe(
         self, inc: Incoming, number: str, lang: str, speak: bool = False
@@ -423,6 +489,8 @@ def _in_kind(inc: Incoming) -> str:
     """What came in, for the timing line. A fixed word, never content."""
     if inc.action is not None:
         return "press"
+    if inc.photo_id is not None:
+        return "photo"
     if inc.audio_id or inc.audio is not None:
         return "voice"
     if inc.contact is not None:
