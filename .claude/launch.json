@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "store-app-dev",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-c", "import os; os.environ['CATALOGUE_PATH']='catalogue.json'; import uvicorn; from ordr.store.state import DemoStore; from ordr.store.app import create_app; uvicorn.run(create_app(DemoStore(), 'Demo Mart'), host='127.0.0.1', port=8014)"],
+      "port": 8014
+    }
+  ]
+}
