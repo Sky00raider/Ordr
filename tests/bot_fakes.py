@@ -389,9 +389,10 @@ TOOL_DEFS = [
 
 
 class FakeTools:
-    """A fake MCP connection. `results` maps a tool name to its ToolResult."""
+    """A fake MCP connection. `results` maps a tool name to its ToolResult, or to a list of
+    them given out in turn (the last one repeats)."""
 
-    def __init__(self, results: dict[str, ToolResult] | None = None) -> None:
+    def __init__(self, results: dict[str, Any] | None = None) -> None:
         self.results = results or {}
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
@@ -406,4 +407,7 @@ class FakeTools:
 
     async def call(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         self.calls.append((name, arguments))
-        return self.results.get(name, ToolResult(True, data={"ok": True}))
+        result = self.results.get(name, ToolResult(True, data={"ok": True}))
+        if isinstance(result, list):
+            return result.pop(0) if len(result) > 1 else result[0]
+        return result

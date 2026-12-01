@@ -179,7 +179,9 @@ async def test_geminis_words_pass_the_same_question_check():
 
 
 async def test_gemini_text_that_is_not_a_question_is_replaced():
-    llm, _, _ = make([answer({"text": "I have ordered everything for you."})])
+    # One more try first (re-test 1 Dec), then the fixed text.
+    said = answer({"text": "I have ordered everything for you."})
+    llm, _, _ = make([said, said])
     assert await llm.reply(PARENT, "milk") == texts.NOT_UNDERSTOOD["en"]
 
 
