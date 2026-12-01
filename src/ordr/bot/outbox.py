@@ -12,6 +12,9 @@ skipped; the row stays acked, since its text was sent.
 
 import asyncio
 import logging
+import time
+from collections import OrderedDict
+from collections.abc import Callable
 from typing import Any
 
 from ordr.bot import texts
@@ -26,6 +29,10 @@ log = logging.getLogger("ordr.bot.outbox")
 
 INTERVAL = 0.5
 MAX_BACKOFF = 10.0
+# Rows acked by this process, remembered so a read that started before the ack landed cannot
+# send them again. Bounded by count and age.
+RECENT_ACKS = 500
+RECENT_ACK_SECONDS = 300.0
 # "Open in store" messages. On a channel with Mini Apps (Telegram) they also get a button that
 # opens STORE_APP_URL. That button is a link: it has no callback, so it can never be a press.
 WEB_APP_KINDS = frozenset({"handoff_ready", "handoff_differs"})
@@ -63,6 +70,7 @@ class Outbox:
         store_app_url: str = "",
         clock: OrderClock | None = None,
         lanes: Lanes | None = None,
+        clock_fn: Callable[[], float] = time.monotonic,
     ) -> None:
         self.gate = gate
         self.channel = channel
@@ -74,6 +82,9 @@ class Outbox:
         self._failures = 0
         self._late_failure = False
         self._delivering: dict[str, asyncio.Task] = {}
+        self._now = clock_fn
+        self._in_flight: set[Any] = set()  # row ids handed to a delivery, not yet finished
+        self._acked: OrderedDict[Any, float] = OrderedDict()  # row id -> when acked
 
     async def _send_with_store_button(self, number: str, text: str, lang: str) -> bool:
         """Telegram only: the text with a Mini App button. False if not sent this way."""
@@ -127,8 +138,10 @@ class Outbox:
     async def tick(self, *, wait: bool = True) -> bool:
         """One round: each person's rows go to a delivery of their own, all in parallel.
 
-        A person whose delivery from an earlier round is still running is skipped: their rows
-        are not acked, so they come back next round, in order. `wait=False` (the loop) does not
+        Rows are tracked by id: a row in flight or acked recently is never sent again, even if
+        this read started before its ack landed. A person whose delivery from an earlier round
+        is still running is skipped: their new rows are not acked, so they come back next
+        round, in order. `wait=False` (the loop) does not
         wait for the deliveries, so one person's slow voice note never delays another person's
         next round; their failures count toward the next round's result instead.
         True if the read worked and every row this round was sent and acknowledged.
@@ -140,13 +153,18 @@ class Outbox:
             return False
         clean = not self._late_failure
         self._late_failure = False
+        self._forget_old_acks()
         per_person: dict[str, list[dict[str, Any]]] = {}
         for row in rows:
+            row_id = row.get("id")
+            if row_id in self._in_flight or row_id in self._acked:
+                continue  # already being sent, or sent: this read is older than its ack
             per_person.setdefault(str(row.get("number")), []).append(row)
         started: list[asyncio.Task] = []
         for number, own in per_person.items():
             if number in self._delivering:
                 continue
+            self._in_flight.update(row.get("id") for row in own)
             task = asyncio.ensure_future(self._deliver(number, own, report_late=not wait))
             self._delivering[number] = task
             task.add_done_callback(lambda _t, n=number: self._delivering.pop(n, None))
@@ -162,6 +180,9 @@ class Outbox:
         except Exception as exc:  # last guard: this may run unwatched. No details: they hold text
             log.error("outbox delivery failed: %s", type(exc).__name__)
             ok = False
+        finally:
+            # Acked rows are in `_acked` by now; the others may be read and sent again.
+            self._in_flight.difference_update(row.get("id") for row in rows)
         if not ok and report_late:
             self._late_failure = True
         return ok
@@ -185,7 +206,15 @@ class Outbox:
                     # It may be sent again next round. Buttons are single use, so that is safe.
                     log.warning("outbox row %s not acknowledged: %s", row.get("id"), exc)
                     return False
+                self._acked[row.get("id")] = self._now()
         return True
+
+    def _forget_old_acks(self) -> None:
+        cutoff = self._now() - RECENT_ACK_SECONDS
+        while self._acked and (
+            len(self._acked) > RECENT_ACKS or next(iter(self._acked.values())) < cutoff
+        ):
+            self._acked.popitem(last=False)
 
     async def drain(self) -> None:
         """Wait for running deliveries and their voice notes. For tests and shutdown."""

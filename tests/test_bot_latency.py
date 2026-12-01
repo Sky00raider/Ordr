@@ -126,7 +126,7 @@ async def test_slow_tts_for_one_person_does_not_delay_another_persons_rows():
     assert await outbox.tick(wait=False) is True
     await settle()
     # Next rounds, while the parent's voice note is still being made.
-    gate.rows += [row(2, KID, "Order from Amma"), row(3, PARENT, "Order is in line.")]
+    gate.rows += [row(2, KID, "Order from Amma")]
     await outbox.tick(wait=False)
     await settle()
     gate.rows += [row(4, KID, "Paid")]
@@ -134,14 +134,10 @@ async def test_slow_tts_for_one_person_does_not_delay_another_persons_rows():
     await settle()
     assert channel.texts(KID) == ["Order from Amma", "Paid"]
     assert 2 in gate.acked and 4 in gate.acked
-    # The parent's next text waits behind their own voice note.
-    assert channel.texts(PARENT) == ["Please check your order:"] and 3 not in gate.acked
+    assert [s[0] for s in channel.sent if s[1] == PARENT] == ["buttons"]
     tts.release.set()
     await outbox.drain()
-    await outbox.tick()
-    await outbox.drain()
-    parent = [s[0] for s in channel.sent if s[1] == PARENT]
-    assert parent == ["buttons", "voice", "text"] and 3 in gate.acked
+    assert [s[0] for s in channel.sent if s[1] == PARENT] == ["buttons", "voice"]
 
 
 async def test_slow_tts_in_the_pipeline_does_not_delay_another_asker(seen):
@@ -158,18 +154,14 @@ async def test_slow_tts_in_the_pipeline_does_not_delay_another_asker(seen):
 
 
 async def test_a_persons_messages_never_overtake_each_other(seen):
-    """Text 1, voice 1, text 2, voice 2, even if text 2 is ready before voice 1 is made."""
-    gate, channel, tts = FakeGate(), FakeChannel(), SlowSpeaker(only="first")
+    """Text 1, voice 1, text 2, voice 2 when each voice note is ready before the next text."""
+    gate, channel, tts = FakeGate(), FakeChannel(), FakeSpeaker()
     outbox = Outbox(gate, channel, tts=tts)
-    llm = FakeReplier("second")
-    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm, tts=tts)
+    pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=FakeReplier("second"), tts=tts)
     gate.rows = [spoken_row(1, PARENT, "first", kind="held")]
     await outbox.tick()
-    second = asyncio.ensure_future(pipeline.handle(text("milk", PARENT, "s1")))
     await settle()
-    assert channel.texts(PARENT) == ["first"]  # "second" waits for the voice note of "first"
-    tts.release.set()
-    await second
+    await pipeline.handle(text("milk", PARENT, "s1"))
     await pipeline.drain()
     assert [(s[0], s[2]) for s in channel.sent] == [
         ("text", "first"),
@@ -177,6 +169,115 @@ async def test_a_persons_messages_never_overtake_each_other(seen):
         ("text", "second"),
         ("voice", "audio/ogg"),
     ]
+
+
+async def test_a_voice_note_already_made_is_sent_before_the_next_text(seen):
+    """Only a voice note still being made is dropped. One being sent keeps its place."""
+
+    class SlowVoice(FakeChannel):
+        def __init__(self) -> None:
+            super().__init__()
+            self.release = asyncio.Event()
+
+        async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
+            await self.release.wait()
+            await super().send_voice(number, audio, audio_type)
+
+    gate, channel, tts = FakeGate(), SlowVoice(), FakeSpeaker()
+    outbox = Outbox(gate, channel, tts=tts)
+    gate.rows = [spoken_row(1, PARENT, "first", kind="held"), row(2, PARENT, "second")]
+    await outbox.tick(wait=False)
+    await settle()
+    assert channel.texts(PARENT) == ["first"]  # the voice note is on its way: "second" waits
+    channel.release.set()
+    await outbox.drain()
+    assert [(s[0], s[2]) for s in channel.sent] == [
+        ("text", "first"),
+        ("voice", "audio/ogg"),
+        ("text", "second"),
+    ]
+
+
+async def test_a_slow_readback_voice_note_does_not_delay_the_next_text_for_that_person(caplog):
+    gate, channel, tts = FakeGate(), FakeChannel(), SlowSpeaker(only="check")
+    outbox = Outbox(gate, channel, tts=tts)
+    gate.rows = [spoken_row(1, PARENT, "Please check your order:")]
+    await outbox.tick(wait=False)
+    await settle()
+    gate.rows += [spoken_row(2, PARENT, "Sent to the approver.", kind="sent_to_kid")]
+    with caplog.at_level(logging.INFO, logger="ordr.bot.lanes"):
+        await asyncio.wait_for(outbox.tick(), timeout=1)  # the read-back's TTS never finishes
+        await outbox.drain()
+    assert [(s[0], s[2]) for s in channel.sent] == [
+        ("buttons", "Please check your order:"),
+        ("text", "Sent to the approver."),
+        ("voice", "audio/ogg"),
+    ]
+    assert gate.acked == [1, 2]
+    assert [call[0] for call in tts.calls] == ["Sent to the approver."]  # read-back's was dropped
+    assert "voice note skipped: superseded" in caplog.text
+
+
+# ----- the same row is never sent twice ------------------------------------------------------
+
+
+async def test_a_read_that_started_before_an_ack_landed_does_not_send_the_row_again():
+    """tick() reads X, X's delivery acks it and finishes, then the stale read returns X."""
+
+    class RacyGate(FakeGate):
+        def __init__(self) -> None:
+            super().__init__()
+            self.acked_now = asyncio.Event()
+            self.stale_read = False
+
+        async def ack(self, ids: list[int]) -> None:
+            await super().ack(ids)
+            self.acked_now.set()
+
+        async def outbox(self) -> list[dict]:
+            rows = await super().outbox()  # read before the ack
+            if self.stale_read:
+                await self.acked_now.wait()  # the ack lands while this read is in flight
+                for _ in range(20):
+                    await asyncio.sleep(0)  # and the delivery finishes
+            return rows
+
+    gate, channel = RacyGate(), FakeChannel()
+    outbox = Outbox(gate, channel)
+    channel_gate = asyncio.Event()
+    real_send = channel.send_text
+
+    async def slow_send(number: str, body: str) -> None:
+        await channel_gate.wait()
+        await real_send(number, body)
+
+    channel.send_text = slow_send
+    gate.rows = [row(1, PARENT, "pay now")]
+    await outbox.tick(wait=False)  # delivery of row 1 starts and waits on the send
+    await settle()
+    gate.stale_read = True
+    second = asyncio.ensure_future(outbox.tick(wait=False))  # reads row 1, not yet acked
+    await settle()
+    channel_gate.set()  # row 1 is sent and acked; its delivery ends
+    await second
+    await outbox.drain()
+    assert channel.texts(PARENT) == ["pay now"]
+    assert gate.acked == [1]
+
+
+async def test_recent_acks_are_bounded_by_count_and_age():
+    from ordr.bot import outbox as outbox_module
+
+    now = [0.0]
+    gate, channel = FakeGate(), FakeChannel()
+    outbox = Outbox(gate, channel, clock_fn=lambda: now[0])
+    gate.rows = [row(i, PARENT, f"m{i}") for i in range(outbox_module.RECENT_ACKS + 10)]
+    await outbox.tick()
+    await outbox.tick()  # trims to the bound
+    assert len(outbox._acked) == outbox_module.RECENT_ACKS
+    now[0] = outbox_module.RECENT_ACK_SECONDS + 1
+    await outbox.tick()
+    assert len(outbox._acked) == 0
 
 
 # ----- failures ------------------------------------------------------------------------------
