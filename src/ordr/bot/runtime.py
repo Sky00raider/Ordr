@@ -88,6 +88,7 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         stt=stt,
         tts=tts,
         photos=photos,
+        home_page_url=settings.home_page_url,
     )
     return Runtime(
         pipeline=pipeline,

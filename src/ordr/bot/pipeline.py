@@ -48,6 +48,7 @@ from ordr.bot.lanes import Lanes, lanes_for, showing
 from ordr.bot.llm import Routed, reorder_note
 from ordr.bot.photos import PhotoShelf
 from ordr.bot.seen import SeenStore
+from ordr.bot.settings import safe_home_url
 from ordr.bot.speech import (
     MAX_AUDIO_BYTES,
     MAX_AUDIO_SECONDS,
@@ -101,9 +102,11 @@ class Pipeline:
         clock: OrderClock | None = None,
         lanes: Lanes | None = None,
         photos: PhotoShelf | None = None,
+        home_page_url: str = "",
     ) -> None:
         self.seen = seen
         self.photos = photos if photos is not None else PhotoShelf()
+        self.home_page_url = safe_home_url(home_page_url)
         self.gate = gate
         self.channel = channel
         self.llm = llm
@@ -157,6 +160,8 @@ class Pipeline:
                 await self._ask(number, "join", _lang(member))
             elif texts.is_help(inc.text):
                 await self._help(number, member["role"], _lang(member), _speak(member))
+            elif texts.is_share(inc.text):
+                await self._share(number, member["role"], _lang(member), _speak(member))
             elif kind is not None:
                 await self._ask(number, kind, _lang(member), _speak(member))
             elif member["role"] == "kid":
@@ -313,6 +318,9 @@ class Pipeline:
             if texts.is_help(text):
                 await self._help(number, "parent", lang, speak)
                 return
+            if texts.is_share(text):
+                await self._share(number, "parent", lang, speak)
+                return
         else:
             text = (inc.text or "").strip()
             if not text:
@@ -368,6 +376,15 @@ class Pipeline:
         """Every command for this role, code-written. Spoken too for a voice-on asker."""
         table = texts.HELP_APPROVER if role == "kid" else texts.HELP_ASKER
         await self._say(number, texts.pick(table, lang), lang=lang, speak=speak and role != "kid")
+
+    async def _share(self, number: str, role: str, lang: str, speak: bool) -> None:
+        """Home page link to share Ordr, code-written. No rewards (PRD v1.5 s. 9E)."""
+        await self._say(
+            number,
+            texts.share_text(lang, self.home_page_url),
+            lang=lang,
+            speak=speak and role != "kid",
+        )
 
     async def _reorder(
         self, number: str, text: str, lang: str, *, exact: bool, speak: bool = False

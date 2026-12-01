@@ -72,6 +72,36 @@ HELP_WORDS = frozenset(
         "ಏನು ಮಾಡಬಹುದು",
     }
 )
+# "share" / "invite a friend" (PRD v1.5 s. 9E): code-written home page link, no rewards.
+SHARE_WORDS = frozenset(
+    {
+        "share",
+        "share ordr",
+        "invite",
+        "invite a friend",
+        "invite friend",
+        "invite friends",
+        "refer",
+        "refer a friend",
+        "share link",
+        # TODO(Farzin): check Kannada share phrases
+        "ಹಂಚಿಕೊಳ್ಳಿ",
+        "ಸ್ನೇಹಿತರನ್ನು ಆಹ್ವಾನಿಸಿ",
+    }
+)
+SHARE_WITH_LINK = {
+    "en": "Share Ordr with family or friends so they can order groceries by voice with family "
+    "approval:\n{url}",
+    # TODO(Farzin): check Kannada share message
+    "kn": "ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್ ಮಾಡಲು Ordr ಅನ್ನು ಹಂಚಿಕೊಳ್ಳಿ:\n{url}",
+}
+SHARE_NO_LINK = {
+    "en": "Ordr lets families order groceries by voice with one-tap family approval. Ask the "
+    "person who set up Ordr for the home page link to share.",
+    # TODO(Farzin): check Kannada share fallback message
+    "kn": "ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್ ಮಾಡಲು Ordr ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಹಂಚಿಕೊಳ್ಳಲು "
+    "ಮುಖಪುಟದ ಲಿಂಕ್‌ಗಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
+}
 VOICE_SOON = {
     "en": "Voice notes are coming next. For now, please type your order.",
     "kn": "ಧ್ವನಿ ಸಂದೇಶ ಮುಂದಿನ ಹಂತದಲ್ಲಿ ಬರುತ್ತದೆ. ಈಗ ದಯವಿಟ್ಟು ಆರ್ಡರ್ ಟೈಪ್ ಮಾಡಿ.",
@@ -349,6 +379,20 @@ def is_help(text: str | None) -> bool:
     if text is None:
         return False
     return " ".join(_reorder_words(text).lower().split()) in HELP_WORDS
+
+
+def is_share(text: str | None) -> bool:
+    """True for "share", "invite a friend" and the Kannada phrases (PRD v1.5 s. 9E)."""
+    if text is None:
+        return False
+    return " ".join(_reorder_words(text).lower().split()) in SHARE_WORDS
+
+
+def share_text(lang: str, home_url: str) -> str:
+    """Code-written share message with the home page link (or a fallback if unset). No rewards."""
+    if home_url:
+        return pick(SHARE_WITH_LINK, lang).format(url=home_url)
+    return pick(SHARE_NO_LINK, lang)
 
 
 def ask_kind(text: str | None) -> str | None:
