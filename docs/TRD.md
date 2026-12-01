@@ -71,8 +71,8 @@ Until N7 is ready, Arya works against a fake gate that returns fixed responses i
 | Validation | Pydantic 2 | Strict inputs | None | Run |
 | WhatsApp | Meta Cloud API test number | Real WhatsApp buttons | Twilio sandbox, then Telegram | To verify. 90 min limit |
 | LLM | Claude Opus 5.5 (`claude-opus-5-5`), official `anthropic` SDK | Strong tool use and language handling | Set by `LLM_MODEL` | **Needs API credit.** Not covered by Claude Pro |
-| Speech-to-text | Sarvam `saaras:v4`, `kn-IN` and `en-IN` | Docs list Kannada, code-mix and OGG/Opus input | Whisper or Google Cloud | Docs checked, quality not tested |
-| Text-to-speech | Sarvam `bulbul:v4-flash`, `kn-IN` | Docs list Kannada and Opus output | Text only; ElevenLabs later | Docs checked, quality not tested |
+| Speech-to-text | ElevenLabs Scribe (default); Sarvam `saaras:v4`, `kn-IN` and `en-IN` (fallback) | Both list Kannada | The other provider | Quality not tested on our notes |
+| Text-to-speech | ElevenLabs, a Kannada-capable model (default); Sarvam `bulbul:v4-flash`, `kn-IN` (fallback) | Both list Kannada | The other provider, then text only | Quality not tested on our notes |
 | Audio convert | `imageio-ffmpeg` | WhatsApp voice messages need OGG with Opus | Send as plain audio | To verify |
 | Tunnel | Cloudflare quick tunnel | No account needed. No uptime guarantee; URL changes on restart | ngrok | Docs checked |
 | Tests, lint, CI | pytest, ruff, GitHub Actions | Already set up | None | Passing |
