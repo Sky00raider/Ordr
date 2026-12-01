@@ -56,16 +56,17 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Who | Task | Status |
 |---|---|---|
 | Niranjan | ElevenLabs key and voice IDs, one real TTS call to check OGG output | In progress |
-| Niranjan | One-command start and reset: `python -m ordr.start [--reset]` | In progress |
+| Niranjan | One-command start and reset: `python -m ordr.start [--reset]` (household from gitignored `household.local.json`) | Merged (#47) |
 | Niranjan | Home page (8008, may be tunnelled) and judge screen (8007, local only). PRD section 9A | In progress |
-| Niranjan | One tap when asker = approver (Phase 2), team Anthropic key with a spending limit, all merges | To do |
+| Niranjan | One tap when the approver's own AI orders (Phase 2) | In progress |
+| Niranjan | Team Anthropic key with a spending limit, all merges | To do |
 | Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | Merged (#45). Live test next |
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
 | Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku vs current model | To do |
 | Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |
 | Farzin | 20+ voice notes with consent and `expected.json` (Drive, never git), Kannada wording check, demo script (`docs/demo-script.md`) | To do |
 
-**Rules today:** pull main first, one branch and PR per task, never push to main, only Niranjan merges. Every change to scope or decisions goes into `docs/PRD-v1.5-changes.md` in the same PR.
+**Rules today:** every Claude window works in its own git worktree (`git worktree add ../Whackiest-<task> -b <task> origin/main`), never in a shared folder. Pull main first, one branch and PR per task, never push to main, only Niranjan merges. Every change to scope or decisions goes into `docs/PRD-v1.5-changes.md` in the same PR.
 
 ## How we work
 - **One pull request per row.** Small, reviewed and merged the same day. Niranjan reviews Arya's and Joel's. Arya reviews Niranjan's.
