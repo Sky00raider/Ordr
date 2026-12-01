@@ -6,6 +6,7 @@ so unknown names are ignored.
 """
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -50,6 +51,8 @@ class BotSettings(BaseSettings):
     # The store app's cart page, the same STORE_APP_URL the gate uses. On Telegram, an https one
     # also becomes a Mini App button under "Open in store" messages. A link only, never a press
     store_app_url: str = ""
+    # Ordr's home page link, sent when a member says "share" or "invite a friend" (PRD v1.5 s. 9E).
+    home_page_url: str = ""
 
     # The bot's model: gemini (default) or claude. Only that provider's key is needed. No backup
     llm_provider: str = "gemini"
@@ -65,6 +68,19 @@ class BotSettings(BaseSettings):
     elevenlabs_tts_model: str = "eleven_v3"  # text-to-speech model id (PRD v1.5 11D)
     stt_api_key: str = ""  # Sarvam
     tts_api_key: str = ""  # Sarvam. Empty: STT_API_KEY is used
+
+
+def safe_home_url(value: str) -> str:
+    """Usable http/https home page link (no spaces, no credentials, <= 200 chars), else ""."""
+    url = value.strip()
+    if not url or len(url) > 200 or any(c.isspace() for c in url):
+        return ""
+    parts = urlsplit(url)
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return ""
+    if parts.username or parts.password:
+        return ""
+    return url
 
 
 def speech_provider(value: str, name: str) -> str:
