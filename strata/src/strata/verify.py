@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import re
+import sys
+
 from strata.claims import extract_claims
 from strata.types import Claim, RepoFacts, VerifiedClaim
 
@@ -39,15 +42,45 @@ SHELL_BUILTINS = frozenset(
 IGNORED_PATHS = frozenset({"README.md", "PROBLEM.md"})
 
 
+def _repo_modules(facts: RepoFacts) -> set[str]:
+    """Every module `python -m` can run from this repo: `src/pkg/mod.py` -> `pkg.mod`,
+    `src/pkg/__main__.py` -> `pkg`, and the same for top-level packages without `src/`."""
+    mods: set[str] = set()
+    for f in facts.files:
+        if not f.endswith(".py"):
+            continue
+        rel = f[4:] if f.startswith("src/") else f
+        parts = rel[:-3].split("/")
+        if parts[-1] == "__main__":
+            parts = parts[:-1]
+        elif parts[-1] == "__init__":
+            continue
+        if parts and all(p.isidentifier() for p in parts):
+            mods.add(".".join(parts))
+    return mods
+
+
 def _known_scripts(facts: RepoFacts) -> set[str]:
     scripts = set(facts.cli_scripts) | set(facts.test_commands)
     scripts.update(f"make {t}" for t in facts.make_targets)
     scripts.update(f"npm run {s}" for s in facts.npm_scripts)
-    for ep in facts.entrypoints:
-        if ep.endswith("/__main__.py") and ep.startswith("src/"):
-            mod = ep[4 : -len("/__main__.py")].replace("/", ".")
-            scripts.add(f"python -m {mod}")
+    for mod in _repo_modules(facts):
+        scripts.add(f"python -m {mod}")
     return scripts
+
+
+_PY_M = re.compile(r"^python3?\s+-m\s+([A-Za-z_][\w.]*)")
+
+
+def _outside_module(token: str, facts: RepoFacts) -> bool:
+    """`python -m X` where X is Python's own (venv, pip, http.server) or an installed
+    dependency (pytest, uvicorn): not a repo claim, so it is not checked."""
+    m = _PY_M.match(token)
+    if not m:
+        return False
+    top = m.group(1).split(".")[0]
+    deps = {d.lower().replace("-", "_") for d in facts.dependencies.get("python", [])}
+    return top in sys.stdlib_module_names or top in {"pip", "pytest"} or top.lower() in deps
 
 
 def _verify_one(claim: Claim, facts: RepoFacts, scripts: set[str]) -> VerifiedClaim:
@@ -83,6 +116,11 @@ def _verify_one(claim: Claim, facts: RepoFacts, scripts: set[str]) -> VerifiedCl
 
     if claim.kind == "script":
         head = token.split()[0]
+        m = _PY_M.match(token)
+        if m and f"python -m {m.group(1)}" in scripts:
+            return VerifiedClaim(claim=claim, status="supported", source=f"python -m {m.group(1)}")
+        if _outside_module(token, facts):
+            return VerifiedClaim(claim=claim, status="unknown")
         if token in scripts:
             return VerifiedClaim(
                 claim=claim,

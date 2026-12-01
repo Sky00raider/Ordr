@@ -51,6 +51,7 @@ def test_audit_computes_commit_honesty_when_rules_decide(make_git_repo, commit_f
         return None
 
     monkeypatch.setattr(audit_mod, "classify_files_by_rules", fake_rules)
+    monkeypatch.setattr(audit_mod, "MIN_DECIDED", 3)
     report = audit_repo(str(repo))
     assert report.facts_only is False
     assert report.decided_commits == 3
@@ -58,6 +59,13 @@ def test_audit_computes_commit_honesty_when_rules_decide(make_git_repo, commit_f
     assert report.trust_score == round(70 * 1.0 + 30 * (2 / 3))
     assert len(report.honesty_mismatches) == 1
     assert report.honesty_mismatches[0]["expected"] == "checkpoint"
+
+    # Below the minimum (default 5), honesty is reported but does not move the score.
+    monkeypatch.setattr(audit_mod, "MIN_DECIDED", 5)
+    report = audit_repo(str(repo))
+    assert report.facts_only is True
+    assert report.trust_score == 100
+    assert report.honesty is not None and report.decided_commits == 3
 
 
 def test_audit_remote_file_url_bare_clone_and_cleanup(make_git_repo, commit_file):

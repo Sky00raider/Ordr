@@ -80,3 +80,54 @@ def test_find_drift_identifies_deleted_path_and_removed_env(make_git_repo, commi
     assert by_tok["src/old.py"].sha == del_sha
     assert by_tok["src/old.py"].note == "deleted"
     assert by_tok["OLD_ENV"].sha == env_sha
+
+
+def test_python_m_resolves_repo_modules_and_skips_stdlib(make_git_repo, commit_file):
+    # Found on Ordr: `python -m ordr.demo` (src/ordr/demo.py) and `python -m venv` were both
+    # reported Missing, which gave Ordr a 0/100 Trust Score.
+    repo = make_git_repo("pym")
+    commit_file(repo, "src/app/__init__.py", "", "whack: pkg")
+    commit_file(repo, "src/app/demo.py", "print(1)\n", "whack: demo")
+    commit_file(repo, "src/app/__main__.py", "print(2)\n", "whack: main")
+    md = (
+        "```bash\n"
+        "python -m venv .venv\n"
+        "python -m app.demo\n"
+        "python -m app\n"
+        "python -m app.gone\n"
+        "```\n"
+    )
+    supported, missing, unknown, _ = verify_markdown(md, extract_facts(repo))
+    sup = {v.claim.raw_token.split()[2] for v in supported}
+    mis = {v.claim.raw_token.split()[2] for v in missing}
+    unk = {v.claim.raw_token for v in unknown}
+    assert {"app.demo", "app"} <= sup
+    assert mis == {"app.gone"}
+    assert any(t.startswith("python -m venv") for t in unk)
+
+
+def test_drift_blames_the_removal_not_the_addition(make_git_repo, commit_file):
+    # Found on Ordr: blame pointed at the commit that ADDED the token.
+    repo = make_git_repo("addrm")
+    commit_file(repo, ".env.example", "KEEP=1\n", "blueprint: env")
+    commit_file(repo, ".env.example", "KEEP=1\nTEMP_KEY=1\n", "whack: add temp key")
+    rm_sha = commit_file(repo, ".env.example", "KEEP=1\n", "blueprint: drop temp key")
+    commit_file(repo, ".env.example", "KEEP=2\n", "tune: unrelated later change")
+    commit_file(repo, "README.md", "Set `TEMP_KEY`.\n", "scribble: stale docs")
+    _s, missing, _u, _r = verify_markdown(
+        (repo / "README.md").read_text(encoding="utf-8"), extract_facts(repo)
+    )
+    drift = find_drift(repo, next(v.claim for v in missing if v.claim.raw_token == "TEMP_KEY"))
+    assert drift.sha == rm_sha
+    assert drift.note == "removed"
+
+
+def test_drift_never_blames_an_addition_when_no_removal_exists(make_git_repo, commit_file):
+    repo = make_git_repo("addonly")
+    commit_file(repo, "src/x.py", "FOO_ONLY_ADDED = 1\n", "whack: add")
+    commit_file(repo, "README.md", "Set `BAR_NEVER_EXISTED`.\n", "scribble: docs")
+    _s, missing, _u, _r = verify_markdown(
+        (repo / "README.md").read_text(encoding="utf-8"), extract_facts(repo)
+    )
+    drift = find_drift(repo, missing[0].claim)
+    assert drift.sha in (None, "")

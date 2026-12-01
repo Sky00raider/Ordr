@@ -24,6 +24,20 @@ def _parse_log_line(output: str, token: str) -> DriftResult | None:
     return None
 
 
+def _removed_in(repo: Path, sha: str, token: str) -> bool:
+    """True if commit `sha` took away more lines with `token` than it added (docs excluded)."""
+    proc = run_git(repo, "show", sha, "--format=", "--unified=0", "--", ".", ":!*.md", timeout=15.0)
+    minus = plus = 0
+    for line in proc.stdout.splitlines():
+        if token not in line:
+            continue
+        if line.startswith("-") and not line.startswith("---"):
+            minus += 1
+        elif line.startswith("+") and not line.startswith("+++"):
+            plus += 1
+    return minus > plus
+
+
 def find_drift(repo: Path, claim: Claim) -> DriftResult:
     """Find the commit that deleted, renamed, or changed a Missing claim token."""
     token = claim.raw_token
@@ -48,23 +62,26 @@ def find_drift(repo: Path, claim: Claim) -> DriftResult:
             except GitError:
                 pass
     else:
+        # `git log -S` lists every commit where the token's count changed, including the one
+        # that ADDED it. Blame only a commit whose own diff removed more than it added.
         try:
             proc = run_git(
                 repo,
                 "log",
-                "-1",
+                "-10",
                 f"-S{token}",
                 "--format=%h|%an|%ad|%s",
                 "--date=short",
                 "--",
                 ".",
-                ":!README.md",
+                ":!*.md",
                 timeout=15.0,
             )
-            found = _parse_log_line(proc.stdout, token)
-            if found is not None:
-                found.note = "changed in history"
-                return found
+            for line in proc.stdout.splitlines():
+                found = _parse_log_line(line, token)
+                if found is not None and _removed_in(repo, found.sha, token):
+                    found.note = "removed"
+                    return found
         except GitError:
             pass
 
