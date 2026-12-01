@@ -192,6 +192,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 
 ## 11A. Parked ideas (not in this build)
 - **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
+- **Daily items subscription** (1 Dec): approver sets standing orders such as milk 1 L daily. Parked: BBdaily, Country Delight and Milkbasket already do this, while Zepto, Blinkit and Instamart do not. Daily milk (about Rs 55) is under the store's Rs 99 minimum. Orders that go through without a tap break the per-order approval model. Roadmap line for the pitch: "standing approvals for daily items, with a daily cap". Smaller version if wanted: a "daily nudge" that asks the asker each morning "Need milk and eggs today?" (Yes / Not today). Yes builds a normal order from their usual items and sends a normal approver card.
 
 - **More than one approver** (1 Dec, after the payment page if time, else roadmap): up to 2 approvers, each with their own store account, cart and caps, same household address. The asker picks with a tap when confirming, or "Send to {other} instead" at the reminder. Every check stays per approver. Needs table changes (Niranjan).
 
