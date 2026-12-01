@@ -348,6 +348,17 @@ async def test_the_reorder_route_answers_an_asker_and_refuses_anyone_else(live):
         assert other.json() == {"ok": False, "code": "not_found"}
 
 
+async def test_the_where_route_answers_an_asker_and_refuses_anyone_else(live):
+    """ "Where is my order" (PRD v1.5 s. 9C). The token guards it like every internal route."""
+    denied = await live.call("POST", "/internal/where", number=PARENT, token="x" * 40)
+    assert denied.status_code == 403
+    mine = await live.call("POST", "/internal/where", number=PARENT)
+    assert mine.json() == {"ok": True, "code": "none"}  # no paid order yet
+    for number in (KID, STRANGER):
+        other = await live.call("POST", "/internal/where", number=number)
+        assert other.json() == {"ok": False, "code": "not_found"}
+
+
 async def test_mcp_refuses_a_wrong_token_the_kids_number_and_strangers(live):
     await live.tool("search_products", {"query": "atta"})
     for token, number in [

@@ -67,6 +67,14 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   store cart is seen empty or 30 minutes pass, and the handed-off cart counts as the
   approver's own, so the next order asks before replacing it.
 
+- Delivery tracking (PRD v1.5 s. 9C): read only. `sweep_delivery` reads the store's stage for
+  PAID orders paid in the last TRACK_WINDOW and sends each new stage once: the asker's update
+  (voice note if voice is on) and a short line to the approver; a self-order gets one message,
+  to the approver. The stage sent is an audit row in the same transaction, so a restart never
+  repeats one. PLACED is recorded but not sent: the receipt already said "confirmed". Tracking
+  ends at DELIVERED or after TRACK_WINDOW. `where_is` answers "where is my order" for the bot,
+  never the model. Neither calls checkout or a cart tool, nor changes a mandate.
+
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
 """
@@ -112,8 +120,10 @@ from ordr.gate.messages import (
 )
 from ordr.gate.service import Gate, GateError, asker_label, caller_for, compare_cart
 from ordr.gate.store_client import (
+    DELIVERY_STAGES,
     PENDING_PAYMENT,
     UPI,
+    Delivery,
     PaymentStatus,
     Placed,
     StoreOrder,
@@ -127,6 +137,9 @@ log = logging.getLogger(__name__)
 # The store fails unpaid UPI orders after 5 minutes (our assumption, PRD section 7). The extra
 # 30 s lets it do that before we ask.
 PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
+# Delivery tracking stops this long after payment, even if the store never says DELIVERED.
+TRACK_WINDOW = timedelta(hours=3)
+TRACK_NAMES = 2  # item names in a tracking message; the rest are counted
 
 # A tap-choice question, as for the model's text questions (bot `clip_question`).
 MAX_QUESTION = 300
@@ -1758,6 +1771,100 @@ class Actions:
             append_audit(conn, row["household_id"], mandate_id, "approver_reminded", {}, now)
         return True
 
+    # ----- delivery tracking (PRD v1.5 s. 9C) ------------------------------------------
+
+    async def where_is(self, number: str) -> dict[str, Any]:
+        """ "Where is my order" from an asker. The bot calls this for the fixed words, never
+        the model. The answer goes to the outbox: the stage of this asker's latest order paid
+        within TRACK_WINDOW, read from the store now, or "no order on the way". Read only."""
+        try:
+            member = gdb.member_for_number(self.db.conn(), number)
+            if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+                return _result("not_found")
+            me = member["member_id"]
+            row = gdb.latest_paid(self.db.conn(), me, self._now(), TRACK_WINDOW)
+            kind, body, code = "track_none", {}, "none"
+            if row is not None:
+                try:
+                    delivery = await self._delivery(row)
+                    kind, body, code = "delivery_status", _track_body(row, delivery), "status"
+                except StoreUnavailable as exc:
+                    log.warning("delivery status unclear: %s", exc)
+                    kind, body, code = "track_unknown", {}, "unknown"
+            with self.db.tx() as conn:
+                if not gdb.is_active(gdb.get_member(conn, me)):  # removed meanwhile
+                    return _result("not_found")
+                gdb.enqueue_to(conn, me, kind, body)
+            return {"ok": True, "code": code}
+        except Exception as exc:  # no details: they could hold a number
+            log.error("where is my order failed: %s", type(exc).__name__)
+            return _result("error")
+
+    async def sweep_delivery(self) -> list[str]:
+        """Send each new delivery stage once. Run every few seconds. One order's failure never
+        stops the rest. Returns the mandates that moved on."""
+        due = gdb.tracking_due(self.db.conn(), self._now(), TRACK_WINDOW)
+        moved: list[str] = []
+        for row in due:
+            try:
+                if self._new_stage(row["id"], await self._delivery(row)):
+                    moved.append(row["id"])
+            except StoreUnavailable as exc:
+                log.warning("delivery status unclear: %s", exc)
+            except Exception as exc:  # no details: they could hold a label
+                log.error("delivery sweep failed: %s", type(exc).__name__)
+        return moved
+
+    async def _delivery(self, row: sqlite3.Row) -> Delivery:
+        """The store's stage for this mandate's order, at the order's own address."""
+        address_id = json.loads(row["cart_json"])["address_id"]
+        return await self.store.delivery_status(row["order_id"], address_id)
+
+    def _new_stage(self, mandate_id: str, delivery: Delivery) -> bool:
+        """One transaction: the audit row for the stage and its messages, or nothing if this
+        stage (or a later one) was already sent. A stage never goes back."""
+        now = self._now()
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row is None or row["state"] != State.PAID.value:
+                return False
+            last = gdb.last_delivery_stage(conn, mandate_id)
+            if last in DELIVERY_STAGES and DELIVERY_STAGES.index(last) >= delivery.rank:
+                return False
+            household_id = row["household_id"]
+            append_audit(
+                conn,
+                household_id,
+                mandate_id,
+                gdb.DELIVERY_EVENT,
+                {
+                    "stage": delivery.stage,
+                    "minutes_left": delivery.minutes_left,
+                    "order_id": row["order_id"],
+                },
+                now,
+            )
+            if delivery.stage == DELIVERY_STAGES[0]:
+                return True  # PLACED: the receipt already said the order is confirmed
+            body = _track_body(row, delivery)
+            approver = gdb.approver_of(conn, household_id)
+            asker = gdb.get_member(conn, row["asker_id"])
+            if gdb.is_self_order(conn, mandate_id):
+                if gdb.is_active(approver):
+                    gdb.enqueue_to(conn, approver["member_id"], "delivery_status", body)
+                return True
+            if gdb.is_active(asker):
+                gdb.enqueue_to(conn, asker["member_id"], "delivery_status", body)
+            if gdb.is_active(approver) and asker is not None:
+                line = {
+                    "mandate_id": mandate_id,
+                    "stage": delivery.stage,
+                    "minutes_left": delivery.minutes_left,
+                    "asker_label": asker["label"],
+                }
+                gdb.enqueue_to(conn, approver["member_id"], "delivery_line", line)
+        return True
+
     # ----- reorder (PRD v1.5 s. 7) -----------------------------------------------------
 
     async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
@@ -1843,6 +1950,19 @@ def _card(row: sqlite3.Row) -> dict[str, Any]:
         "max_total_paise": quote["max_total_paise"],
         "address_text": json.loads(row["cart_json"])["address_text"],
         "is_duplicate": bool(row["is_duplicate"]),
+    }
+
+
+def _track_body(row: sqlite3.Row, delivery: Delivery) -> dict[str, Any]:
+    """A tracking message's payload: the store's stage and minutes, and item names from the
+    saved quote (store data, checked against the store order before PAID). Never the model."""
+    lines = json.loads(row["quote_json"])["lines"]
+    return {
+        "mandate_id": row["id"],
+        "stage": delivery.stage,
+        "minutes_left": delivery.minutes_left,
+        "items": [str(line["name"]) for line in lines[:TRACK_NAMES]],
+        "more": max(0, len(lines) - TRACK_NAMES),
     }
 
 

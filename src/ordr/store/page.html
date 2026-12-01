@@ -850,10 +850,22 @@ function viewOrders() {
           tile('basket', 'sm'),
           h('div', {class: 'grow'}, h('h3', {}, o.order_id),
             h('p', {class: 'muted'}, o.item_count + (o.item_count === 1 ? ' item' : ' items') + ' · ' + rs(o.total_paise) + ' · ' + timeOf(o.created_at))),
-          h('span', {class: 'pill ' + o.status}, STATUS[o.status] || o.status))))));
+          h('span', {class: 'pill ' + o.status}, (o.status === 'CONFIRMED' && STAGE_PILL[o.stage]) || STATUS[o.status] || o.status))))));
     } catch (e) { /* live dot */ }
   });
   return root;
+}
+// Delivery stages (PRD v1.5 s. 9C). Demo speed: nothing is really delivered.
+const STAGES = [['PACKED', 'Packed'], ['OUT_FOR_DELIVERY', 'Out for delivery'], ['DELIVERED', 'Delivered']];
+const STAGE_PILL = {PLACED: 'Preparing', PACKED: 'Packed', OUT_FOR_DELIVERY: 'On the way', DELIVERED: 'Delivered'};
+function deliverySteps(o, step) {
+  if (o.status !== 'CONFIRMED') return [];
+  const at = STAGES.findIndex(([k]) => k === o.stage);
+  return STAGES.map(([k, title], i) => {
+    if (i < at || (i === at && k === 'DELIVERED')) return step('done', title, 'Demo delivery', 'u-check');
+    if (i === at) return step('now', title, k === 'OUT_FOR_DELIVERY' && o.minutes_left ? 'About ' + o.minutes_left + ' min left' : 'Now');
+    return step('', title, i === at + 1 ? 'Next' : 'Later');
+  });
 }
 function viewOrder(id) {
   const root = h('div', {}, skeletons(2));
@@ -887,11 +899,12 @@ function viewOrder(id) {
       root.replaceChildren(
         h('div', {class: 'card hero ' + o.status}, h('div', {class: 'ring'},
           icon(o.status === 'CONFIRMED' ? 'u-check' : o.status === 'FAILED' ? 'u-x' : 'u-clock')),
-          h('h2', {}, STATUS[o.status] || o.status), h('p', {class: 'muted'}, o.order_id + ' · placed ' + timeOf(o.created_at))),
+          h('h2', {}, (o.status === 'CONFIRMED' && o.stage === 'DELIVERED') ? 'Delivered' : STATUS[o.status] || o.status), h('p', {class: 'muted'}, o.order_id + ' · placed ' + timeOf(o.created_at))),
         h('div', {class: 'card'}, h('ol', {class: 'steps'},
           step('done', 'Order placed', timeOf(o.created_at), 'u-check'), payStep,
-          o.status === 'CONFIRMED' ? step('done', 'Confirmed by the store', 'Demo order: nothing is delivered', 'u-check')
-            : step(o.status === 'FAILED' ? 'bad' : '', 'Confirmed by the store', o.status === 'FAILED' ? 'Cancelled' : 'After payment', o.status === 'FAILED' ? 'u-x' : null))),
+          o.status === 'CONFIRMED' ? step('done', 'Confirmed by the store', timeOf(o.updated_at), 'u-check')
+            : step(o.status === 'FAILED' ? 'bad' : '', 'Confirmed by the store', o.status === 'FAILED' ? 'Cancelled' : 'After payment', o.status === 'FAILED' ? 'u-x' : null),
+          ...deliverySteps(o, step))),
         lines, bill,
         h('div', {class: 'card addr'}, icon('u-pin'), h('div', {}, h('h3', {}, 'Delivering to'), h('p', {class: 'muted'}, o.address))));
     } catch (e) { /* live dot */ }

@@ -85,6 +85,19 @@ def payload(kind: str, **more) -> dict:
         "handoff_cancelled": {"mandate_id": "m1"},
         "handoff_failed": {"mandate_id": "m1"},
         "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
+        "delivery_status": {
+            "mandate_id": "m1",
+            "stage": "OUT_FOR_DELIVERY",
+            "minutes_left": 6,
+            "items": ["Ashirvaad Atta", "Nandini Toned Milk"],
+            "more": 3,
+        },
+        "delivery_line": {
+            "mandate_id": "m1",
+            "stage": "PACKED",
+            "minutes_left": None,
+            "asker_label": "Amma",
+        },
         "add_refused": {"why": "over_cap_order", "cap_paise": 150000},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}

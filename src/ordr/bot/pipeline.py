@@ -20,6 +20,8 @@ Order of work for every message, no exceptions:
    paid order and searches it again. The whole message was the phrase and every item is back:
    the gate orders it, no model. Otherwise (an item missing, or more words such as "but no
    sugar") the model gets the gate's answer as a note with the asker's full text.
+8. "Where is my order" from an asker (typed or heard, PRD v1.5 s. 9C): the gate reads the store
+   and answers through its outbox. Never the model.
 
 Sending (PRD v1.5 s. 11D): every reply goes text first, in that person's lane (`lanes.py`).
 A voice-on asker's voice note is made and sent after it in the background, so the person can tap
@@ -281,6 +283,9 @@ class Pipeline:
         if texts.is_greeting(text):
             await self._say(number, texts.pick(texts.WELCOME_ASKER, lang), lang=lang, speak=speak)
             return
+        if texts.is_track(text):
+            await self._where(number, lang, speak=speak)
+            return
         trace = current()
         if trace is not None:  # the order's clock starts when the message came in
             self.clock.start(number, "voice" if inc.audio_id or inc.audio else "text", trace.start)
@@ -324,6 +329,16 @@ class Pipeline:
                 self.llm.track(number, mandate_id)
             return
         await self._say(number, texts.prepare_failed(code, lang), lang=lang, speak=speak)
+
+    async def _where(self, number: str, lang: str, speak: bool = False) -> None:
+        """ "Where is my order". The gate writes the answer into its outbox, from store data."""
+        try:
+            result = await self.gate.where(number)
+        except GateUnavailable:
+            await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
+            return
+        if not result.get("ok"):
+            await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
 
     async def _transcribe(
         self, inc: Incoming, number: str, lang: str, speak: bool = False

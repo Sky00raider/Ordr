@@ -165,6 +165,9 @@ class FakeGate:
             "mandate_id": MANDATE,
         }
         self.reorder_error = False
+        self.wheres: list[str] = []
+        self.where_result: dict[str, Any] = {"ok": True, "code": "status"}
+        self.where_error = False
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -229,6 +232,13 @@ class FakeGate:
         if self.reorder_error:
             raise GateUnavailable("down")
         return dict(self.reorder_result)
+
+    async def where(self, number: str) -> dict[str, Any]:
+        """ "Where is my order". `where_result` is what the gate answers. Edit per test."""
+        self.wheres.append(number)
+        if self.where_error:
+            raise GateUnavailable("down")
+        return dict(self.where_result)
 
 
 class FakeReplier:

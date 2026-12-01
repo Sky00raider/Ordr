@@ -1482,3 +1482,48 @@ def mark_reminded(conn: sqlite3.Connection, mandate_id: str, now: datetime) -> b
         ).rowcount
         == 1
     )
+
+
+# ----- delivery tracking (PRD v1.5 s. 9C) --------------------------------------------------
+# No new table: the stage sent for each paid order is an audit row, so it survives a restart
+# and the log shows it. Paid time is the "paid" audit row.
+
+DELIVERY_EVENT = "delivery_stage"
+_PAID_AT = (
+    "SELECT mandate_id, MAX(ts) AS ts FROM audit_log WHERE event = 'paid' GROUP BY mandate_id"
+)
+
+
+def tracking_due(conn: sqlite3.Connection, now: datetime, window: timedelta) -> list[sqlite3.Row]:
+    """PAID orders paid within `window` whose DELIVERED stage has not been sent. Oldest first.
+    Anything not PAID (UNPAID, BLOCKED, NEEDS_REVIEW, ...) is never tracked."""
+    return conn.execute(
+        f"SELECT m.*, p.ts AS paid_at FROM mandates m JOIN ({_PAID_AT}) p "  # noqa: S608
+        "ON p.mandate_id = m.id WHERE m.state = ? AND m.order_id IS NOT NULL AND p.ts > ? "
+        "AND NOT EXISTS (SELECT 1 FROM audit_log a WHERE a.mandate_id = m.id "
+        "AND a.event = ? AND json_extract(a.data_json, '$.stage') = 'DELIVERED') "
+        "ORDER BY p.ts, m.rowid",
+        (State.PAID.value, iso(now - window), DELIVERY_EVENT),
+    ).fetchall()
+
+
+def latest_paid(
+    conn: sqlite3.Connection, asker_id: str, now: datetime, window: timedelta
+) -> sqlite3.Row | None:
+    """This asker's most recently paid order, if it was paid within `window`."""
+    return conn.execute(
+        f"SELECT m.*, p.ts AS paid_at FROM mandates m JOIN ({_PAID_AT}) p "  # noqa: S608
+        "ON p.mandate_id = m.id WHERE m.asker_id = ? AND m.state = ? "
+        "AND m.order_id IS NOT NULL AND p.ts > ? ORDER BY p.ts DESC, m.rowid DESC LIMIT 1",
+        (asker_id, State.PAID.value, iso(now - window)),
+    ).fetchone()
+
+
+def last_delivery_stage(conn: sqlite3.Connection, mandate_id: str) -> str | None:
+    """The last stage already sent for this order, or None."""
+    row = conn.execute(
+        "SELECT json_extract(data_json, '$.stage') AS stage FROM audit_log "
+        "WHERE mandate_id = ? AND event = ? ORDER BY seq DESC LIMIT 1",
+        (mandate_id, DELIVERY_EVENT),
+    ).fetchone()
+    return row["stage"] if row is not None else None

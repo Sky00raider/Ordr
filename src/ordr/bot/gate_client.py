@@ -40,6 +40,8 @@ class GateApi(Protocol):
 
     async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]: ...
 
+    async def where(self, number: str) -> dict[str, Any]: ...
+
     async def create_choice(
         self, number: str, question: str, options: list[dict[str, str]]
     ) -> dict[str, Any]: ...
@@ -134,6 +136,15 @@ class HttpGate:
         found = _json(response)
         if not isinstance(found, dict):
             raise GateUnavailable("reorder answer was not usable")
+        return found
+
+    async def where(self, number: str) -> dict[str, Any]:
+        """ "Where is my order" from an asker. The gate reads the store and answers through
+        its outbox. Read only. It asks the store, so the long timeout."""
+        response = await self._request("POST", "/where", number=number, timeout=ACT_TIMEOUT)
+        found = _json(response)
+        if not isinstance(found, dict):
+            raise GateUnavailable("where answer was not usable")
         return found
 
     async def create_choice(

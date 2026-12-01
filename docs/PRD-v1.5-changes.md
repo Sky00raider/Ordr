@@ -134,6 +134,15 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - **Ask any time:** the asker says or types "where is my order" / "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ" (and close variants). Code answers from the store's order status, never the model; voice note if voice is on. No open paid order: says so.
 - **Updates sent automatically:** each stage change for a paid order goes to the asker (voice note if voice is on) and a short line to the approver. Code-written, both languages, from store data. One message per stage, never repeated.
 - Read only: tracking never changes an order and adds no assistant tool (rule 4).
+- **As built (1 Dec):**
+  - The store has a new tool, `get_delivery_status(orderId, addressId)`, shaped like Swiggy's documented one, plus our `stage` and `etaMinutes`. Swiggy documents no stage values, so the four stages and their timing are our assumption. `get_orders` carries the stage in `currentStatus` and `statusMessage`; `status` stays `CONFIRMED`.
+  - `DELIVERY_STAGE_SECONDS` (default 20) sets the time per stage. The minutes left count down from a modelled 8 minutes during `OUT_FOR_DELIVERY`.
+  - `PLACED` is recorded but not sent: the receipt already says the order is confirmed. Updates go for `PACKED`, `OUT_FOR_DELIVERY` and `DELIVERED`. If the gate misses a stage, only the latest is sent. A new minutes value within the same stage is not a new message.
+  - The stage sent is an audit row (`delivery_stage`), so a restart never repeats one. No table change.
+  - Tracking stops at `DELIVERED`, or 3 hours after payment.
+  - Self-orders get one message, to the approver.
+  - "Where is my order" is for askers only and reads their latest order paid in the last 3 hours. The approver gets the usual fixed reply.
+  - Item names in the messages come from the saved quote, which was checked against the store order before `PAID`.
 - Later (depends on the ElevenLabs challenge rules): a phone call to the asker when the order is out for delivery.
 
 ## 9D. After delivery: "Did everything arrive?" and problems (1 Dec, P2, after 9C)
