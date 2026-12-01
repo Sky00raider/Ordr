@@ -29,6 +29,7 @@ T0 = datetime(2026, 11, 24, 10, 0, tzinfo=UTC)
 ATTA = ("sku_sunrise_atta_5kg", "spin_sunrise_atta_5kg")
 MILK = ("sku_nandini_toned_1l", "spin_nandini_toned_1l")
 OIL5 = ("sku_brightfield_oil_5l", "spin_brightfield_oil_5l")
+SALT = ("sku_saltmark_salt_1kg", "spin_saltmark_salt_1kg")
 
 
 def item(ids: tuple[str, str], qty: int = 1) -> dict:
@@ -686,9 +687,9 @@ async def test_a_dropped_out_of_stock_item_aborts(w):
 
 
 async def test_a_cart_under_the_store_minimum_is_not_available(w):
-    await w.search("milk")
+    await w.search("salt")
     with pytest.raises(GateError) as err:
-        await w.prepare(item(MILK))  # Rs 55 plus fees, store minimum is Rs 99
+        await w.prepare(item(SALT))  # Rs 25 plus fees, store minimum is Rs 49
     assert err.value.code == "not_available"
     assert w.open_count() == 0
 

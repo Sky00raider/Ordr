@@ -42,7 +42,9 @@ def place_order() -> str:
 # ----- pages ---------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("path", ["/", "/cart", "/orders", "/orders/IM-100001"])
+@pytest.mark.parametrize(
+    "path", ["/", "/search", "/categories", "/c/dairy", "/cart", "/orders", "/orders/IM-100001"]
+)
 def test_every_page_has_the_banner_and_the_configured_name(client, path):
     page = client.get(path)
     assert page.status_code == 200
@@ -172,6 +174,36 @@ def test_search_filters_and_empty_query_lists_everything(client):
     assert client.get("/api/products", params={"q": "zzzz"}).json() == []
     packs = {v["pack"] for p in milk for v in p["variations"]}
     assert {"500 ml", "1 L"} <= packs
+
+
+def test_categories_list_every_aisle_with_items_in_order(client):
+    cats = client.get("/api/categories").json()
+    assert cats and all(c["count"] > 0 for c in cats)
+    assert {"key", "label", "icon", "count"} <= set(cats[0])
+    assert sum(c["count"] for c in cats) == len(client.get("/api/products").json())
+
+
+def test_products_filter_by_aisle_and_refuse_odd_keys(client):
+    dairy = client.get("/api/products", params={"category": "dairy"}).json()
+    assert dairy and all(p["category"] == "dairy" for p in dairy)
+    assert client.get("/api/products", params={"category": "../x"}).status_code == 400
+    assert client.get("/api/products", params={"category": "nope"}).json() == []
+
+
+def test_products_carry_discount_and_veg_for_the_cards(client):
+    for p in client.get("/api/products").json():
+        assert isinstance(p["veg"], bool)
+        for v in p["variations"]:
+            expected = (v["mrp_paise"] - v["price_paise"]) * 100 // v["mrp_paise"]
+            assert v["discount_pct"] == expected
+
+
+def test_cart_carries_mrp_savings_and_fee_thresholds(client):
+    cart = add(client, MILK["spinId"], 2).json()
+    line = cart["lines"][0]
+    assert line["mrp_paise"] >= line["unit_price_paise"] and line["category"] == "dairy"
+    assert cart["mrp_total_paise"] == line["mrp_paise"] * 2
+    assert cart["free_delivery_from_paise"] > cart["small_cart_under_paise"] > 0
 
 
 def test_orders_and_order_status_follow_the_store(client):

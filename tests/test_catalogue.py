@@ -1,19 +1,47 @@
-"""Checks on Joel's 40-item catalogue.json: made-up brands only, paise, Kannada words, packs."""
+"""Checks on catalogue.json (about 300 products): made-up brands only, paise, aisles, Kannada
+words, packs, and search that ranks the right products first."""
 
+import re
 from pathlib import Path
 
-from ordr.store.catalogue import load_catalogue
+import pytest
+
+from ordr.store.catalogue import CATEGORY_KEYS, load_catalogue
 from ordr.store.state import DemoStore
 
 CATALOGUE_FILE = Path(__file__).parent.parent / "catalogue.json"
+# Real Indian grocery and FMCG brands. Matched as whole words, so "kitchen" is not "itc".
 REAL_BRANDS = frozenset(
-    {"nandini", "amul", "aashirvaad", "tata", "britannia", "fortune", "surf", "swiggy", "zepto"}
-)
+    {
+        "nandini", "amul", "aashirvaad", "tata", "britannia", "fortune", "surf", "swiggy",
+        "zepto", "instamart", "haldiram", "haldirams", "mtr", "parle", "nestle", "dabur",
+        "patanjali", "itc", "colgate", "dettol", "lays", "kurkure", "maggi", "kissan",
+        "saffola", "everest", "mdh", "cadbury", "bournvita", "horlicks", "bru", "nescafe",
+        "himalaya", "dove", "lifebuoy", "harpic", "lizol", "vim", "pampers", "huggies",
+        "pedigree", "whiskas", "kelloggs", "quaker", "maaza", "frooti", "pepsi", "coca",
+        "sunfeast", "bingo", "noice", "milky", "heritage", "hatsun", "akshayakalpa", "id",
+    }
+)  # fmt: skip
+MEDICINE = ("tablet", "capsule", "syrup for", "paracetamol", "antibiotic", "ointment")
 
 
-def test_catalogue_json_has_about_40_items_with_unique_ids_and_paise():
-    items = load_catalogue(CATALOGUE_FILE)
-    assert len(items) >= 40
+@pytest.fixture(scope="module")
+def items():
+    return load_catalogue(CATALOGUE_FILE)
+
+
+@pytest.fixture
+def store(monkeypatch):
+    monkeypatch.setenv("CATALOGUE_PATH", str(CATALOGUE_FILE))
+    return DemoStore()
+
+
+def names(store, query):
+    return [p["displayName"] for p in store.search_products("addr_home", query)["products"]]
+
+
+def test_catalogue_json_has_about_300_items_with_unique_ids_and_paise(items):
+    assert len(items) >= 250
     product_ids = [p["product_id"] for p in items]
     assert len(set(product_ids)) == len(product_ids)
     skus, spins = [], []
@@ -25,26 +53,62 @@ def test_catalogue_json_has_about_40_items_with_unique_ids_and_paise():
             spins.append(v["spin_id"])
             assert isinstance(v["mrp_paise"], int) and v["mrp_paise"] > 0
             assert isinstance(v["price_paise"], int) and 0 < v["price_paise"] <= v["mrp_paise"]
+            assert v["mrp_paise"] % 100 == 0 and v["price_paise"] % 100 == 0
             assert isinstance(v["max_qty"], int) and v["max_qty"] > 0
+            assert isinstance(v["veg"], bool) and isinstance(v["in_stock"], bool)
     assert len(set(skus)) == len(skus)
     assert len(set(spins)) == len(spins)
 
 
-def test_catalogue_json_uses_only_made_up_brands():
-    items = load_catalogue(CATALOGUE_FILE)
+def test_every_product_is_in_a_known_aisle_and_every_aisle_has_items(items):
+    used = {p["category"] for p in items}
+    assert used <= CATEGORY_KEYS
+    assert used == CATEGORY_KEYS
+
+
+def test_catalogue_json_uses_only_made_up_brands(items):
     for p in items:
-        text = f"{p['brand']} {p['name']}".lower()
-        for banned in REAL_BRANDS:
-            assert banned not in text, f"real brand {banned!r} found in {p['name']!r}"
+        words = set(re.split(r"[^a-z]+", f"{p['brand']} {p['name']}".lower()))
+        assert not words & REAL_BRANDS, f"real brand in {p['name']!r}"
 
 
-def test_catalogue_json_has_two_packs_for_staples_and_kannada_keywords(monkeypatch):
-    monkeypatch.setenv("CATALOGUE_PATH", str(CATALOGUE_FILE))
-    store = DemoStore()
+def test_no_medicines(items):
+    for p in items:
+        text = " ".join([p["name"], *p["keywords"]]).lower()
+        assert not any(word in text for word in MEDICINE), p["name"]
+
+
+def test_demo_items_keep_their_ids_and_prices(items):
+    """The demo order and the gate tests use these. The generator must never move them."""
+    by_sku = {v["sku_id"]: v for p in items for v in p["variations"]}
+    assert by_sku["sku_kaveri_toned_1l"]["price_paise"] == 5500
+    assert by_sku["sku_sunrise_atta_5kg"]["price_paise"] == 28500
+    assert by_sku["sku_hamper_1"]["price_paise"] == 199900
+
+
+def test_some_items_are_out_of_stock_for_the_demo(items):
+    assert any(not v["in_stock"] for p in items for v in p["variations"])
+
+
+def test_catalogue_json_has_two_packs_for_staples_and_kannada_keywords(store):
     for query in ("milk", "atta", "rice", "oil", "toor dal"):
         products = store.search_products("addr_home", query)["products"]
         assert products, query
         assert any(len(p["variations"]) >= 2 for p in products), query
-    assert store.search_products("addr_home", "haalu")["products"]
-    assert store.search_products("addr_home", "godhi")["products"]
-    assert store.search_products("addr_home", "mosaru")["products"]
+    for word in ("haalu", "godhi", "mosaru", "eerulli", "akki", "togari", "ಹಾಲು", "ಈರುಳ್ಳಿ"):
+        assert store.search_products("addr_home", word)["products"], word
+
+
+def test_search_matches_word_starts_not_any_substring(store):
+    assert all("oil" in n.lower() or "ghee" in n.lower() for n in names(store, "oil")[:6])
+    assert names(store, "dal")[0].endswith("Dal")
+    assert names(store, "toor dal") == ["Everyday Select Toor Dal"]
+    assert names(store, "eerulli")[0] == "Red Onion"
+
+
+def test_search_puts_the_original_demo_items_first_on_ties(store):
+    assert names(store, "milk")[:2] == ["Kaveri Toned Milk", "Greenmeadow Full Cream Milk"]
+
+
+def test_aisle_words_still_find_the_aisle_when_nothing_else_matches(store):
+    assert names(store, "spices")
