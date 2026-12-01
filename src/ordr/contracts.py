@@ -101,6 +101,13 @@ class Action(StrEnum):
     NEW_KEY = "new_key"
     END_KEY = "end_key"
     AGENT_CANCEL = "agent_cancel"
+    # After delivery (PRD v1.5 s. 9D): the asker's check and problem report, the approver's Noted
+    ALL_OK = "all_ok"
+    PROBLEM = "problem"
+    PROBLEM_ITEM = "problem_item"  # carries `option`, the index of the order line
+    PROBLEM_REASON = "problem_reason"  # carries `option`, the index in PROBLEM_REASONS
+    PROBLEM_SEND = "problem_send"
+    NOTED = "noted"
 
 
 class PromptKind(StrEnum):
@@ -114,6 +121,12 @@ class PromptKind(StrEnum):
     REMOVE = "remove"
     FORGET = "forget"  # "forget": clear the asker's item memory (PRD v1.5 s. 7)
     AGENT = "agent"  # "connect AI" / "disconnect AI": make or end the asker's agent key
+    # After delivery (PRD v1.5 s. 9D)
+    ARRIVAL = "arrival"  # "Did everything arrive?": All OK / Problem
+    PROBLEM_ITEM = "problem_item"  # which item: one option per order line
+    PROBLEM_REASON = "problem_reason"  # what is wrong: one option per reason
+    PROBLEM_SEND = "problem_send"  # Send, or answered by a voice note or photo
+    PROBLEM_NOTED = "problem_noted"  # the approver's Noted on a problem report
 
 
 _ORDER_ACTIONS = (
@@ -154,12 +167,26 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.NEW_KEY: PromptKind.AGENT,
     Action.END_KEY: PromptKind.AGENT,
     Action.AGENT_CANCEL: PromptKind.AGENT,
+    Action.ALL_OK: PromptKind.ARRIVAL,
+    Action.PROBLEM: PromptKind.ARRIVAL,
+    Action.PROBLEM_ITEM: PromptKind.PROBLEM_ITEM,
+    Action.PROBLEM_REASON: PromptKind.PROBLEM_REASON,
+    Action.PROBLEM_SEND: PromptKind.PROBLEM_SEND,
+    Action.NOTED: PromptKind.PROBLEM_NOTED,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
+# Button prompt kinds that a voice note or photo may answer instead (PRD v1.5 s. 9D): a problem
+# report's Send. Same checks: one member, once, unexpired, newest.
+NOTE_KINDS = frozenset({PromptKind.PROBLEM_SEND})
 # Buttons that carry an `option`: the index into the prompt's stored options. Labels for these
 # are written by code from stored data (a product, an asker's label), never fixed.
-OPTION_ACTIONS = frozenset({Action.PICK, Action.REMOVE_MEMBER})
+OPTION_ACTIONS = frozenset(
+    {Action.PICK, Action.REMOVE_MEMBER, Action.PROBLEM_ITEM, Action.PROBLEM_REASON}
+)
+# What can be wrong with a delivered item (PRD v1.5 s. 9D), in button order. The labels are in
+# gate.messages. Only this code goes to the approver and the audit log.
+PROBLEM_REASONS = ("missing", "wrong_item", "damaged", "other")
 
 MAX_OPTIONS = 10  # a choice prompt holds at most this many options (a WhatsApp list)
 
@@ -203,6 +230,10 @@ LABELS: dict[Action, str] = {
     Action.NEW_KEY: "🔑 Get key",
     Action.END_KEY: "🔌 Disconnect",
     Action.AGENT_CANCEL: "↩ Not now",
+    Action.ALL_OK: "✅ All OK",
+    Action.PROBLEM: "⚠ Problem",
+    Action.PROBLEM_SEND: "✅ Send",
+    Action.NOTED: "✅ Noted",
 }
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
@@ -230,6 +261,11 @@ LABELS_KN: dict[Action, str] = {
     Action.NEW_KEY: "🔑 ಕೀ ಪಡೆಯಿರಿ",
     Action.END_KEY: "🔌 ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ",
     Action.AGENT_CANCEL: "↩ ಈಗ ಬೇಡ",
+    # TODO(Farzin): check these four (PRD v1.5 s. 9D)
+    Action.ALL_OK: "✅ ಎಲ್ಲಾ ಸರಿ",
+    Action.PROBLEM: "⚠ ಸಮಸ್ಯೆ ಇದೆ",
+    Action.PROBLEM_SEND: "✅ ಕಳುಹಿಸಿ",
+    Action.NOTED: "✅ ನೋಡಿದೆ",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "🔁 Order again",
@@ -317,6 +353,9 @@ class Incoming:
     ref: str | None = None
     option: int | None = None
     contact: str | None = None
+    # A photo: the provider's reference to it (Telegram file_id, Meta media id, Vonage URL).
+    # Used only to forward a problem report's photo; never stored or logged (PRD v1.5 s. 9D).
+    photo_id: str | None = None
 
 
 class Channel(Protocol):

@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ordr.config import Settings
-from ordr.contracts import MAX_OPTIONS, Role, State
+from ordr.contracts import MAX_OPTIONS, PromptKind, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.actions import Actions
 from ordr.gate.agent import create_agent_app
@@ -137,6 +137,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             actions.sweep_reminders()
         except Exception as exc:
             log.error("reminder sweep failed: %s", type(exc).__name__)
+        try:
+            actions.after.sweep()
+        except Exception as exc:
+            log.error("after-delivery sweep failed: %s", type(exc).__name__)
         try:
             await actions.gate.sweep_queue()
         except Exception as exc:
@@ -273,6 +277,19 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     # An "Added" read-back speaks only that line (the text has the full list).
                     **({"spoken": message.spoken} if message.spoken else {}),
                     "lang": lang,
+                    # A link button where the channel has one (problem report). Not a press.
+                    **(
+                        {"link": {"label": message.link[0], "url": message.link[1]}}
+                        if message.link
+                        else {}
+                    ),
+                    # A problem report's photo: the bot's own random token, never the photo.
+                    **(
+                        {"photo": payload["photo_token"]}
+                        if row["kind"] == "problem_report"
+                        and isinstance(payload.get("photo_token"), str)
+                        else {}
+                    ),
                     "buttons": [
                         {"action": action.value, "ref": ref, "label": text}
                         | ({} if option is None else {"option": option})
@@ -403,7 +420,7 @@ async def internal_log(
 class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off"]
+    kind: Literal["lang", "voice", "join", "forget", "agent_on", "agent_off", "problem"]
 
 
 class ReorderIn(BaseModel):
@@ -498,6 +515,29 @@ async def internal_command(
     return actions.command(x_ordr_number or "", text=body.text, contact=body.contact)
 
 
+class ProblemNoteIn(BaseModel):
+    """The asker's voice note (as text) or photo (the bot's random token) while a problem
+    report waits to be sent. One of them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    text: Annotated[str, Field(min_length=1, max_length=4096)] | None = None
+    photo: Annotated[str, Field(min_length=16, max_length=64)] | None = None
+
+
+@router.post("/problem_note")
+async def internal_problem_note(
+    body: ProblemNoteIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> Any:
+    """See Actions.problem_note. `none`: no report is waiting, handle the message as usual."""
+    if (body.text is None) == (body.photo is None):
+        return JSONResponse({"detail": "text or photo"}, status_code=422)
+    actions: Actions = request.app.state.actions
+    return actions.problem_note(x_ordr_number or "", text=body.text, photo_token=body.photo)
+
+
 class EventIn(BaseModel):
     """Something the bot saw and the log should show. A fixed list: never free text."""
 
@@ -550,6 +590,12 @@ async def internal_member(
         "voice": bool(member["voice"]),
         "label": member["label"],
         "status": member["status"],
+        # A problem report waits for an optional voice note or photo (PRD v1.5 s. 9D). Only a
+        # hint for the bot's routing: the gate checks the window again when the note comes.
+        "problem_open": member["status"] == "active"
+        and gdb.prompt_open(
+            actions.db.conn(), member["member_id"], PromptKind.PROBLEM_SEND, actions.gate.clock()
+        ),
     }
 
 

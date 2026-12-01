@@ -4,7 +4,8 @@ It shows the same cart and orders as the store's MCP tools, because it reads and
 `DemoStore` object under the same lock. Anyone who opens it can add or remove items, which is the
 live test of "the cart changed after the asker confirmed".
 
-Pages: / (home), /c/<aisle>, /search, /categories, /cart, /orders, /orders/<id>. They are one
+Pages: / (home), /c/<aisle>, /search, /categories, /cart, /orders, /orders/<id>,
+/orders/<id>/help (demo "Request refund" per item, PRD v1.5 s. 9D). They are one
 page shell that switches views in the browser; each view polls its JSON about once a second.
 No login, no build step, phone width first. Nothing here prints a phone number.
 Only this app's port may be tunnelled. Never the store's MCP port, never the gate.
@@ -117,6 +118,11 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
     def order_page(request: Request) -> Response:
         return _page(name, "order", request.path_params["order_id"])
 
+    def help_page(request: Request) -> Response:
+        """Help with a delivered order: the problem report's "Report to store" link opens this.
+        The store's page, not Ordr's."""
+        return _page(name, "help", request.path_params["order_id"])
+
     def manifest_file(_: Request) -> Response:
         return JSONResponse(
             manifest(name), media_type="application/manifest+json", headers=STATIC_HEADERS
@@ -176,6 +182,20 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
         except StoreError as exc:
             return _json({"error": str(exc)}, 404)
 
+    async def refund(request: Request) -> Response:
+        """Demo only: marks "Refund requested" on one item. No money, no Ordr call."""
+        try:
+            body = await request.json()
+            line = body["line"]
+        except (ValueError, KeyError, TypeError):
+            return _json({"error": "Send line."}, 400)
+        if not isinstance(line, int) or isinstance(line, bool):
+            return _json({"error": "Send a whole-number line."}, 400)
+        try:
+            return _json(store.app_request_refund(request.path_params["order_id"], line))
+        except StoreError as exc:
+            return _json({"error": str(exc)}, 400)
+
     return Starlette(
         routes=[
             Route("/", home_page),
@@ -185,6 +205,7 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
             Route("/cart", cart_page),
             Route("/orders", orders_page),
             Route("/orders/{order_id}", order_page),
+            Route("/orders/{order_id}/help", help_page),
             Route("/manifest.webmanifest", manifest_file),
             Route("/sw.js", worker),
             Route("/icons/{file}", icon),
@@ -195,6 +216,7 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
             Route("/api/cart/checkout", cart_checkout, methods=["POST"]),
             Route("/api/orders", orders),
             Route("/api/orders/{order_id}", order),
+            Route("/api/orders/{order_id}/refund", refund, methods=["POST"]),
         ]
     )
 
