@@ -2,8 +2,10 @@
 
 import asyncio
 
+import pytest
 from bot_fakes import KID, PARENT, FakeChannel, FakeGate, row
 
+from ordr.bot.channel import ChannelError
 from ordr.bot.outbox import Outbox
 from ordr.contracts import Action
 
@@ -204,3 +206,103 @@ async def test_outbox_routes_choice_ask_with_four_or_more_buttons_to_send_list()
     assert await Outbox(gate, channel).tick() is True
     assert channel.sent[0][0] == "list"
     assert len(channel.sent[0][3]) == 5
+
+
+# ----- Open in store: the Telegram Mini App button -------------------------------------------
+
+STORE_URL = "https://store.example.test/cart"
+LINK_TEXT = f"Your store cart has this order.\n\n{STORE_URL}\n\nOrdr will not place this order."
+
+
+class MiniAppChannel(FakeChannel):
+    """A channel with Mini Apps (Telegram)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.refuse = False
+        self.links: list[tuple[str, str]] = []
+
+    async def send_web_app_link(self, number: str, text: str, label: str, url: str) -> None:
+        self._maybe_fail(number)
+        if self.refuse:
+            raise ChannelError("telegram sendMessage answered 400", permanent=True)
+        self.sent.append(("web_app", number, text, None))
+        self.links.append((label, url))
+
+
+def mini(url: str = STORE_URL):
+    gate, channel = FakeGate(), MiniAppChannel()
+    return Outbox(gate, channel, interval=0.01, store_app_url=url), gate, channel
+
+
+@pytest.mark.parametrize("kind", ["handoff_ready", "handoff_differs"])
+async def test_open_in_store_on_telegram_gets_the_mini_app_button_and_keeps_the_link(kind):
+    outbox, gate, channel = mini()
+    gate.rows = [row(1, KID, LINK_TEXT, kind=kind)]
+    assert await outbox.tick() is True
+    assert channel.sent == [("web_app", KID, LINK_TEXT, None)]  # the text, link included, as is
+    assert channel.links == [("\U0001f6d2 Open store", STORE_URL)]
+    assert gate.acked == [1]
+
+
+async def test_the_mini_app_button_speaks_the_approvers_language():
+    outbox, gate, channel = mini()
+    gate.rows = [{**row(1, KID, LINK_TEXT, kind="handoff_ready"), "lang": "kn"}]
+    await outbox.tick()
+    assert channel.links == [("\U0001f6d2 ಅಂಗಡಿ ತೆರೆಯಿರಿ", STORE_URL)]
+
+
+@pytest.mark.parametrize(
+    "url", ["", "http://store.example.test/cart", "https://", "https://a b", "ftp://x"]
+)
+async def test_no_mini_app_button_without_an_https_store_url(url):
+    outbox, gate, channel = mini(url)
+    gate.rows = [row(1, KID, LINK_TEXT, kind="handoff_ready")]
+    assert await outbox.tick() is True
+    assert channel.sent == [("text", KID, LINK_TEXT, None)]
+
+
+@pytest.mark.parametrize("kind", ["handoff_warn", "handoff_failed", "card", "receipt", "k"])
+async def test_other_messages_never_get_the_mini_app_button(kind):
+    outbox, gate, channel = mini()
+    gate.rows = [row(1, KID, "text", kind=kind)]
+    await outbox.tick()
+    assert channel.sent == [("text", KID, "text", None)]
+
+
+async def test_channels_without_mini_apps_send_the_link_as_text_only():
+    # Meta, Vonage and console have no send_web_app_link: nothing changes there.
+    gate, channel = FakeGate(), FakeChannel()
+    outbox = Outbox(gate, channel, interval=0.01, store_app_url=STORE_URL)
+    gate.rows = [row(1, KID, LINK_TEXT, kind="handoff_ready")]
+    assert await outbox.tick() is True
+    assert channel.sent == [("text", KID, LINK_TEXT, None)]
+
+
+def test_only_telegram_has_the_mini_app_button():
+    from ordr.bot.console import Console
+    from ordr.bot.meta import Meta
+    from ordr.bot.telegram import Telegram
+    from ordr.bot.vonage import Vonage
+
+    assert hasattr(Telegram, "send_web_app_link")
+    for other in (Meta, Vonage, Console):
+        assert not hasattr(other, "send_web_app_link")
+
+
+async def test_a_refused_button_falls_back_to_the_link_in_text():
+    outbox, gate, channel = mini()
+    channel.refuse = True
+    gate.rows = [row(1, KID, LINK_TEXT, kind="handoff_ready")]
+    assert await outbox.tick() is True
+    assert channel.sent == [("text", KID, LINK_TEXT, None)]
+    assert gate.acked == [1]
+
+
+async def test_a_passing_send_failure_is_retried_not_dropped():
+    outbox, gate, channel = mini()
+    channel.fail = 1
+    gate.rows = [row(1, KID, LINK_TEXT, kind="handoff_ready")]
+    assert await outbox.tick() is False and gate.acked == []
+    assert await outbox.tick() is True
+    assert channel.sent == [("web_app", KID, LINK_TEXT, None)]

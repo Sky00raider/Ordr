@@ -332,3 +332,46 @@ async def test_telegram_send_list_stacks_inline_buttons_one_per_row():
         await tg.send_list(
             PARENT, "x", [Button(Action.PICK, prompt_id, f"M{i}", i) for i in range(11)]
         )
+
+
+# ----- the Open store Mini App button --------------------------------------------------------
+
+STORE_URL = "https://store.example.test/cart"
+
+
+async def test_the_mini_app_button_is_a_web_app_link_with_no_callback():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ok": True, "result": {}})
+
+    channel = tg_client(handler)
+    await channel.send_web_app_link(KID, "Open the store app:\n" + STORE_URL, "Open", STORE_URL)
+    assert seen["path"].endswith("/sendMessage")
+    assert seen["body"]["text"] == "Open the store app:\n" + STORE_URL  # the link stays in text
+    keyboard = seen["body"]["reply_markup"]["inline_keyboard"]
+    assert keyboard == [[{"text": "Open", "web_app": {"url": STORE_URL}}]]
+    assert "callback_data" not in json.dumps(seen["body"])  # nothing can come back as a press
+
+
+async def test_the_mini_app_button_needs_https():
+    channel = tg_client(lambda r: httpx.Response(200, json={"ok": True}))
+    for url in ("http://store.example.test/cart", "javascript:alert(1)", "https://a b"):
+        with pytest.raises(ChannelError) as caught:
+            await channel.send_web_app_link(KID, "x", "Open", url)
+        assert caught.value.permanent
+
+
+def test_nothing_from_a_mini_app_becomes_a_press():
+    tg = Telegram(TOKEN)
+    # A Mini App can only send web_app_data (from keyboard buttons, which we never send) or
+    # a callback without our data. Neither is a press, a text or anything else.
+    sent_data = tg_message(chat_id=int(KID), text=None)
+    sent_data["message"].pop("text")
+    sent_data["message"]["web_app_data"] = {"data": f"approve:{MANDATE}", "button_text": "Open"}
+    assert tg.parse_update(sent_data) == []
+    no_data = tg_callback(None)
+    no_data["callback_query"].pop("data")
+    assert tg.parse_update(no_data) == []

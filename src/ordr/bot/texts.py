@@ -102,6 +102,12 @@ LIST_BUTTON = {
     "kn": "ಆಯ್ಕೆಮಾಡಿ",
 }
 
+# Telegram Mini App button under "Open in store" messages. A link, never a press
+OPEN_STORE = {
+    "en": "🛒 Open store",
+    "kn": "🛒 ಅಂಗಡಿ ತೆರೆಯಿರಿ",
+}
+
 # Words that ask for the settings buttons. Exact, after trimming and lower case. The word only
 # shows the buttons: nothing changes until the member taps one (rule 2).
 ASK_WORDS = {

@@ -28,16 +28,46 @@ BANNER = (
 )
 MAX_DELTA = 20
 
+# telegram.org only for telegram-web-app.js, which the page loads only inside Telegram.
+# frame-ancestors stays 'none': Mini Apps open in a phone webview, not a frame.
+CSP = (
+    "default-src 'none'; script-src 'unsafe-inline' https://telegram.org; "
+    "style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; manifest-src 'self'; "
+    "worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
 HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": (
-        "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    ),
+    "Content-Security-Policy": CSP,
 }
+# Shell files. no-cache: the browser checks for a new one each time, so updates arrive.
+STATIC_HEADERS = {**HEADERS, "Cache-Control": "no-cache"}
 
-SHELL = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
+HERE = Path(__file__).parent
+SHELL = (HERE / "page.html").read_text(encoding="utf-8")
+WORKER = (HERE / "sw.js").read_text(encoding="utf-8")
+ICON_SIZES = (192, 512)
+ICONS = {size: (HERE / "icons" / f"icon-{size}.png").read_bytes() for size in ICON_SIZES}
+# From page.html's CSS variables: --green and --cream.
+THEME = "#1b7f5c"
+BACKGROUND = "#f6f4ee"
+
+
+def manifest(name: str) -> dict[str, Any]:
+    """The web app manifest: installs the store app, opening full screen on the cart."""
+    return {
+        "name": name,
+        "short_name": name if len(name) <= 12 else name[:12].rstrip(),
+        "start_url": "/cart",
+        "scope": "/",
+        "display": "standalone",
+        "theme_color": THEME,
+        "background_color": BACKGROUND,
+        "icons": [
+            {"src": f"/icons/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+            for size in ICON_SIZES
+        ],
+    }
 
 
 def _page(name: str, page: str, order_id: str = "") -> Response:
@@ -68,6 +98,20 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
 
     def order_page(request: Request) -> Response:
         return _page(name, "order", request.path_params["order_id"])
+
+    def manifest_file(_: Request) -> Response:
+        return JSONResponse(
+            manifest(name), media_type="application/manifest+json", headers=STATIC_HEADERS
+        )
+
+    def worker(_: Request) -> Response:
+        return Response(WORKER, media_type="text/javascript", headers=STATIC_HEADERS)
+
+    def icon(request: Request) -> Response:
+        size = {"icon-192.png": 192, "icon-512.png": 512}.get(request.path_params["file"])
+        if size is None:
+            return _json({"error": "Not found."}, 404)
+        return Response(ICONS[size], media_type="image/png", headers=STATIC_HEADERS)
 
     def products(request: Request) -> Response:
         return _json(store.app_products(request.query_params.get("q", "")[:80]))
@@ -114,6 +158,9 @@ def create_app(store: DemoStore, name: str = "Demo Mart") -> Starlette:
             Route("/cart", cart_page),
             Route("/orders", orders_page),
             Route("/orders/{order_id}", order_page),
+            Route("/manifest.webmanifest", manifest_file),
+            Route("/sw.js", worker),
+            Route("/icons/{file}", icon),
             Route("/api/products", products),
             Route("/api/cart", cart),
             Route("/api/cart/add", cart_add, methods=["POST"]),

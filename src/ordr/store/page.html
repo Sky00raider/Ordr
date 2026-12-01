@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__NAME__</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1b7f5c">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="__NAME__">
 <style>
 :root { --green:#1b7f5c; --dark:#12372a; --cream:#f6f4ee; --ink:#1f2a24; --muted:#66736b;
   --line:#dfdacd; --red:#b3261e; --amber:#a15c00; }
@@ -86,8 +93,27 @@ function toast(msg) {
 }
 function setLive(ok) {
   const l = document.getElementById('live');
-  l.className = ok ? 'live' : 'off'; l.textContent = ok ? 'Live' : 'Offline';
+  l.className = ok ? 'live' : 'off'; l.textContent = ok ? 'Live' : 'No connection';
 }
+// Installable app: the worker keeps only the page shell. Cart and orders always come live.
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+// Inside Telegram (opened from the Open store button) load Telegram's script to open full height.
+// Telegram puts tgWebApp... in the first page's address; remember it for the next pages.
+(function () {
+  let inTelegram = /tgWebApp/.test(location.hash);
+  try {
+    if (inTelegram) sessionStorage.setItem('in-telegram', '1');
+    else inTelegram = sessionStorage.getItem('in-telegram') === '1';
+  } catch (e) { /* no storage: only the first page loads it */ }
+  if (!inTelegram) return;
+  const s = document.createElement('script');
+  s.src = 'https://telegram.org/js/telegram-web-app.js';
+  s.onload = () => {
+    const app = window.Telegram && window.Telegram.WebApp;
+    if (app) { app.ready(); app.expand(); }
+  };
+  document.head.append(s);
+})();
 function poll(pathFn, render) {
   let last = null, busy = false;
   async function tick() {

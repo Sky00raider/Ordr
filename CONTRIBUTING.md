@@ -75,7 +75,15 @@ Ports. Everything binds to `127.0.0.1`.
 
 Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
 
-**Open in store.** Set `STORE_APP_URL` in `.env` to the demo store app's cart page, as the approver's phone reaches it (the store app's own tunnel, never 8002). The gate checks it at start: `http` or `https`, no spaces, at most 200 characters. Empty means the approver's card has only Approve and Reject.
+**Open in store.** Set `STORE_APP_URL` in `.env` to the demo store app's cart page, as the approver's phone reaches it (the store app's own tunnel, never 8002). The gate checks it at start: `http` or `https`, no spaces, at most 200 characters. Empty means the approver's card has only Approve and Reject. The bot reads the same line.
+
+**Installing the store app (PWA).** The store app installs like an app and opens full screen from the home screen, on the cart.
+- **Use a fixed https address.** `STORE_APP_URL` must be https and must not change: a named Cloudflare tunnel or a static ngrok domain. A quick tunnel (`trycloudflare.com`) gets a new address each restart, and the installed app then points at a dead address. Install again after any change of address.
+- **Android:** open the `STORE_APP_URL` link in Chrome, tap the menu (three dots), then Install app (or Add to Home screen). Links to the app usually open in it from then on.
+- **iPhone:** open the link in Safari, tap Share, then Add to Home Screen. iPhone always opens links in Safari, so open the app from its home-screen icon.
+- Offline it shows "No connection". Only the page shell is kept on the phone. The cart and orders always come live from the store.
+- **Telegram:** with an https `STORE_APP_URL`, the "Open in store" messages also get a "🛒 Open store" button that opens the cart full screen inside Telegram (Mini App). It is a link only: it never confirms, approves or pays. Phones only: Telegram Web and Desktop show a blank page, because the app may not be put in a frame. Meta, Vonage and console get the link in the text, as before.
+- The icons (`src/ordr/store/icons/`) show "DM" for Demo Mart. Make new ones if `STORE_APP_NAME` changes.
 
 **Agent endpoint (Phase 2).** An asker sends "connect AI" and taps Get key. The key is shown once in the chat and only its hash is stored. "disconnect AI" ends it. The approver is told both times. Set `AGENT_PUBLIC_URL` to the 8005 tunnel address plus `/mcp`, so the key message shows the full `claude mcp add` line. How to connect Claude Code and Claude Desktop: `docs/agent-guide.md`.
 

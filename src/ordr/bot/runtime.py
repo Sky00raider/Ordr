@@ -83,7 +83,7 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     )
     return Runtime(
         pipeline=pipeline,
-        outbox=Outbox(gate, channel, tts=tts),
+        outbox=Outbox(gate, channel, tts=tts, store_app_url=settings.store_app_url),
         gate=gate,
         seen=seen,
         stt=stt,
