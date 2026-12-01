@@ -134,7 +134,17 @@ def state(path, **kw) -> dict:
 def test_page_and_state_served_on_loopback(seeded):
     path, _ = seeded
     c = make_client(path)
-    for url in ("/", "/static/judge.js", "/static/judge.css", "/static/ordr.css", "/state.json"):
+    for url in (
+        "/",
+        "/static/judge.js",
+        "/static/judge.css",
+        "/static/ordr.css",
+        "/static/motion.js",
+        "/static/vendor/anime.umd.min.js",
+        "/static/ordr-mark.png",
+        "/static/fonts/baloo-tamma-2-latin-wght-normal.woff2",
+        "/state.json",
+    ):
         response = c.get(url)
         assert response.status_code == 200, url
         assert "default-src 'none'" in response.headers["content-security-policy"]
@@ -225,7 +235,7 @@ def test_blocked_order_shows_checks_and_zero_calls(seeded):
     assert order["state"] == "BLOCKED"
     assert order["total"] == "Rs 345" and order["ceiling"] == "Rs 375"
     assert [i["name"] for i in order["items"]] == ["Toned Milk", "Atta"]
-    assert [c["check"] for c in order["checks"]] == [name for name, _ in CHECKS]
+    assert [c["check"] for c in order["checks"]] == [c[0] for c in CHECKS]
     assert [c["status"] for c in order["checks"]] == [
         "pass",
         "pass",
@@ -235,6 +245,11 @@ def test_blocked_order_shows_checks_and_zero_calls(seeded):
         "skip",
     ]
     assert order["blocked_reason"] == "cart_changed"
+    # The sentence the bot sent, from messages.py, so the screen and the chat agree.
+    assert order["blocked_text"] == (
+        "The store cart is not the one on the card, so nothing was ordered."
+    )
+    assert all(c["means"] for c in order["checks"])
     assert order["checkout_calls"] == 0
     assert order["ended_off_path"] == {"state": "BLOCKED", "after": "APPROVED"}
     statuses = {s["state"]: s["status"] for s in order["timeline"]}

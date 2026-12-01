@@ -1,30 +1,41 @@
-// English and Kannada toggle. Without JS both languages show. The choice stays in this browser.
+// English and Kannada switch. Without JS both languages show.
+// Order of choice: ?lang=kn or ?lang=en in the link (so a family can share a Kannada link),
+// then the choice saved in this browser, then English. Nothing is sent anywhere.
 (function () {
   "use strict";
   var KEY = "ordr-lang";
   var root = document.documentElement;
-  function set(lang) {
+  function valid(lang) { return lang === "en" || lang === "kn" ? lang : null; }
+  function fromLink() {
+    var match = /[?&]lang=(en|kn)(?:&|$)/.exec(window.location.search);
+    return match ? match[1] : null;
+  }
+  function saved() {
+    try { return valid(window.localStorage.getItem(KEY)); } catch (e) { return null; }
+  }
+  function set(lang, remember) {
     root.setAttribute("data-lang", lang);
     root.setAttribute("lang", lang);
-    var buttons = document.querySelectorAll(".lang-toggle button");
+    var buttons = document.querySelectorAll(".lang-switch button");
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].setAttribute("aria-pressed", String(buttons[i].getAttribute("data-lang") === lang));
     }
-    try { window.localStorage.setItem(KEY, lang); } catch (e) { /* private window: fine */ }
+    if (remember) {
+      try { window.localStorage.setItem(KEY, lang); } catch (e) { /* private window: fine */ }
+    }
+    document.dispatchEvent(new CustomEvent("ordr:lang", { detail: lang }));
   }
-  var saved = null;
-  try { saved = window.localStorage.getItem(KEY); } catch (e) { saved = null; }
-  set(saved === "kn" ? "kn" : "en");
+  set(fromLink() || saved() || "en", false);
   document.addEventListener("DOMContentLoaded", function () {
-    var toggle = document.querySelector(".lang-toggle");
-    if (!toggle) return;
-    toggle.hidden = false;
-    var buttons = toggle.querySelectorAll("button");
+    var box = document.querySelector(".lang-switch");
+    if (!box) return;
+    box.hidden = false;
+    var buttons = box.querySelectorAll("button");
     for (var i = 0; i < buttons.length; i++) {
       buttons[i].addEventListener("click", function (event) {
-        set(event.currentTarget.getAttribute("data-lang"));
+        set(event.currentTarget.getAttribute("data-lang"), true);
       });
     }
-    set(root.getAttribute("data-lang"));
+    set(root.getAttribute("data-lang"), false);
   });
 })();

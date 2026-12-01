@@ -32,20 +32,22 @@ from starlette.routing import Route
 
 from ordr.bot.console import LOOPBACK_CLIENTS, TUNNEL_HEADERS
 from ordr.contracts import State
+from ordr.gate.messages import BLOCKED
 
 HOST = "127.0.0.1"
 STATIC = Path(__file__).parent / "static"
 IST = timezone(timedelta(hours=5, minutes=30))
 EVENT_ROWS = 10
 
-# The final checks, in the gate's order (actions.py `_final_checks`, `_check_caps`).
-CHECKS: tuple[tuple[str, str], ...] = (
-    ("state", "State"),
-    ("signature", "Signature"),
-    ("cart_hash", "Cart hash"),
-    ("total", "Total"),
-    ("stock", "Stock"),
-    ("caps", "Caps"),
+# The final checks, in the gate's order (actions.py `_final_checks`, `_check_caps`):
+# (name, short label, what it means, for a room that does not read code).
+CHECKS: tuple[tuple[str, str, str], ...] = (
+    ("state", "State", "Still approved, not stopped or expired"),
+    ("signature", "Signature", "The approval was signed for this order"),
+    ("cart_hash", "Cart hash", "Store cart is exactly the one approved"),
+    ("total", "Total", "Total within the approved ceiling"),
+    ("stock", "Stock", "Every item in stock and deliverable"),
+    ("caps", "Caps", "Within the per-order and monthly caps"),
 )
 # Block reason -> the check that raised it.
 REASON_CHECK: dict[str, str] = {
@@ -89,7 +91,8 @@ CHECKED_FROM = frozenset(
 HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+        "frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -101,7 +104,21 @@ ASSETS = {
     "/static/ordr.css": ("ordr.css", "text/css; charset=utf-8"),
     "/static/judge.css": ("judge.css", "text/css; charset=utf-8"),
     "/static/judge.js": ("judge.js", "text/javascript; charset=utf-8"),
-    "/static/ordr-banner.png": ("ordr-banner.png", "image/png"),
+    "/static/vendor/anime.umd.min.js": (
+        "vendor/anime.umd.min.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/static/motion.js": ("motion.js", "text/javascript; charset=utf-8"),
+    "/static/ordr-mark.png": ("ordr-mark.png", "image/png"),
+    **{
+        f"/static/fonts/{name}": (f"fonts/{name}", "font/woff2")
+        for name in (
+            "baloo-tamma-2-latin-wght-normal.woff2",
+            "baloo-tamma-2-kannada-wght-normal.woff2",
+            "noto-sans-kannada-latin-wght-normal.woff2",
+            "noto-sans-kannada-kannada-wght-normal.woff2",
+        )
+    },
 }
 
 
@@ -212,7 +229,7 @@ def _checks(state: str, blocked: str | None, committed: bool) -> list[dict[str, 
     elif blocked is not None:
         failed = REASON_CHECK.get(blocked)
         statuses, seen = [], False
-        for name, _ in CHECKS:
+        for name, _, _ in CHECKS:
             if failed is None:
                 statuses.append("skip")  # a store or internal error: blocked before the end
             elif seen:
@@ -225,8 +242,8 @@ def _checks(state: str, blocked: str | None, committed: bool) -> list[dict[str, 
     else:
         statuses = ["wait"] * len(CHECKS)
     return [
-        {"check": name, "label": label, "status": status}
-        for (name, label), status in zip(CHECKS, statuses, strict=True)
+        {"check": name, "label": label, "means": means, "status": status}
+        for (name, label, means), status in zip(CHECKS, statuses, strict=True)
     ]
 
 
@@ -265,6 +282,8 @@ def _order(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "checks_ran": state in CHECKED_FROM,
         "checks": _checks(state, blocked, checkout_calls > 0),
         "blocked_reason": blocked,
+        # The sentence the bot sent both people, from messages.py. Fixed text, no data.
+        "blocked_text": BLOCKED.get(blocked or "", {}).get("en"),
         "checkout_calls": checkout_calls,
     }
 
