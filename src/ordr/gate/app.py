@@ -277,7 +277,8 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     # An "Added" read-back speaks only that line (the text has the full list).
                     **({"spoken": message.spoken} if message.spoken else {}),
                     "lang": lang,
-                    # A link button where the channel has one (problem report). Not a press.
+                    # A link button where the channel has one (problem report, payment page). Not
+                    # a press.
                     **(
                         {"link": {"label": message.link[0], "url": message.link[1]}}
                         if message.link

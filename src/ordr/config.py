@@ -1,9 +1,22 @@
 """Settings from .env and limits from policy.json."""
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def https_origin(url: str) -> str:
+    """ "https://host[:port]" of an https link with no spaces, else "". The payment page lives at
+    <origin>/pay/<paasId> on the store app (PRD v1.5 s. 9B), so it needs STORE_APP_URL's origin."""
+    url = url.strip()
+    if not url.lower().startswith("https://") or any(c.isspace() for c in url):
+        return ""
+    parts = urlsplit(url)
+    if not parts.hostname or parts.username or parts.password:
+        return ""
+    return f"https://{parts.netloc}"
 
 
 class Settings(BaseSettings):
@@ -24,6 +37,10 @@ class Settings(BaseSettings):
     safe_phrase: str = ""  # one approver per household for now, so one phrase
     # The demo store app's cart page, for "Open in store" (N8). Empty: no Open in store button.
     store_app_url: str = ""
+    # Payment page (PRD v1.5 s. 9B): Razorpay test keys for the demo store. Both empty: a
+    # simulated UPI page. Only rzp_test_ keys start. The secret is never printed.
+    razorpay_key_id: str = ""
+    razorpay_key_secret: SecretStr = SecretStr("")
     # Phase 2 public agent endpoint (PRD v1.5 s. 11). Always bound to 127.0.0.1; tunnel this
     # port, never 8002. 0 turns it off. AGENT_PUBLIC_URL is its address as an agent reaches it
     # (the tunnel, ending in /mcp), shown with a new key. Empty: the key message says to ask.

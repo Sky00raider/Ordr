@@ -185,8 +185,12 @@ T: dict[str, dict[str, str]] = {
         "pay_changed": "To pay: {total}, was {was}. You approved up to {max}.",
         "pay_sim": "This is a simulated UPI payment. No real money moves.",
         "pay_close": "Tap {pay} and enter your UPI PIN. Tap {dont} to leave it unpaid.",
+        # Payment page (PRD v1.5 s. 9B). Short: the link must fit a full 12-item message.
+        "pay_page": "Test payment, no real money. Pay here: {url}",
+        "pay_button": "💳 Pay {amount}",
         "receipt_head": "Paid. Your order is confirmed.",
         "receipt_total": "Paid: {total} (simulated UPI).",
+        "receipt_total_page": "Paid: {total} (store's payment page, no real money).",
         "unpaid": "The order was not paid, and the store has closed it. No payment was made "
         "(simulated UPI).",
         "review_parent": "I am not sure what happened with this order. It may have been placed at "
@@ -360,8 +364,13 @@ T: dict[str, dict[str, str]] = {
         "pay_changed": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}, ಮೊದಲು {was}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
         "pay_sim": "ಇದು ಅನುಕರಣೆ (simulated) UPI ಪಾವತಿ. ನಿಜವಾದ ಹಣ ಹೋಗುವುದಿಲ್ಲ.",
         "pay_close": "{pay} ಒತ್ತಿ UPI ಪಿನ್ ಹಾಕಿ. ಪಾವತಿಸಬಾರದೆಂದರೆ {dont} ಒತ್ತಿ.",
+        # TODO(Farzin): check the payment page strings: pay_page, pay_button,
+        # receipt_total_page.
+        "pay_page": "ಪರೀಕ್ಷಾ ಪಾವತಿ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ. ಇಲ್ಲಿ ಪಾವತಿಸಿ: {url}",
+        "pay_button": "💳 {amount} ಪಾವತಿಸಿ",
         "receipt_head": "ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
         "receipt_total": "ಪಾವತಿಸಿದ್ದು: {total} (ಅನುಕರಣೆ UPI).",
+        "receipt_total_page": "ಪಾವತಿಸಿದ್ದು: {total} (ಅಂಗಡಿಯ ಪಾವತಿ ಪುಟ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ).",
         "unpaid": "ಆರ್ಡರ್‌ಗೆ ಪಾವತಿ ಆಗಿಲ್ಲ, ಮತ್ತು ಅಂಗಡಿ ಅದನ್ನು ಮುಚ್ಚಿದೆ. ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ (ಅನುಕರಣೆ UPI).",
         "review_parent": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
         "ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
@@ -966,6 +975,7 @@ class _Draft:
     end: list[str]
     droppable: bool = False
     spoken: str | None = None  # the voice note's text, when it is not the whole message
+    link: tuple[str, str] | None = None  # see Rendered.link
 
 
 def _fees(payload: Mapping[str, Any], lang: str) -> list[str]:
@@ -1196,6 +1206,13 @@ def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     if len(order_id) > MAX_ORDER_ID:
         raise ValueError("order id is too long")
     draft.mid.insert(0, _t(lang, "order_id", order_id=order_id))
+    if "pay_url" in p:
+        # The store's payment page (PRD v1.5 s. 9B): Pay is a link, Don't pay a press.
+        url = _pay_url(p["pay_url"])
+        draft.end.append(_t(lang, "pay_page", url=url))
+        amount = "₹" + money(p["total_paise"]).removeprefix("Rs ")
+        draft.link = (_t(lang, "pay_button", amount=amount), url)
+        return draft, [Action.DONT_PAY]
     draft.end.append(_t(lang, "pay_sim"))
     draft.end.append(
         _t(lang, "pay_close", pay=label(Action.PAY, lang), dont=label(Action.DONT_PAY, lang))
@@ -1203,8 +1220,29 @@ def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     return draft, [Action.PAY, Action.DONT_PAY]
 
 
+# Payment page link, in characters: <origin>/pay/paas + 16 hex, so an origin of up to 39
+# characters (a cloudflared or ngrok address is about 36). A longer link is not used: the
+# in-chat PIN is (actions.py). check_fits proves every payment message fits with one this long.
+MAX_PAY_URL = 64
+
+
+def _pay_url(url: Any) -> str:
+    """The payment page link, written into the payload by the gate: https, no spaces, has
+    /pay/ in it."""
+    if (
+        not isinstance(url, str)
+        or not url.startswith("https://")
+        or len(url) > MAX_PAY_URL
+        or any(c.isspace() for c in url)
+        or "/pay/" not in url
+    ):
+        raise ValueError("pay_url must be the store's https payment page")
+    return url
+
+
 def _receipt(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    total = _t(lang, "receipt_total", total=money(p["total_paise"], lang))
+    key = "receipt_total_page" if p.get("page") is True else "receipt_total"
+    total = _t(lang, key, total=money(p["total_paise"], lang))
     draft = _card(p, lang, _t(lang, "receipt_head"), total, droppable=True)
     draft.mid.insert(0, _t(lang, "order_id", order_id=_clean(p["order_id"], "order id")))
     return draft, []
@@ -1754,7 +1792,7 @@ def render(
     for action, _ in buttons:
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")
-    link = None
+    link = draft.link  # the payment page link (s. 9B), else the kind's own below
     if kind in LINK_KINDS and payload.get("url"):
         link = (_t(lang, LINK_KINDS[kind]), _store_url(payload))
     return Rendered(
@@ -1816,5 +1854,11 @@ def check_fits(
         "order_id": "9" * MAX_ORDER_ID,
         "buttons": ["pay", "dont_pay"],
     }
+    paged = {
+        **placed,
+        "buttons": ["dont_pay"],
+        "pay_url": "https://" + "w" * (MAX_PAY_URL - len("https://") - len("/pay/")) + "/pay/",
+    }
     for lang in LANGS:
         render("payment", Role.KID, placed, lang=lang, phrase=phrase)
+        render("payment", Role.KID, paged, lang=lang, phrase=phrase)

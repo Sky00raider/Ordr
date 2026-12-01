@@ -80,12 +80,19 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   ends at DELIVERED or after TRACK_WINDOW. `where_is` answers "where is my order" for the bot,
   never the model. Neither calls checkout or a cart tool, nor changes a mandate.
 
+- Payment page (PRD v1.5 s. 9B): with an https STORE_APP_URL the payment message links to the
+  store's own page (`_pay_url`, built here from settings and the stored paasId) and has only
+  Don't pay as a press. The store takes the money. `sweep_payments` polls the store and moves to
+  PAID only on its terminal success, through `_complete`; nothing the page or chat says counts.
+  A Pay press then does nothing. Without https, the in-chat simulated PIN is unchanged.
+
 Not checked: that the cart becomes one store order. The demo store's `get_cart` cannot say. The
 read-back refuses anything but exactly one new order before payment.
 """
 
 import json
 import logging
+import re
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -93,6 +100,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
+from ordr.config import https_origin
 from ordr.contracts import (
     ACTION_ROLES,
     MAX_OPTIONS,
@@ -119,6 +127,7 @@ from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import (
     LANGS,
     MAX_CHOICE_OPTIONS,
+    MAX_PAY_URL,
     MessageTooLong,
     agent_key_text,
     render,
@@ -143,6 +152,8 @@ log = logging.getLogger(__name__)
 # The store fails unpaid UPI orders after 5 minutes (our assumption, PRD section 7). The extra
 # 30 s lets it do that before we ask.
 PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
+# A paasId that may go into the payment page link (PRD v1.5 s. 9B). Anything else: in-chat PIN.
+PAY_LINK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # Delivery tracking stops this long after payment, even if the store never says DELIVERED.
 TRACK_WINDOW = timedelta(hours=3)
 TRACK_NAMES = 2  # item names in a tracking message; the rest are counted
@@ -388,6 +399,10 @@ class Actions:
         self._key = server_key
         # The store app's cart page for Open in store. Empty: the card has no such button.
         self.store_app_url = store_app_url
+        # Payment page (PRD v1.5 s. 9B): STORE_APP_URL's https origin. Empty (no https): the
+        # old in-chat simulated PIN. The link is built here from settings and the stored
+        # paasId, never taken from the store's answer or the model.
+        self.pay_base = https_origin(store_app_url)
         # The public agent endpoint, as an outside agent reaches it. Shown with a new key.
         self.agent_public_url = agent_public_url
         gate.before_prepare = self.sweep_payments
@@ -1516,6 +1531,10 @@ class Actions:
                     "total_paise": placed.total_paise,
                     "buttons": [Action.PAY.value, Action.DONT_PAY.value],
                 }
+                if (pay_url := self._pay_url(placed.paas_id)) is not None:
+                    # Pay is the store's page, a link: never a press. Don't pay stays a press.
+                    payment["pay_url"] = pay_url
+                    payment["buttons"] = [Action.DONT_PAY.value]
                 del payment["fees_paise"]  # quoted fees; the order may have a small new one
                 moved = transition(
                     conn,
@@ -1609,7 +1628,20 @@ class Actions:
 
     # ----- payment ---------------------------------------------------------------------
 
+    def _pay_url(self, paas_id: str) -> str | None:
+        """The store's payment page for this payment, or None for the in-chat PIN (no https
+        STORE_APP_URL, or a link too long for the message). Same answer every time for a
+        paasId, so the payment message, Pay and the receipt agree."""
+        if not self.pay_base or not PAY_LINK_ID.fullmatch(paas_id or ""):
+            return None
+        url = f"{self.pay_base}/pay/{paas_id}"
+        return url if len(url) <= MAX_PAY_URL else None
+
     async def _pay(self, mandate_id: str, by: str) -> str:
+        """The in-chat simulated PIN. With the payment page there is no Pay press: the page pays
+        at the store and the sweep reads the result, so a Pay press does nothing."""
+        if self._pay_url(self._row(mandate_id)["paas_id"]) is not None:
+            return "not_current"
         async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
             with self.db.tx() as conn:
                 row = gdb.get_mandate(conn, mandate_id)
@@ -1719,6 +1751,8 @@ class Actions:
             "order_id": row["order_id"],
             "total_paise": status.total_paise,
         }
+        if self._pay_url(row["paas_id"]) is not None:
+            receipt["page"] = True  # paid on the store's page, not the in-chat PIN
         del receipt["fees_paise"]
         return self._move(
             mandate_id,
@@ -1731,21 +1765,44 @@ class Actions:
         )
 
     async def sweep_payments(self) -> list[str]:
-        """Close payments past their window. Run often, and before every prepare_order."""
+        """Close payments past their window, and complete payments the store says succeeded
+        (the payment page pays at the store, PRD v1.5 s. 9B). Run often, and before every
+        prepare_order. Returns the mandates that were past their window."""
         now = gdb.iso(self._now())
-        due = (
+        rows = (
             self.db.conn()
             .execute(
-                "SELECT id, store_account FROM mandates WHERE state = 'PLACED_PENDING_PAYMENT' "
-                "AND (pay_by IS NULL OR pay_by <= ?)",
-                (now,),
+                "SELECT id, store_account, pay_by FROM mandates "
+                "WHERE state = 'PLACED_PENDING_PAYMENT' ORDER BY created_at"
             )
             .fetchall()
         )
-        for entry in due:
+        due = [entry["id"] for entry in rows if entry["pay_by"] is None or entry["pay_by"] <= now]
+        for entry in rows:
             async with self.gate.account_lock(entry["store_account"]):
-                await self._sweep_one(entry["id"])
-        return [entry["id"] for entry in due]
+                if entry["id"] in due:
+                    await self._sweep_one(entry["id"])
+                else:
+                    await self._poll_one(entry["id"])
+        return due
+
+    async def _poll_one(self, mandate_id: str) -> None:
+        """Before the window ends: PAID only on the store's terminal success. Pending, failed or
+        a store that does not answer changes nothing here; the window's end decides those."""
+        row = self._row(mandate_id)
+        if row["state"] != State.PLACED_PENDING_PAYMENT.value or row["stop_requested_at"]:
+            return
+        try:
+            status = await self._payment_status(row)
+        except StoreUnavailable as exc:
+            log.warning("payment poll: store did not answer: %s", type(exc).__name__)
+            return
+        if not status.success:
+            return
+        try:
+            await self._complete(row, status)
+        except BaseException as exc:
+            self._payment_error(mandate_id, exc)
 
     # ----- approver reminder (PRD v1.5 s. 8) -------------------------------------------
 
