@@ -76,6 +76,9 @@ class Replier(Protocol):
     def track(self, number: str, mandate_id: str) -> None:
         """Follow an order the gate made without the model, so later messages can change it."""
 
+    def answered(self, number: str) -> None:
+        """The asker tapped an option: that question does not count as an unclear round."""
+
 
 class Pipeline:
     def __init__(
@@ -188,6 +191,7 @@ class Pipeline:
                 sentence = result.get("sentence")
                 if isinstance(sentence, str) and sentence.strip():
                     async with self._locks.setdefault(number, asyncio.Lock()):
+                        self.llm.answered(number)
                         await self._model(number, sentence, lang, speak=speak)
             elif inc.action is Action.SAY_AGAIN:
                 if code == "say_again":

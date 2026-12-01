@@ -244,9 +244,13 @@ class FakeReplier:
         self.boom = False
         self.notes: list[str | None] = []
         self.tracked: list[tuple[str, str]] = []
+        self.picked: list[str] = []
 
     def track(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
+
+    def answered(self, number: str) -> None:
+        self.picked.append(number)
 
     async def reply(
         self, number: str, text: str, lang: str | None = None, note: str | None = None
@@ -268,9 +272,13 @@ class ForbiddenReplier:
 
     def __init__(self) -> None:
         self.tracked: list[tuple[str, str]] = []
+        self.picked: list[str] = []
 
     def track(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
+
+    def answered(self, number: str) -> None:
+        self.picked.append(number)
 
     async def reply(
         self, number: str, text: str, lang: str | None = None, note: str | None = None

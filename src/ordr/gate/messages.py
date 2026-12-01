@@ -48,6 +48,8 @@ MAX_SAFE_PHRASE = 40  # characters, checked at start
 MAX_ASKER_LABEL = 40  # characters, the same limit as members.label
 MAX_HELD = 3  # the most held orders a card can count, as gate.db.MAX_HELD
 MAX_ORDER_ID = 40  # characters, checked when checkout answers
+MAX_GONE = 5  # out-of-stock names on a blocked message
+GONE_NAME = 60  # characters of each
 MAX_STORE_URL = 200  # characters of STORE_APP_URL, checked at start
 
 
@@ -153,6 +155,7 @@ T: dict[str, dict[str, str]] = {
         "blocked_head": "Order blocked.",
         "blocked_now": "Store total now: {total}.",
         "blocked_approved": "Approved up to: {max}.",
+        "blocked_gone": "Out of stock: {items}.",
         "blocked_close": "Nothing was ordered. No money was taken.",
         "blocked_close_money": "No money was taken.",
         "expired_parent": "This order timed out, so nothing was ordered. Please ask again if you "
@@ -161,6 +164,7 @@ T: dict[str, dict[str, str]] = {
         "Nothing was ordered.",
         "pay_head": "Your order is placed at the store. Pay to complete it.",
         "pay_total": "To pay: {total}. You approved up to {max}.",
+        "pay_changed": "To pay: {total}, was {was}. You approved up to {max}.",
         "pay_sim": "This is a simulated UPI payment. No real money moves.",
         "pay_close": "Tap {pay} and enter your UPI PIN. Tap {dont} to leave it unpaid.",
         "receipt_head": "Paid. Your order is confirmed.",
@@ -174,6 +178,18 @@ T: dict[str, dict[str, str]] = {
         "at the store. Check the store app or ask customer care. No new orders until you tap "
         "{reviewed}.",
         "review_no_id": "The order ID is not known.",
+        "review_dnp_parent": "Your family chose not to pay, so nothing was paid. The store may "
+        "still show the order as waiting for payment. Your family has been asked to check it. "
+        "Please do not order again until they have.",
+        "review_dnp_kid": "You tapped {dont}, so Ordr did not pay. The store still shows the "
+        "order as waiting for payment, and Ordr cannot cancel it. Check the store app or ask "
+        "customer care. No new orders until you tap {reviewed}.",
+        "review_stop_parent": "You stopped the order, so nothing was paid. The store may still "
+        "show it as waiting for payment. Your family has been asked to check it. Please do not "
+        "order again until they have.",
+        "review_stop_kid": "The order was stopped before payment, so Ordr did not pay. The store "
+        "still shows it as waiting for payment, and Ordr cannot cancel it. Check the store app "
+        "or ask customer care. No new orders until you tap {reviewed}.",
         "lang_set": "Language set to English. (Send language anytime to change.)",
         "choose_voice": "Want Ordr to read messages out loud as voice notes too? "
         "Tap {on} or {off}.",
@@ -307,6 +323,7 @@ T: dict[str, dict[str, str]] = {
         "blocked_head": "ಆರ್ಡರ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ.",
         "blocked_now": "ಅಂಗಡಿಯಲ್ಲಿ ಈಗಿನ ಒಟ್ಟು: {total}.",
         "blocked_approved": "ಒಪ್ಪಿದ ಗರಿಷ್ಠ ಮೊತ್ತ: {max}.",
+        "blocked_gone": "ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ: {items}.",
         "blocked_close": "ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಹಣ ತೆಗೆದುಕೊಂಡಿಲ್ಲ.",
         "blocked_close_money": "ಹಣ ತೆಗೆದುಕೊಂಡಿಲ್ಲ.",
         "expired_parent": "ಈ ಆರ್ಡರ್‌ನ ಸಮಯ ಮುಗಿದಿದೆ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಇನ್ನೂ ಬೇಕಿದ್ದರೆ ಮತ್ತೆ ಕೇಳಿ.",
@@ -314,6 +331,7 @@ T: dict[str, dict[str, str]] = {
         "ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "pay_head": "ನಿಮ್ಮ ಆರ್ಡರ್ ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿದೆ. ಪೂರ್ಣಗೊಳಿಸಲು ಪಾವತಿಸಿ.",
         "pay_total": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
+        "pay_changed": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}, ಮೊದಲು {was}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
         "pay_sim": "ಇದು ಅನುಕರಣೆ (simulated) UPI ಪಾವತಿ. ನಿಜವಾದ ಹಣ ಹೋಗುವುದಿಲ್ಲ.",
         "pay_close": "{pay} ಒತ್ತಿ UPI ಪಿನ್ ಹಾಕಿ. ಪಾವತಿಸಬಾರದೆಂದರೆ {dont} ಒತ್ತಿ.",
         "receipt_head": "ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
@@ -324,6 +342,18 @@ T: dict[str, dict[str, str]] = {
         "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
         "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
+        "review_dnp_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
+        "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ "
+        "ಹೇಳಿದ್ದೇನೆ. ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
+        "review_dnp_kid": "ನೀವು {dont} ಒತ್ತಿದಿರಿ, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ "
+        "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ "
+        "ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
+        "review_stop_parent": "ನೀವು ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದಿರಿ, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
+        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಅವರು "
+        "ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
+        "review_stop_kid": "ಪಾವತಿಗೆ ಮೊದಲೇ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
+        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ "
+        "ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
         "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. (ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.)",
         "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಕೇಳಿಸಿಕೊಳ್ಳಲು ಬಯಸುವಿರಾ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
         "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
@@ -444,6 +474,18 @@ FAILED: dict[str, dict[str, tuple[str, str]]] = {
             "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಸಿದ್ಧಪಡಿಸುವಾಗ ನಮ್ಮ ಕಡೆ ಏನೋ ತಪ್ಪಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         ),
     },
+    "below_minimum": {
+        "en": (
+            "This order is below the store's minimum order value, so I did not order it. "
+            "Please add a few more items.",
+            "Your family's order was below the store's minimum order value. Nothing was ordered.",
+        ),
+        "kn": (
+            "ಈ ಆರ್ಡರ್ ಅಂಗಡಿಯ ಕನಿಷ್ಠ ಆರ್ಡರ್ ಮೊತ್ತಕ್ಕಿಂತ ಕಡಿಮೆ ಇದೆ, ಆದ್ದರಿಂದ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. "
+            "ದಯವಿಟ್ಟು ಇನ್ನೂ ಕೆಲವು ವಸ್ತುಗಳನ್ನು ಸೇರಿಸಿ.",
+            "ನಿಮ್ಮ ಮನೆಯವರ ಆರ್ಡರ್ ಅಂಗಡಿಯ ಕನಿಷ್ಠ ಆರ್ಡರ್ ಮೊತ್ತಕ್ಕಿಂತ ಕಡಿಮೆ ಇತ್ತು. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        ),
+    },
     "order_too_large": {
         "en": (
             "This order has too many items to show in one message, so I did not order it. "
@@ -491,6 +533,11 @@ BLOCKED: dict[str, dict[str, str]] = {
     "asker_removed": {
         "en": "The person who asked for it was removed from your family.",
         "kn": "ಇದನ್ನು ಕೇಳಿದವರನ್ನು ನಿಮ್ಮ ಮನೆಯಿಂದ ತೆಗೆಯಲಾಗಿದೆ.",
+    },
+    "address_changed": {
+        "en": "The delivery address in the store cart is not the one on the card, so nothing "
+        "was ordered.",
+        "kn": "ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿರುವ ತಲುಪಿಸುವ ವಿಳಾಸ ಕಾರ್ಡ್‌ನಲ್ಲಿ ಇದ್ದದ್ದಲ್ಲ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
     },
     "cart_changed": {
         "en": "The store cart is not the one on the card, so nothing was ordered.",
@@ -548,6 +595,10 @@ HANDOFF_WHY: dict[str, dict[str, str]] = {
         "kn": "ತಲುಪಿಸುವ ವಿಳಾಸ ಬೇರೆ ಇದೆ",
     },
     "out_of_stock": {"en": "an item is out of stock", "kn": "ಒಂದು ವಸ್ತು ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ"},
+    "below_minimum": {
+        "en": "it is below the store's minimum order value",
+        "kn": "ಅದು ಅಂಗಡಿಯ ಕನಿಷ್ಠ ಆರ್ಡರ್ ಮೊತ್ತಕ್ಕಿಂತ ಕಡಿಮೆ ಇದೆ",
+    },
     "not_serviceable": {
         "en": "the store cannot deliver now",
         "kn": "ಅಂಗಡಿ ಈಗ ತಲುಪಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ",
@@ -561,7 +612,7 @@ CHOOSE_LANG = "Choose your language.\nನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕ�
 CHOOSE_LANG_FIRST = "Welcome. Step 1 of 2: choose your language.\nಸ್ವಾಗತ. ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
 
 # Reason texts that already say "nothing was ordered", so the closing line must not repeat it.
-SAYS_NOTHING_ORDERED = frozenset({"cart_changed"})
+SAYS_NOTHING_ORDERED = frozenset({"cart_changed", "address_changed"})
 
 BOTH = frozenset({Role.PARENT, Role.KID})
 # The kinds about an order. Each payload has the mandate_id, and order buttons carry it.
@@ -925,7 +976,13 @@ def _handed_off(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
 def _payment(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
-    draft = _card(p, lang, _t(lang, "pay_head"), _t(lang, "pay_total", total=total, max=ceiling))
+    was = p.get("approved_total_paise")
+    if isinstance(was, int) and not isinstance(was, bool) and was != p["total_paise"]:
+        # The store total moved after approval (a fee, within the ceiling): say so.
+        line = _t(lang, "pay_changed", total=total, was=money(was, lang), max=ceiling)
+    else:
+        line = _t(lang, "pay_total", total=total, max=ceiling)
+    draft = _card(p, lang, _t(lang, "pay_head"), line)
     order_id = _clean(p["order_id"], "order id")
     if len(order_id) > MAX_ORDER_ID:
         raise ValueError("order id is too long")
@@ -1006,6 +1063,10 @@ def _blocked(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     except KeyError as exc:
         raise MissingTemplate(f"blocked/{p.get('reason')}/{lang}") from exc
     lines = [reason]
+    gone = p.get("items")
+    if isinstance(gone, list) and gone:  # store names, one line, each cut short
+        names = ", ".join(_clean(name, "name", GONE_NAME) for name in gone[:MAX_GONE])
+        lines.append(_t(lang, "blocked_gone", items=names))
     if "total_paise" in p:
         lines.append(_t(lang, "blocked_now", total=money(p["total_paise"], lang)))
     if "max_total_paise" in p:
@@ -1026,10 +1087,21 @@ def _unpaid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Dr
     return draft, []
 
 
+# NEEDS_REVIEW reasons where Ordr knows what happened: nobody paid, the store order may be open.
+REVIEW_KNOWN = {"kid_did_not_pay": "dnp", "stopped_before_payment": "stop"}
+
+
 def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    known_why = REVIEW_KNOWN.get(p.get("reason") or "")
     if role is Role.PARENT:
-        return _plain(_t(lang, "review_parent")), []
-    text = _t(lang, "review_kid", reviewed=label(Action.REVIEWED, lang))
+        return _plain(_t(lang, f"review_{known_why}_parent" if known_why else "review_parent")), []
+    reviewed = label(Action.REVIEWED, lang)
+    if known_why == "dnp":
+        text = _t(lang, "review_dnp_kid", dont=label(Action.DONT_PAY, lang), reviewed=reviewed)
+    elif known_why == "stop":
+        text = _t(lang, "review_stop_kid", reviewed=reviewed)
+    else:
+        text = _t(lang, "review_kid", reviewed=reviewed)
     known = p.get("order_id")
     id_line = (
         _t(lang, "order_id", order_id=_clean(known, "order id"))
@@ -1354,6 +1426,7 @@ def check_fits(
             render("kid_card", Role.KID, {**shown, "self": True}, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
+        "approved_total_paise": max(total_paise - 1, 0),  # worst case: the total changed
         "order_id": "9" * MAX_ORDER_ID,
         "buttons": ["pay", "dont_pay"],
     }

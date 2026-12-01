@@ -238,6 +238,12 @@ PREPARE_FAILED: dict[str, dict[str, str]] = {
         "Please ask again, or ask for something else.",
         "kn": "ಈ ಕೆಲವು ವಸ್ತುಗಳು ಈಗ ಲಭ್ಯವಿಲ್ಲ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಕೇಳಿ, ಅಥವಾ ಬೇರೆ ವಸ್ತು ಕೇಳಿ.",
     },
+    "below_minimum": {
+        "en": "This order is below the store's minimum order value, so I did not order it. "
+        "Please add a few more items.",
+        "kn": "ಈ ಆರ್ಡರ್ ಅಂಗಡಿಯ ಕನಿಷ್ಠ ಆರ್ಡರ್ ಮೊತ್ತಕ್ಕಿಂತ ಕಡಿಮೆ ಇದೆ, ಆದ್ದರಿಂದ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. "
+        "ದಯವಿಟ್ಟು ಇನ್ನೂ ಕೆಲವು ವಸ್ತುಗಳನ್ನು ಸೇರಿಸಿ.",
+    },
     "order_too_large": {
         "en": "This order has too many items to show in one message, so I did not order it. "
         "Please order fewer items at a time.",

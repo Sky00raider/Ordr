@@ -46,7 +46,7 @@ Use the store app. Each row starts from a fresh Confirm (A confirmed, B has not 
 |---|---|---|---|---|---|
 | 3.1 | A taps Stop after Confirm, before B approves | Order ends. B's Approve now refused | Skip (Meta blocked) | Pass | B told "Your family stopped this order. Nothing was ordered." B's Approve then got "This button is no longer active" |
 | 3.2 | B taps Reject | A is told plainly. No order | Skip (Meta blocked) | Pass | A: "Your family rejected this order. Nothing was ordered." as text and voice. Bug: the 2 items stay in B's store cart after Reject, so the next order hits the Replace prompt (same leak as the aborted order in 3.7) |
-| 3.3 | B taps Approve, then Don't pay | No payment. Order ends unpaid. Both told | Skip (Meta blocked) | Pass, wording | Twice: NEEDS_REVIEW (reason kid_did_not_pay), new orders blocked until B taps "I have checked it". Matches PRD v1.4.2 s.6: UNPAID only if the store confirms the order failed, otherwise NEEDS_REVIEW (the store order stays PENDING_PAYMENT, no cancel tool). This row's Expect is out of date. Wording: B is told "Ordr is not sure what happened" and A "I am not sure what happened", but Ordr knows B tapped Don't pay. Should say so and that the store order may still be open |
+| 3.3 | B taps Approve, then Don't pay | No payment. NEEDS_REVIEW (the store order stays PENDING_PAYMENT, no cancel tool; UNPAID only if the store says it failed). Both told that nobody paid and the store order may still be open. New orders wait for "I have checked it" | Skip (Meta blocked) | Pass, wording | Twice: NEEDS_REVIEW (reason kid_did_not_pay), new orders blocked until B taps "I have checked it". Matches PRD v1.4.2 s.6: UNPAID only if the store confirms the order failed, otherwise NEEDS_REVIEW (the store order stays PENDING_PAYMENT, no cancel tool). This row's Expect is out of date. Wording: B is told "Ordr is not sure what happened" and A "I am not sure what happened", but Ordr knows B tapped Don't pay. Should say so and that the store order may still be open |
 | 3.4 | A confirms, B waits more than 60 min (or lower `mandate_ttl_minutes` for the test) | Approve is refused as expired. A is told | | | |
 | 3.5 | A orders 2 x oil 5 L and 1 x atta 5 kg (Rs 1,775 of items) | Refused as over the Rs 1,500 per-order cap before B sees anything | Skip (Meta blocked) | Pass, bug | A: "This order is over the spending limit set for your family, so I did not order it." B got nothing. Bug: 2 x oil and 1 x atta stay in B's store cart after the refusal (same leak as 3.2 and 3.7) |
 | 3.6 | Order the same cart again within 2 h | B's card shows the duplicate warning and the buttons "Approve duplicate" and "Order again" | Skip (Meta blocked) | Pass | A's read-back warns and shows Order again / Stop. B's card warns and shows Approve duplicate / Reject. Approved and paid as IM-100003 |
@@ -178,5 +178,20 @@ Most important first.
 6. **Order below the store minimum (Rs 99) is told as "items are not available"** (3.7). Should name the minimum.
 7. **Wording.** NEEDS_REVIEW after Don't pay says "not sure what happened" though Ordr knows (3.3). Address change block says "the store cart is not the one on the card" and does not mention the address (2.4). Out of stock does not name the item (2.5). Fee rise is not called out in the payment message (2.6).
 8. **Test sheet out of date.** 3.3 expects a plain unpaid end; PRD v1.4.2 s.6 says NEEDS_REVIEW unless the store confirms the order failed.
+
+### Fixes (1 Dec, branch `fix-test-sheet-1dec`). Re-run these rows on Telegram
+
+| Bug | Fix | Re-run |
+|---|---|---|
+| 1 | When an order that Ordr filled ends without going ahead (Stop, Reject, cap, failed read-back, expiry), Ordr empties the store cart with `clear_cart`, only if it is still exactly what Ordr wrote. An approver's own change is left alone (audit `store_cart_kept`). BLOCKED carts are left for the approver | 3.2, 3.5, 3.7, then a new order: no Replace prompt |
+| 2 | Code refuses `prepare_order` in any turn where the model asked a tap question. Prompt says the same | 1.1, 4.5, 6.1 |
+| 3 | A tap on a choice no longer counts as an unclear round | 6.10 |
+| 4 | Item memory picks the product only. Quantity is what A said, or 1. The saved quantity only for "the usual" | 1.1, 6.12 |
+| 5 | Already fixed on main by #64: `LLM_PROVIDER=gemini` calls Gemini only, no Claude call | Check the log has no "claude failed" |
+| 6 | New code `below_minimum`: "below the store's minimum order value, add a few more items" | 3.7 |
+| 7 | Don't pay: "you tapped Don't pay, Ordr did not pay, the store still shows it waiting for payment". Address change: own reason `address_changed`. Out of stock: names the item. Fee rise: "To pay: Rs 363, was Rs 345" | 3.3, 2.4, 2.5, 2.6 |
+| 8 | Row 3.3 Expect updated | 3.3 |
+
+New Kannada lines for 7.8 (Farzin): `below_minimum`, `review_dnp_*`, `review_stop_*`, `address_changed`, `blocked_gone`, `pay_changed`.
 
 Not bugs, for the demo: the laptop lost internet 16:04 to 16:07 and the outbox delivered late but once (keep a hotspot ready). Order IDs restart at IM-100001 after a store reset.

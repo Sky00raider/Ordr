@@ -106,8 +106,10 @@ half litre = 500 ml, one dozen = 12 pcs, half dozen = 6 pcs. If a requested size
 quantity does not match an available pack (e.g. "half kg" when only 1 kg exists, or "two \
 packets" when both 500 ml and 1 L exist), do NOT silently scale, split or swap: ask.
 - A search result with usual: true is a product this parent confirmed before (usual_qty is how \
-many). If exactly one in-stock result fits the item and it is marked usual, use it without \
-asking.
+many they took last time). If exactly one of the in-stock results that fit the item is marked \
+usual, use that product without asking which one, even if other products also fit. The \
+quantity is still the parent's own: use the number they said, or 1 if they said none. Use \
+usual_qty only if they asked for the usual or the same amount as before.
 - If two or more results that fit the same item are marked usual, do not pick one. Ask which.
 - If an item is out of stock or not found, never auto-swap to another brand, size or product. \
 Offer the closest in-stock option from search results and ask.
@@ -115,7 +117,9 @@ Offer the closest in-stock option from search results and ask.
 settles it), do not guess. Ask about all unclear items together in ONE short question, in the \
 language the parent wrote, at most 300 characters. Use words the parent used for the products.
 - If the ask_choice tool is available and 1 to 9 search results fit an unclear item, call \
-ask_choice with their exact sku_id and spin_id values instead of listing options in text.
+ask_choice with their exact sku_id and spin_id values instead of listing options in text. \
+Call it on its own and stop: never call prepare_order in the same turn as a question. Wait for \
+the parent's answer.
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
@@ -274,6 +278,13 @@ class Llm:
                 log.warning("blocked question not reported: %s", type(exc).__name__)
         return outcome.text
 
+    def answered(self, number: str) -> None:
+        """The asker tapped an option of a tap question. That answered it, so it does not count
+        towards the unclear-rounds limit (test sheet 1 Dec, bug 3)."""
+        conv = self._conversations.get(number)
+        if conv is not None and conv.question_rounds > 0:
+            conv.question_rounds -= 1
+
     def track(self, number: str, mandate_id: str) -> None:
         """An order the gate made without the model (a reorder). Later messages change it, as
         if the model had prepared it. The old conversation is dropped."""
@@ -302,6 +313,9 @@ class Llm:
             model_tools = [_strict(tool) for tool in definitions]
             if self.create_choice is not None:
                 model_tools.append(ASK_CHOICE_TOOL)
+            # Once the model has tried a tap question this turn, it may not also prepare an
+            # order: that would ask and guess at once (test sheet 1 Dec, bug 2).
+            tried_choice = False
             for _ in range(MAX_ROUNDS):
                 response = await self.client.beta.messages.create(
                     model=self.model,
@@ -326,6 +340,7 @@ class Llm:
                         else None
                     )
                     if choice_call is not None:
+                        tried_choice = True
                         if conv.question_rounds >= MAX_QUESTION_ROUNDS:
                             return _Outcome(
                                 texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True
@@ -363,7 +378,9 @@ class Llm:
                         ]
                         messages.append({"role": "user", "content": results})
                         continue
-                    results, prepared, failure = await self._run_tools(tools, allowed, calls)
+                    results, prepared, failure = await self._run_tools(
+                        tools, allowed, calls, no_prepare=tried_choice
+                    )
                     messages.append({"role": "user", "content": results})
                     if prepared is not None:
                         # The gate sends the read-back. The model's words are dropped. The
@@ -454,14 +471,18 @@ class Llm:
         return NOTE_HEAD + json.dumps({"current_order": order}, ensure_ascii=False)
 
     async def _run_tools(
-        self, tools: Tools, allowed: set[str], calls: list[Any]
+        self, tools: Tools, allowed: set[str], calls: list[Any], *, no_prepare: bool = False
     ) -> tuple[list[dict[str, Any]], str | None, str | None]:
         """Run the tool calls in order. Returns (results, the prepared mandate_id or None,
-        prepare_order error code)."""
+        prepare_order error code). `no_prepare`: a question was tried this turn, so
+        prepare_order is refused back to the model and never reaches the gate."""
         results: list[dict[str, Any]] = []
         prepared: str | None = None
         failure: str | None = None
         for call in calls:
+            if call.name == "prepare_order" and no_prepare:
+                results.append(_ask_first(call.id))
+                continue
             if call.name in allowed:
                 arguments = _arguments(call.input)
                 if call.name == "prepare_order" and not isinstance(arguments.get("items"), list):
@@ -514,6 +535,17 @@ def _without_limits(schema: Any) -> Any:
     if isinstance(schema, list):
         return [_without_limits(value) for value in schema]
     return schema
+
+
+def _ask_first(tool_use_id: str) -> dict[str, Any]:
+    return {
+        "type": "tool_result",
+        "tool_use_id": tool_use_id,
+        "content": json.dumps(
+            {"error": "you asked the parent a question this turn. Wait for their answer."}
+        ),
+        "is_error": True,
+    }
 
 
 def _bad_items(tool_use_id: str) -> dict[str, Any]:
