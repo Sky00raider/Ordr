@@ -1,0 +1,59 @@
+/* Home page. Phone first. Basic version: layout and colours only, design pass later. */
+body { padding: 0 16px 32px; }
+.top, main, footer { max-width: 40rem; margin: 0 auto; }
+.top { padding-top: 12px; }
+.banner { width: 100%; margin: 8px auto 0; }
+
+.lang-toggle { display: flex; justify-content: flex-end; gap: 8px; }
+.lang-toggle button {
+  min-height: 48px; min-width: 96px; padding: 8px 16px;
+  font: inherit; font-weight: 700; cursor: pointer;
+  color: var(--ordr-cream); background: transparent;
+  border: 2px solid var(--ordr-cream); border-radius: 999px;
+}
+.lang-toggle button[aria-pressed="true"] { color: var(--ordr-navy); background: var(--ordr-cream); }
+
+/* Both languages show without JS (Kannada on its own line). With JS, one at a time. */
+.t-kn { display: block; }
+[data-lang="en"] .t-kn, [data-lang="kn"] .t-en { display: none; }
+[data-lang="kn"] .t-kn { display: inline; }
+
+.lead { font-size: 1.375rem; font-weight: 700; margin: 16px 0 24px; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 12px; }
+h3 { font-size: 1.25rem; margin: 0 0 4px; }
+
+.card {
+  color: var(--ordr-navy); background: var(--ordr-cream);
+  border-radius: 16px; padding: 20px; margin: 0 0 20px;
+}
+.card.accent { color: var(--ordr-cream); background: var(--ordr-navy); border-left: 8px solid var(--ordr-red); }
+.card p { margin: 0; }
+
+.steps { margin: 0; padding-left: 1.75rem; }
+.steps li { margin: 0 0 16px; padding-left: 4px; }
+.steps li:last-child { margin-bottom: 0; }
+
+/* Pictures of chat buttons. Not controls. */
+.chat-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.chat-btn {
+  display: inline-block; min-height: 48px; padding: 10px 16px;
+  font-weight: 700; color: var(--ordr-navy); background: #ffffff;
+  border: 2px solid var(--ordr-blue); border-radius: 12px;
+}
+.chat-btn .t-kn { display: inline; }
+:root:not([data-lang]) .chat-btn .t-kn::before { content: " / "; }
+[data-lang="en"] .chat-btn .t-kn, [data-lang="kn"] .chat-btn .t-en { display: none; }
+
+.chat { text-align: center; }
+.open-chat {
+  display: block; min-height: 56px; padding: 14px 20px; margin: 0 0 16px;
+  font-size: 1.25rem; font-weight: 700; text-decoration: none;
+  color: var(--ordr-cream); background: var(--ordr-red); border-radius: 12px;
+}
+.qr { width: 240px; max-width: 100%; margin: 12px auto 0; }
+.qr svg { width: 100%; height: auto; }
+.note { margin-top: 12px; }
+
+footer { font-size: 1rem; padding-top: 8px; }
+footer p { margin: 0 0 8px; }
+.notice { font-weight: 700; }

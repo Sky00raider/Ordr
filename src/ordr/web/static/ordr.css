@@ -1,0 +1,23 @@
+/* Ordr's brand, sampled from docs/assets/ordr-banner.png. Shared by the home page and judge screen. */
+:root {
+  --ordr-blue: #336699;
+  --ordr-cream: #fff6ca;
+  --ordr-navy: #12294a;
+  --ordr-red: #c73e54;
+  --ok: #3d7a2a;
+  --muted: #8a94a6;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans Kannada", "Noto Sans", sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.125rem; /* 18px */
+  line-height: 1.5;
+  color: var(--ordr-cream);
+  background: var(--ordr-blue);
+}
+img, svg { max-width: 100%; height: auto; display: block; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--ordr-cream); outline-offset: 3px; }

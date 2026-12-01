@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     # (the tunnel, ending in /mcp), shown with a new key. Empty: the key message says to ask.
     agent_port: int = 8005
     agent_public_url: str = ""
+    # Ordr's web pages (PRD v1.5 s. 9A). Neither is a channel: every press stays in the chat.
+    # Home page: explains Ordr and links into the chat. Bound to 127.0.0.1; this port may be
+    # tunnelled. Judge screen: read-only demo view, 127.0.0.1 only, never tunnelled.
+    home_port: int = 8008
+    judge_port: int = 8007
+    # The chat link for the home page and its QR code: https://t.me/... or https://wa.me/...
+    # Empty: no link and no QR code.
+    bot_link: str = ""
     channel: str = "meta"
     webhook_secret: str = ""
     llm_api_key: str = ""

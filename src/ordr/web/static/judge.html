@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ordr judge screen</title>
+<link rel="stylesheet" href="/static/ordr.css">
+<link rel="stylesheet" href="/static/judge.css">
+<script src="/static/judge.js" defer></script>
+</head>
+<body>
+<header class="bar">
+<img class="logo" src="/static/ordr-banner.png" width="1500" height="500" alt="Ordr">
+<p class="sub">Judge screen. Read only. It cannot confirm, approve or pay.</p>
+<p class="queued">Queued orders: <strong id="queued">0</strong></p>
+</header>
+<main>
+<section id="waiting" class="panel waiting">
+<h1>Waiting for an order</h1>
+<noscript><p>This screen needs JavaScript to refresh.</p></noscript>
+</section>
+<section id="order" class="panel" hidden>
+<div class="order-head">
+<h1>Order from <span id="asker"></span></h1>
+<p class="money">Total <strong id="total">-</strong> &middot; Ceiling <strong id="ceiling">-</strong></p>
+</div>
+<ul id="items" class="items"></ul>
+<ol id="timeline" class="timeline"></ol>
+<p id="ended" class="ended" hidden></p>
+</section>
+<div class="row">
+<section id="checks-panel" class="panel" hidden>
+<h2>Final checks after Approve</h2>
+<ul id="checks" class="checks"></ul>
+<p id="reason" class="reason" hidden></p>
+</section>
+<section id="calls-panel" class="panel calls" hidden>
+<h2>Checkout calls</h2>
+<p id="calls" class="big">0</p>
+<p id="calls-note" class="calls-note"></p>
+</section>
+</div>
+<section class="panel">
+<h2>Last 10 audit events</h2>
+<ol id="events" class="events"></ol>
+</section>
+<p id="stale" class="stale" hidden>Not updating. Is the judge screen still running?</p>
+</main>
+</body>
+</html>

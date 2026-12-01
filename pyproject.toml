@@ -12,6 +12,7 @@ dependencies = [
   "pydantic>=2.8,<3",
   "pydantic-settings>=2.4",
   "anthropic>=2,<3",
+  "segno>=1.6,<2",
 ]
 
 [project.optional-dependencies]
