@@ -111,12 +111,24 @@ The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (co
 
 The bot uses long polling and private chats only. Buttons are inline buttons. To change a number later, delete `ordr.db` and run setup again (see above).
 
+### Fixed tunnel address (port 8003)
+
+Quick tunnels (`cloudflared tunnel --url ...`) get a new address on every restart, and each change means editing `BOT_PUBLIC_URL`, restarting the bot and re-entering the webhooks. Use an ngrok static domain instead. One is free with an ngrok account.
+
+1. Sign up at ngrok.com. Install ngrok and run `ngrok config add-authtoken <token>` (the token stays on the laptop, never in git or chat).
+2. In the ngrok dashboard, Domains, claim the free static domain. It looks like `<name>.ngrok-free.app`.
+3. Start the bot, then: `ngrok http --url=<name>.ngrok-free.app 8003` (older ngrok versions: `--domain=` instead of `--url=`).
+4. Put `https://<name>.ngrok-free.app` in `.env` as `BOT_PUBLIC_URL`, and set the webhooks once (Meta: `/webhook`; Vonage: `/vonage/inbound` and `/vonage/status`). They stay valid across restarts.
+5. Check: `curl -s -o /dev/null -w "%{http_code}\n" -X POST https://<name>.ngrok-free.app/vonage/inbound` prints `403` (reached the bot, no valid JWT). A `404` from ngrok means the tunnel is down or points at the wrong port.
+
+Tunnel 8003 only on this domain. For the store app (8004, Open in store) use a separate cloudflared quick tunnel: ngrok's free plan shows a warning page to phone browsers, which breaks the tap from the approver's card. Webhooks and Vonage's voice-note fetch are not browsers, so 8003 is fine on ngrok. Telegram needs no tunnel at all (long polling).
+
 ### WhatsApp (Meta Cloud API)
 
 1. In the Meta developer dashboard, make a Business app with the WhatsApp product. Use the test number. Add both demo phones as recipients.
 2. Put these in `.env`: `META_TOKEN` (a system user token, not the 24 hour test token), `META_APP_SECRET` (App settings, Basic), `META_PHONE_ID` (the phone number ID, not the phone number), and `META_VERIFY_TOKEN` (any string you choose). Set `CHANNEL=meta`.
 3. Start store, gate, then `python -m ordr.bot`. It listens on `127.0.0.1:8003` and refuses to start if a Meta key is empty.
-4. Start a tunnel to the bot only: `cloudflared tunnel --url http://127.0.0.1:8003`. Copy the `https://....trycloudflare.com` address. It changes every restart.
+4. Start the fixed tunnel to the bot only (see "Fixed tunnel address" below). Its address stays the same across restarts.
 5. In Meta, WhatsApp, Configuration, Webhook: Callback URL is `<tunnel address>/webhook`, Verify token is `META_VERIFY_TOKEN`. Click Verify and save. Subscribe to the `messages` field.
 6. Both phones send "hi" to the test number first. Without a template, Meta only allows replies within 24 hours of the person's last message.
 
@@ -129,7 +141,7 @@ Built and tested with mocked HTTP only. Not yet run live with the full order flo
 1. In the Vonage dashboard, open the Messages API Sandbox and the WhatsApp tab. Copy the sandbox number into `VONAGE_FROM` (digits only, no `+`).
 2. **Join step:** from each demo phone (parent and kid), send the join phrase shown on that page to the sandbox number. A phone that has not joined gets a 403 on every send. Both phones must join.
 3. Put these in `.env`: `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_SIGNATURE_SECRET` (the dashboard's API settings). Set `CHANNEL=vonage`. The bot refuses to start if one is empty. Secrets may contain `*`, `%` and `^`: paste them as shown.
-4. Start the tunnel as in the Meta steps and put its address in `.env` as `BOT_PUBLIC_URL` (https, no path). Needed for voice notes only. The address changes on every tunnel restart: update it, then restart the bot.
+4. Start the fixed tunnel (see "Fixed tunnel address" below) and put its address in `.env` as `BOT_PUBLIC_URL` (https, no path). Needed for voice notes only. Set it once: the address does not change on restart.
 5. Start store, gate, then `python -m ordr.bot`.
 6. In the sandbox page set the webhooks: Inbound URL `<tunnel address>/vonage/inbound`, Status URL `<tunnel address>/vonage/status`. Both are POST, JSON.
 7. Both phones send "hi" first, then use the bot as usual.

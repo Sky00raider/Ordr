@@ -40,7 +40,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | P0 | **Hardening PR:** (1) ceiling = min(total + Rs 30, per-order cap), today a Rs 1,480 order is refused under a Rs 1,500 cap; (2) filter on clarifying questions: no digit runs of 6 or more, URLs, UPI handles, "OTP" / "PIN", else a fixed text; cap product names in search results at 80 characters and strip digits runs and URLs; (3) test that 12 realistic items fit every card in both languages, shorten boilerplate if not; (4) keep the model conversation until the order ends, and give the model the current draft, so "make the milk 500 ml" edits the basket instead of replacing it | Niranjan | Bugs and injection paths found in the audit |
 | P1 | Measure voice note to read-back time. Compare Haiku and Opus on speed and match rate | Arya | Over 15 s looks broken on stage |
 | P1 | Sarvam: TTS Opus needs an explicit sample rate (16000), not the 22,050 Hz default; notes over 30 s go to batch or are split | Arya | Known Sarvam failures |
-| P1 | Fixed tunnel URL (named Cloudflare tunnel or ngrok static domain) | Joel | Quick tunnels change URL on restart |
+| P1 | Fixed tunnel URL (ngrok static domain for 8003; steps in CONTRIBUTING.md, "Fixed tunnel address") | Joel | Quick tunnels change URL on restart |
 | P1 | Team Anthropic API key with a spending limit, plus a backup key | Niranjan | The borrowed key can run out mid-demo |
 | P2 | Meta adapter also parses template button replies (`button.payload`), and the outbox handles the 24 h window error by telling the asker | Arya | Needed for real use after 24 h |
 | P2 | ~~Tag the 24 Nov submission commit as `v0.1-round1`~~ Dropped: submission and pitch are over | Niranjan | |
