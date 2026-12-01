@@ -77,6 +77,15 @@ ORIGINAL_AISLE = {
 
 DEFAULT_MAX = {"vegetables": 5, "fruits": 5, "staples": 4, "oil-ghee": 4, "baby": 4, "pet": 3}
 
+# A few alt-spellings for the originals, kept here instead of editing catalogue.json by hand
+# (that file is regenerated, originals included, so this is the one place to add a keyword).
+ORIGINAL_KEYWORD_ADD = {
+    "p_sunrise_atta": ["aata", "gehun ka atta"],
+    "p_golden_rice": ["chawal"],
+    "p_everyday_toor": ["arhar"],
+    "p_fresh_onion": ["pyaz"],
+}
+
 TABLE = {
     "vegetables": """
 fresh_carrot | Ooty Carrot | Fresh Harvest | carrot, gajjari, ಗಜ್ಜರಿ | 500 g:32; 1 kg:60
@@ -154,7 +163,7 @@ golden_basmati | Golden Fields Basmati Rice | Golden Fields | rice, basmati, akk
 golden_idli_rice | Golden Fields Idli Rice | Golden Fields | rice, idli rice, akki, ಅಕ್ಕಿ | 1 kg:58; 5 kg:275
 golden_brown_rice | Golden Fields Brown Rice | Golden Fields | rice, brown rice | 1 kg:119
 golden_rajamudi | Golden Fields Rajamudi Rice | Golden Fields | rice, rajamudi, akki, ಅಕ್ಕಿ | 1 kg:89
-sunrise_chakki_atta | Sunrise Chakki Fresh Atta | Sunrise | atta, wheat flour, godhi hittu, ಗೋಧಿ ಹಿಟ್ಟು | 1 kg:62; 2 kg:120
+sunrise_chakki_atta | Sunrise Chakki Fresh Atta | Sunrise | atta, aata, gehun ka atta, wheat flour, godhi hittu, ಗೋಧಿ ಹಿಟ್ಟು | 1 kg:62; 2 kg:120
 sunrise_multigrain_atta | Sunrise Multigrain Atta | Sunrise | atta, multigrain atta | 1 kg:79; 5 kg:369
 everyday_masoor | Everyday Select Masoor Dal | Everyday Select | dal, masoor dal, red lentil, ಮಸೂರ್ ಬೇಳೆ | 500 g:59; 1 kg:112
 everyday_kabuli | Everyday Select Kabuli Chana | Everyday Select | chana, chickpeas, kabuli kadale, ಕಡಲೆ | 500 g:79; 1 kg:152
@@ -383,6 +392,16 @@ homenest_zip_bags | HomeNest Zip Lock Bags | HomeNest | zip lock bags, storage b
 homenest_paper_plates | HomeNest Paper Plates | HomeNest | paper plates, plates | 25 pcs:60
 homenest_paper_cups | HomeNest Paper Cups | HomeNest | paper cups, cups | 50 pcs:65
 homenest_steel_bottle | HomeNest Steel Water Bottle | HomeNest | water bottle, bottle | 1 L:349
+homenest_pen | HomeNest Ballpoint Pen Pack | HomeNest | pen, pens, ball pen, stationery | 5 pcs:40
+homenest_pencil | HomeNest HB Pencil Pack | HomeNest | pencil, pencils, stationery | 10 pcs:35
+homenest_notebook | HomeNest Single Line Notebook | HomeNest | notebook, book, stationery, pustaka, ಪುಸ್ತಕ | 1 pc:45
+homenest_eraser | HomeNest Eraser Pack | HomeNest | eraser, rubber, stationery | 4 pcs:20
+homenest_sharpener | HomeNest Pencil Sharpener | HomeNest | sharpener, stationery | 2 pcs:25
+homenest_geometry_box | HomeNest Geometry Box | HomeNest | geometry box, compass box, stationery | 1 pc:85
+homenest_glue_stick | HomeNest Glue Stick | HomeNest | glue, glue stick, gum, stationery | 2 pcs:40
+homenest_stapler | HomeNest Mini Stapler | HomeNest | stapler, stationery | 1 pc:75
+homenest_sketch_pens | HomeNest Sketch Pens Set | HomeNest | sketch pens, colour pens, stationery | 12 pcs:99
+homenest_chart_paper | HomeNest Chart Paper | HomeNest | chart paper, stationery | 5 sheets:45
 """,
     "pooja": """
 gopura_agarbatti | Gopura Sandal Agarbatti | Gopura | agarbatti, incense sticks, oodubatti, ಊದುಬತ್ತಿ | 120 sticks:75
@@ -411,6 +430,96 @@ gopura_diya_set | Gopura Decorative Diya Set | Gopura | diya, diya set, deepa, g
 }
 
 DISCOUNTS = (0, 0, 5, 8, 10, 12, 15, 18, 20, 22, 25, 30, 35)
+
+# Multi-brand families: a real grocery app stocks several brands of the same staple. One
+# family (what it is, its synonyms, its packs) becomes FAMILY_BRANDS products, one per brand,
+# instead of typing every line by hand. This is what takes the catalogue from about 320 to
+# about 1,000, and gives search ("atta", "soap") a real shelf of choices to rank. New slugs
+# are prefixed mb_ so they can never collide with a hand-written row above.
+BRAND_NAMES = [
+    "Harvest King", "Annapurna Gold", "Farmland Fresh", "Wheatland Mills", "Nandika Foods",
+    "Suprabha", "Shubhodaya", "Trueleaf", "Namma Mart Select", "Ananya Organics",
+    "Amrutha Dairy", "Gokul Fresh", "Sahyadri Farms", "Lakshmi Agro", "Bharath Classic",
+    "Vaibhav Foods", "Sri Krishna Stores", "Mangala Mills", "Chaitra Agro", "Sanjeevani",
+]  # fmt: skip
+FAMILY_BRANDS = 16  # brands per family
+
+# (category, slug, name, keywords, [(pack, rupees), ...], flags)
+FAMILIES: list[tuple[str, str, str, str, list[tuple[str, int]], str]] = [
+    ("staples", "atta", "Whole Wheat Atta", "atta, aata, wheat flour, godhi hittu, ಗೋಧಿ ಹಿಟ್ಟು", [("1 kg", 58), ("5 kg", 275)], ""),
+    ("staples", "basmati", "Basmati Rice", "rice, basmati, akki, chawal, ಅಕ್ಕಿ", [("1 kg", 148), ("5 kg", 695)], ""),
+    ("staples", "toor_dal", "Toor Dal", "dal, toor dal, tuvar, togari bele, ಟೊಗರಿ ಬೇಳೆ", [("500 g", 68), ("1 kg", 129)], ""),
+    ("staples", "moong_dal", "Moong Dal", "dal, moong dal, hesaru bele, ಹೆಸರು ಬೇಳೆ", [("500 g", 72)], ""),
+    ("oil-ghee", "sunflower_oil", "Refined Sunflower Oil", "oil, sunflower oil, enne, ಎಣ್ಣೆ", [("1 L", 162), ("5 L", 789)], ""),
+    ("oil-ghee", "ghee", "Pure Ghee", "ghee, tuppa, ತುಪ್ಪ", [("500 ml", 305), ("1 L", 585)], ""),
+    ("dairy", "toned_milk", "Toned Milk", "milk, dairy, haalu, ಹಾಲು", [("500 ml", 27), ("1 L", 53)], ""),
+    ("dairy", "curd", "Fresh Curd", "curd, yogurt, mosaru, ಮೊಸರು", [("400 g", 35), ("1 kg", 66)], ""),
+    ("dairy", "paneer", "Fresh Paneer", "paneer, cottage cheese, ಪನೀರ್", [("200 g", 89)], ""),
+    ("dairy", "butter", "Salted Butter", "butter, benne, ಬೆಣ್ಣೆ", [("100 g", 58)], ""),
+    ("masala", "turmeric", "Turmeric Powder", "turmeric, haldi, arishina, ಅರಿಶಿನ", [("100 g", 35)], ""),
+    ("masala", "chilli_powder", "Red Chilli Powder", "chilli powder, menasinakayi pudi, ಮೆಣಸಿನಕಾಯಿ ಪುಡಿ", [("100 g", 45)], ""),
+    ("masala", "garam_masala2", "Garam Masala", "garam masala, masala", [("100 g", 69)], ""),
+    ("sugar-salt", "sugar", "Sugar", "sugar, sakkare, ಸಕ್ಕರೆ", [("1 kg", 58)], ""),
+    ("sugar-salt", "salt", "Iodised Salt", "salt, uppu, ಉಪ್ಪು", [("1 kg", 26)], ""),
+    ("breakfast", "cornflakes2", "Corn Flakes", "cornflakes, corn flakes, cereal", [("250 g", 110)], ""),
+    ("breakfast", "oats2", "Rolled Oats", "oats, rolled oats", [("500 g", 115)], ""),
+    ("tea-coffee", "tea_powder", "Tea Powder", "tea, chai, tea powder", [("250 g", 135)], ""),
+    ("tea-coffee", "instant_coffee2", "Instant Coffee", "coffee, instant coffee, kaapi, ಕಾಫಿ", [("50 g", 145)], ""),
+    ("snacks", "potato_chips2", "Potato Chips", "chips, potato chips", [("52 g", 20)], ""),
+    ("snacks", "namkeen2", "Namkeen Mixture", "mixture, namkeen, khara", [("200 g", 55)], ""),
+    ("biscuits", "glucose_biscuit2", "Glucose Biscuits", "biscuit, biscuits, glucose, ಬಿಸ್ಕೆಟ್", [("200 g", 20)], ""),
+    ("biscuits", "cream_biscuit2", "Cream Biscuits", "biscuit, cream biscuit", [("120 g", 30)], ""),
+    ("sweets", "milk_chocolate2", "Milk Chocolate", "chocolate, milk chocolate", [("50 g", 50)], ""),
+    ("sweets", "vanilla_icecream2", "Vanilla Ice Cream", "ice cream, vanilla", [("700 ml", 199)], ""),
+    ("instant", "masala_noodles2", "Masala Noodles", "noodles, instant noodles", [("70 g", 14)], ""),
+    ("instant", "penne_pasta2", "Penne Pasta", "pasta, penne", [("500 g", 99)], ""),
+    ("sauces", "tomato_ketchup2", "Tomato Ketchup", "ketchup, tomato sauce, sauce", [("500 g", 110)], ""),
+    ("sauces", "mango_pickle2", "Mango Pickle", "pickle, mango pickle, uppinakayi, ಉಪ್ಪಿನಕಾಯಿ, mavinakayi", [("300 g", 115)], ""),
+    ("dry-fruits", "cashew2", "Cashews", "cashew, godambi, ಗೋಡಂಬಿ, kaju", [("100 g", 115)], ""),
+    ("dry-fruits", "almond2", "Almonds", "almond, badam, ಬಾದಾಮಿ", [("100 g", 99)], ""),
+    ("drinks", "cola2", "Cola", "cola, soft drink, cold drink", [("750 ml", 40)], ""),
+    ("drinks", "mixed_fruit_juice2", "Mixed Fruit Juice", "juice, mixed fruit juice", [("1 L", 115)], ""),
+    ("baby", "diaper_pants2", "Diaper Pants Medium", "diapers, diaper pants", [("20 pcs", 349)], ""),
+    ("baby", "baby_wipes2", "Baby Wipes", "wipes, baby wipes", [("72 pcs", 149)], ""),
+    ("personal", "bathing_soap2", "Bathing Soap", "soap, bath soap, sabbu, ಸಾಬೂನು", [("4 x 100 g", 99)], ""),
+    ("personal", "toothpaste2", "Toothpaste", "toothpaste, paste", [("150 g", 95)], ""),
+    ("personal", "shampoo2", "Shampoo", "shampoo", [("180 ml", 165)], ""),
+    ("cleaning", "detergent_powder2", "Detergent Powder", "detergent, washing powder, powder", [("1 kg", 115)], ""),
+    ("cleaning", "dishwash_liquid2", "Dishwash Liquid", "dishwash liquid, vessel liquid", [("500 ml", 99)], ""),
+    ("kitchen", "aluminium_foil2", "Aluminium Foil", "aluminium foil, foil", [("9 m", 99)], ""),
+    ("pooja", "agarbatti2", "Sandal Agarbatti", "agarbatti, incense sticks, oodubatti, ಊದುಬತ್ತಿ", [("120 sticks", 75)], ""),
+    ("pet", "dog_food2", "Adult Dog Food Chicken", "dog food, pet food", [("1.2 kg", 349)], "nv"),
+]  # fmt: skip
+
+
+def _family_brands(index: int, count: int) -> list[str]:
+    """count distinct brands for family `index`, spread out so neighbouring families do not
+    always draw the same slice."""
+    n = len(BRAND_NAMES)
+    start = (index * 7) % n
+    return [BRAND_NAMES[(start + i) % n] for i in range(count)]
+
+
+def _price_factor(key: str) -> float:
+    """A deterministic 0.85x to 1.25x, so brands of the same family are not all the same price."""
+    digest = int(hashlib.sha256(key.encode()).hexdigest(), 16)
+    return 0.85 + (digest % 41) / 100
+
+
+def _multi_brand_rows() -> dict[str, str]:
+    """One row per (family, brand), grouped by category, in the same `slug | Name | Brand |
+    keywords | pack:price` text format the hand-written TABLE rows use."""
+    by_category: dict[str, list[str]] = {}
+    for index, (category, slug, name, keywords, packs, flags) in enumerate(FAMILIES):
+        for brand in _family_brands(index, FAMILY_BRANDS):
+            key = f"mb_{slug}_{_slug(brand)}"
+            factor = _price_factor(key)
+            priced = "; ".join(f"{pack}:{max(1, round(price * factor))}" for pack, price in packs)
+            row = f"{key} | {brand} {name} | {brand} | {keywords} | {priced}"
+            if flags:
+                row += f" | {flags}"
+            by_category.setdefault(category, []).append(row)
+    return {category: "\n".join(rows) for category, rows in by_category.items()}
 
 
 def _slug(text: str) -> str:
@@ -476,11 +585,22 @@ def build() -> list[dict]:
         raise SystemExit(f"original products missing from catalogue.json: {sorted(missing)}")
     products = []
     for product_id, category in ORIGINAL_AISLE.items():
-        products.append({**original[product_id], "category": category})
+        product = {**original[product_id], "category": category}
+        extra = ORIGINAL_KEYWORD_ADD.get(product_id)
+        if extra:
+            product["keywords"] = [
+                *product["keywords"],
+                *(k for k in extra if k not in product["keywords"]),
+            ]
+        products.append(product)
     for category, rows in TABLE.items():
         if category not in CATEGORY_KEYS:
             raise SystemExit(f"unknown aisle {category!r}")
         products += [_product(category, r) for r in rows.strip().splitlines() if r.strip()]
+    for category, rows in _multi_brand_rows().items():
+        if category not in CATEGORY_KEYS:
+            raise SystemExit(f"unknown aisle {category!r}")
+        products += [_product(category, r) for r in rows.splitlines() if r.strip()]
     ids = [p["product_id"] for p in products]
     skus = [v["sku_id"] for p in products for v in p["variations"]]
     if len(set(ids)) != len(ids) or len(set(skus)) != len(skus):

@@ -1,4 +1,4 @@
-"""Checks on catalogue.json (about 300 products): made-up brands only, paise, aisles, Kannada
+"""Checks on catalogue.json (about 1,000 products): made-up brands only, paise, aisles, Kannada
 words, packs, and search that ranks the right products first."""
 
 import re
@@ -40,8 +40,8 @@ def names(store, query):
     return [p["displayName"] for p in store.search_products("addr_home", query)["products"]]
 
 
-def test_catalogue_json_has_about_300_items_with_unique_ids_and_paise(items):
-    assert len(items) >= 250
+def test_catalogue_json_has_about_1000_items_with_unique_ids_and_paise(items):
+    assert len(items) >= 900
     product_ids = [p["product_id"] for p in items]
     assert len(set(product_ids)) == len(product_ids)
     skus, spins = [], []
@@ -102,7 +102,11 @@ def test_catalogue_json_has_two_packs_for_staples_and_kannada_keywords(store):
 def test_search_matches_word_starts_not_any_substring(store):
     assert all("oil" in n.lower() or "ghee" in n.lower() for n in names(store, "oil")[:6])
     assert names(store, "dal")[0].endswith("Dal")
-    assert names(store, "toor dal") == ["Everyday Select Toor Dal"]
+    # The store now stocks several brands of toor dal (W3 realism): the original still ranks
+    # first on ties, and every hit is genuinely a toor dal.
+    toor_dal = names(store, "toor dal")
+    assert toor_dal[0] == "Everyday Select Toor Dal"
+    assert len(toor_dal) > 1 and all("Toor Dal" in n for n in toor_dal)
     assert names(store, "eerulli")[0] == "Red Onion"
 
 
@@ -112,6 +116,31 @@ def test_search_puts_the_original_demo_items_first_on_ties(store):
 
 def test_aisle_words_still_find_the_aisle_when_nothing_else_matches(store):
     assert names(store, "spices")
+
+
+def test_plural_queries_still_find_the_singular_product(store):
+    assert "Red Onion" in names(store, "onions")
+    assert any("Tomato" in n for n in names(store, "tomatoes"))
+    assert any("Egg" in n for n in names(store, "eggs"))
+
+
+def test_basic_stationery_is_stocked(store):
+    for word in ("pen", "pencil", "notebook", "eraser", "stapler"):
+        assert names(store, word), word
+
+
+def test_not_in_this_store_offers_close_real_items_not_a_silent_swap(store):
+    data = store.search_products("addr_home", "nilgiri soap xyz")
+    assert data["products"] == []
+    assert data.get("similarProducts"), "a near-miss should still offer something close"
+    for p in data["similarProducts"]:
+        assert "soap" in p["displayName"].lower() or "soap" in str(p).lower()
+
+
+def test_a_truly_unstocked_item_offers_nothing_to_tap(store):
+    data = store.search_products("addr_home", "paracetamol tablet")
+    assert data["products"] == []
+    assert not data.get("similarProducts")
 
 
 def test_sponsored_products_are_valid_and_rank_first(items, store):

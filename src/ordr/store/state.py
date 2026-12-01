@@ -254,6 +254,10 @@ class DemoStore:
             page = hits[offset : offset + PAGE_SIZE]
             categories = {aisle(p) for p in hits}
             similar = [p for p in self.products if aisle(p) in categories and p not in hits]
+            if not hits:
+                # Nothing matched every word: offer real items that match at least one, so
+                # "not in this store" still has close tap choices, never a silent swap.
+                similar = _loose_matches(self.products, tokens)
             data: dict[str, Any] = {
                 "nextOffset": str(offset + len(page)),
                 "products": [self._search_product(p) for p in page],
@@ -922,6 +926,19 @@ def _haystack(product: dict) -> str:
     return " ".join(parts).lower()
 
 
+def _destem(token: str) -> str:
+    """A rough singular for a simple English plural ("onions", "tomatoes", "eggs"), so a
+    plural query still finds a singular catalogue word. Matching only: never shown or stored.
+    Short words are left alone so real words ending in s ("gas", "rice") are not cut."""
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith("es"):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
 def _score(product: dict, tokens: list[str]) -> int:
     """0 unless every word starts a word of the product. Name beats keyword beats the rest."""
     name = _words(product["name"])
@@ -932,17 +949,31 @@ def _score(product: dict, tokens: list[str]) -> int:
     other = _words(f"{product['brand']} {product['category']}")
     total = 0
     for token in tokens:
-        if any(w.startswith(token) for w in name):
+        forms = {token, _destem(token)}
+        if any(w.startswith(t) for w in name for t in forms):
             total += 3
-        elif any(w.startswith(token) for w in keyword_words):
+        elif any(w.startswith(t) for w in keyword_words for t in forms):
             total += 2
-        elif any(w.startswith(token) for w in other):
+        elif any(w.startswith(t) for w in other for t in forms):
             total += 1
         else:
             return 0
     if tokens in keywords:  # the whole query is one of its keywords, e.g. "toor dal"
         total += 2
     return total
+
+
+def _loose_matches(products: list[dict], tokens: list[str]) -> list[dict]:
+    """Products matching at least one word, best first. Used only when nothing matches every
+    word, to offer a judge-proof "not in this store" a few close real items to tap: never
+    added to the cart on its own (PRD v1.5 s. 9E)."""
+    scored = [
+        (best, i, p)
+        for i, p in enumerate(products)
+        if (best := max((_score(p, [token]) for token in tokens), default=0))
+    ]
+    scored.sort(key=lambda hit: (-hit[0], hit[1]))
+    return [p for _, _, p in scored]
 
 
 def _is_sponsored_in_stock(product: dict) -> bool:
