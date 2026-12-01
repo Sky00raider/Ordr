@@ -165,6 +165,12 @@ your own for the parent, and never include it when the parent asked for a specif
 their usual product settles it. Only for a vague request with no brand (such as "ice cream" or \
 "biscuits") where you call ask_choice, you may put the sponsored result first in options \
 alongside other matching products. Ordr labels it as an ad itself.
+- If the parent says they are making a dish or recipe (for example "I'm making bisi bele bath", \
+"making sambar", or "cooking paneer butter masala") without naming the ingredients to buy, do \
+NOT search or call prepare_order yet. Ask ONE short plain-text question (at most 300 characters, \
+in the parent's language) listing the usual key ingredients and asking which ones they need \
+(for example: "Which of these do you need: toor dal, tamarind, bisi bele bath powder, ghee?"). \
+Wait until the parent names the items they want.
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
