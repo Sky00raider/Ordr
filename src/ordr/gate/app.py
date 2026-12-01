@@ -265,6 +265,8 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "kind": row["kind"],
                     "text": message.text,
                     "speak": message.speak and bool(row["voice"]),
+                    # An "Added" read-back speaks only that line (the text has the full list).
+                    **({"spoken": message.spoken} if message.spoken else {}),
                     "lang": lang,
                     "buttons": [
                         {"action": action.value, "ref": ref, "label": text}

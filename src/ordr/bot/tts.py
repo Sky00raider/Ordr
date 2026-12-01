@@ -50,6 +50,10 @@ BUTTON_HINTS: dict[Action, dict[str, str]] = {
         "en": "Tap the red cross to stop.",
         "kn": "ನಿಲ್ಲಿಸಲು ಕೆಂಪು ಗುರುತು ಒತ್ತಿ.",
     },
+    Action.ADD_MORE: {
+        "en": "Tap the plus to add more items.",
+        "kn": "ಇನ್ನೂ ಸೇರಿಸಲು ಪ್ಲಸ್ ಗುರುತು ಒತ್ತಿ.",
+    },
     Action.SAY_AGAIN: {
         "en": "Tap the microphone to say it again.",
         "kn": "ಮತ್ತೆ ಹೇಳಲು ಮೈಕ್ ಗುರುತು ಒತ್ತಿ.",

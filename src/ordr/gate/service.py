@@ -22,6 +22,17 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
   and then runs the normal path, so rule 7 and every check are unchanged. An unreviewed
   NEEDS_REVIEW refuses new orders instead: the last order may have been placed. After "Not
   now", releases pause (`gdb.RELEASE_PAUSE`) unless the store cart is seen empty.
+- Add item (PRD v1.5 s. 5): the asker's own tap on "Add item" opens a 10 minute add window for
+  their PREPARED mandate (an unused `add` prompt for that asker, written by `Actions`). While it
+  is open, `prepare_order` takes only the NEW items: the gate adds them to the old mandate's
+  lines itself (same sku_id and spin_id: quantities add), so the model cannot drop or change an
+  old line. New items must come from a search in the last 15 minutes (rule 5). The old lines
+  were checked when that mandate was made and are held by the gate (never typed by the model),
+  so they are not searched again; the store's own cart read-back after the fill still checks
+  stock and price for all of them (`compare_cart`). Everything after that is the normal path:
+  the asker's own draft is replaced, new mandate_id, caps, read-back. The window is used (closed)
+  in the same transaction as the replace. Only for the asker's own bot, never an agent's key,
+  and never for a reorder.
 - Reorder (PRD v1.5 s. 7): "same as last time" takes this asker's newest PAID order and
   searches each item again, like a release (rule 5, never a swap). Only when every item is back,
   in stock, does it run the normal prepare_order. Otherwise nothing is ordered and the model
@@ -40,7 +51,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 from ordr.config import Policy
-from ordr.contracts import Cart, Role, State
+from ordr.contracts import Cart, PromptKind, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.binding import canonical_json, cart_hash
 from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
@@ -65,6 +76,8 @@ ABORTABLE = frozenset(
     }
 )
 BOTH = (Role.PARENT, Role.KID)
+# How long the asker's "Add item" tap keeps the add window open (PRD v1.5 s. 5).
+ADD_WINDOW = timedelta(minutes=10)
 # A kid card exists only once the parent has confirmed.
 KID_HAS_CARD = frozenset({State.PARENT_CONFIRMED, State.HANDOFF_WARNED})
 # Counted against the monthly cap (PRD section 6, "Caps").
@@ -236,7 +249,12 @@ class Gate:
 
     # ----- prepare_order ---------------------------------------------------------------
 
-    async def prepare_order(self, caller: Caller, items: Sequence[Mapping[str, Any]]) -> dict:
+    async def prepare_order(
+        self, caller: Caller, items: Sequence[Mapping[str, Any]], *, merge_add: bool = True
+    ) -> dict:
+        """Build the cart. With an open add window for the caller's PREPARED order, `items` are
+        only the new ones and the gate adds them to the old lines. `merge_add=False`: never
+        (a reorder replaces the draft as before)."""
         request = _merge_request(items)
         household = self._household(self.db.conn(), caller)
         if self.before_prepare is not None:
@@ -245,7 +263,7 @@ class Gate:
         async with self.account_lock(account):
             gdb.expire_due(self.db, self.clock())
             await self._end_pause_if_empty(household)
-            mandate_id, held = self._reserve(household, caller, request)
+            mandate_id, held = self._reserve(household, caller, request, merge_add=merge_add)
             if not held:
                 try:
                     live = await self.store.get_cart()
@@ -264,7 +282,12 @@ class Gate:
         return {"mandate_id": mandate_id, "status": "held"}
 
     def _reserve(
-        self, household: sqlite3.Row, caller: Caller, request: list[dict]
+        self,
+        household: sqlite3.Row,
+        caller: Caller,
+        request: list[dict],
+        *,
+        merge_add: bool = True,
     ) -> tuple[str, bool]:
         """Check item IDs, replace the caller's own open draft, reserve the row. One transaction.
 
@@ -272,6 +295,10 @@ class Gate:
         account, or orders are already held, or releases are paused, this one is HELD. Refused:
         an unreviewed NEEDS_REVIEW (`needs_review`), the caller's own order past PREPARED or
         already held (`order_already_open`), MAX_HELD held (`queue_full`).
+
+        With an open add window (see the module note) `request` holds only the new items: they
+        are checked against the search cache, then merged into the old mandate's lines, and the
+        window is used, all in this one transaction.
         """
         now = self.clock()
         cutoff = gdb.iso(now - timedelta(minutes=self.policy.search_result_ttl_minutes))
@@ -284,6 +311,14 @@ class Gate:
                 ).fetchone()
                 if seen is None:
                     raise GateError("item_not_from_search", f"{item['sku_id']}/{item['spin_id']}")
+            added: list[dict] | None = None
+            if merge_add and caller.via != VIA_AGENT:
+                old = add_window_order(conn, household["id"], caller.member_id, now)
+                # `use_text_prompt` is the one atomic use: only if it counts is the window open.
+                if old is not None and gdb.use_text_prompt(
+                    conn, caller.member_id, PromptKind.ADD, now
+                ):
+                    request, added = _add_to(json.loads(old["request_json"])["items"], request)
             blocking = conn.execute(
                 f"SELECT id, household_id, asker_id, state, reviewed_at FROM mandates "  # noqa: S608
                 f"WHERE store_account = ? AND (state IN ({_marks(list(gdb.OPEN_STATES))}) "
@@ -331,6 +366,7 @@ class Gate:
                     request_json=canonical_json(
                         {
                             "items": request,
+                            **({"added": added} if added else {}),
                             **({"via": VIA_AGENT} if caller.via == VIA_AGENT else {}),
                         }
                     ).decode("utf-8"),
@@ -526,7 +562,11 @@ class Gate:
                 "address_text": cart.address_text,
                 "is_duplicate": duplicate,
             }
-            via = json.loads(row["request_json"]).get("via")
+            asked = json.loads(row["request_json"])
+            diff = _added_lines(asked.get("added"), cart)
+            if diff:  # the gate's own diff of old and new lines, never the model's words
+                readback["added"] = diff
+            via = asked.get("via")
             if via == VIA_AGENT:  # the asker did not say this list: tell them who made it
                 readback["via_agent"] = True
             if gdb.is_self_order(conn, row["id"]):
@@ -921,7 +961,9 @@ class Gate:
                 self.clock(),
             )
         if prepare and not missing:
-            return await self.prepare_order(caller, [_request_item(item) for item in items])
+            return await self.prepare_order(
+                caller, [_request_item(item) for item in items], merge_add=False
+            )
         return {"status": "ask", "items": found, "missing": missing}
 
     # ----- the other three tools -------------------------------------------------------
@@ -952,7 +994,17 @@ class Gate:
                         "pack": clean_product_text(product.get("pack", ""), 20),
                     }
                 )
-        return {"mandate_id": row["id"], "state": row["state"], "items": items}
+            window = (
+                add_window_order(conn, row["household_id"], caller.member_id, self.clock())
+                if caller.via != VIA_AGENT
+                else None
+            )
+        return {
+            "mandate_id": row["id"],
+            "state": row["state"],
+            "items": items,
+            **({"adding": True} if window is not None and window["id"] == row["id"] else {}),
+        }
 
     async def abort_order(self, caller: Caller, mandate_id: str) -> dict[str, str]:
         with self.db.tx() as conn:
@@ -1107,6 +1159,68 @@ def _for_model(product: dict[str, Any]) -> dict[str, Any]:
         "name": clean_product_text(product["name"]),
         "brand": clean_product_text(product["brand"]),
     }
+
+
+def add_window_order(
+    conn: sqlite3.Connection, household_id: str, member_id: str, now: datetime
+) -> sqlite3.Row | None:
+    """The asker's PREPARED mandate that their open add window is for, or None.
+
+    Open means: their newest `add` prompt is unused, made in the last ADD_WINDOW, and names a
+    mandate that is theirs, in this household and still PREPARED (so not confirmed, replaced,
+    stopped or expired). Reads only."""
+    prompt = conn.execute(
+        "SELECT payload_json, created_at, expires_at, used_at FROM prompts "
+        "WHERE member_id = ? AND kind = ? ORDER BY rowid DESC LIMIT 1",
+        (member_id, PromptKind.ADD.value),
+    ).fetchone()
+    stamp = gdb.iso(now)
+    if (
+        prompt is None
+        or prompt["used_at"] is not None
+        or prompt["expires_at"] <= stamp
+        or prompt["created_at"] < gdb.iso(now - ADD_WINDOW)
+    ):
+        return None
+    mandate_id = json.loads(prompt["payload_json"]).get("add_to")
+    row = gdb.get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
+    if (
+        row is None
+        or row["household_id"] != household_id
+        or row["asker_id"] != member_id
+        or row["state"] != State.PREPARED.value
+        or row["expires_at"] <= stamp
+    ):
+        return None
+    return row
+
+
+def _add_to(
+    old: Sequence[Mapping[str, Any]], new: Sequence[Mapping[str, Any]]
+) -> tuple[list[dict], list[dict]]:
+    """Old lines plus new items, quantities added per (sku_id, spin_id). Also the gate's own
+    diff: what the new list has over the old one, as [{sku_id, spin_id, qty}]."""
+    merged = _merge_request([*old, *new])
+    before = {(i["sku_id"], i["spin_id"]): i["qty"] for i in old}
+    diff = []
+    for i in merged:
+        more = i["qty"] - before.get((i["sku_id"], i["spin_id"]), 0)
+        if more > 0:
+            diff.append({"sku_id": i["sku_id"], "spin_id": i["spin_id"], "qty": more})
+    return merged, diff
+
+
+def _added_lines(added: Any, cart: Cart) -> list[dict]:
+    """The read-back's "added" part: name, pack and added quantity, from the store's read-back
+    of the cart (the names are the store's, as in every other line)."""
+    if not isinstance(added, list):
+        return []
+    wanted = {(a["sku_id"], a["spin_id"]): a["qty"] for a in added}
+    return [
+        {"name": ln.name, "pack": ln.pack, "qty": wanted[(ln.sku_id, ln.spin_id)]}
+        for ln in cart.lines
+        if (ln.sku_id, ln.spin_id) in wanted
+    ]
 
 
 def _merge_request(items: Sequence[Mapping[str, Any]]) -> list[dict]:

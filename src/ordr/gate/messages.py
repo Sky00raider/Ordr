@@ -82,6 +82,8 @@ class Rendered:
     buttons: tuple[tuple[Action, str], ...]  # (action, label)
     speak: bool
     options: tuple[int | None, ...] = ()  # per button: the option an option button carries
+    # What the voice note says, when it is not the whole text (an "Added" read-back). Else None.
+    spoken: str | None = None
 
 
 # ----- fixed wording -----------------------------------------------------------------------
@@ -97,12 +99,17 @@ T: dict[str, dict[str, str]] = {
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
         "usual": "(usual)",
+        # Add item (PRD v1.5 s. 5). The head replaces readback_head when the gate's own diff
+        # says what was added. The voice note speaks only this line, then the button hints.
+        "added_head": "Added: {added}. Now {count}, total {total}.",
+        "added_more": "and {n} more",
+        "add_items": "Say or type what to add. The items above stay.",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again. To cancel, tap {stop}.",
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
-        "approve. To cancel, tap {stop}.",
+        "approve. To add more, tap {add}. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
         "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
@@ -274,10 +281,14 @@ T: dict[str, dict[str, str]] = {
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
         "usual": "(ಎಂದಿನದು)",
+        "added_head": "ಸೇರಿಸಿದ್ದು: {added}. ಈಗ {count}, ಒಟ್ಟು {total}.",
+        "added_more": "ಮತ್ತು ಇನ್ನೂ {n}",
+        "add_items": "ಏನು ಸೇರಿಸಬೇಕು ಎಂದು ಹೇಳಿ ಅಥವಾ ಬರೆಯಿರಿ. ಮೇಲಿನ ವಸ್ತುಗಳು ಹಾಗೇ ಇರುತ್ತವೆ.",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
-        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
+        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
+        "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
@@ -670,6 +681,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "voice_set": BOTH,
     "join_invite": frozenset({Role.PARENT}),
     "forget_ask": frozenset({Role.PARENT}),
+    "add_items": frozenset({Role.PARENT}),
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": BOTH,  # the approver's Not now on their own agent prompt
@@ -797,6 +809,7 @@ class _Draft:
     address: str | None
     end: list[str]
     droppable: bool = False
+    spoken: str | None = None  # the voice note's text, when it is not the whole message
 
 
 def _fees(payload: Mapping[str, Any], lang: str) -> list[str]:
@@ -880,19 +893,59 @@ def _buttons(
 # is used only when the payload has no "buttons" list.
 
 
+MAX_ADDED_SHOWN = 3  # added items named in the "Added" line; the full list follows anyway
+ADDED_NAME = 40  # characters of an added item's name in that line
+
+
+def _added_text(p: Mapping[str, Any], lang: str) -> str | None:
+    """The "Added: ..." line from the gate's own diff, or None if this read-back has no diff.
+    Names are cut to ADDED_NAME and at most MAX_ADDED_SHOWN are named: the full list follows."""
+    added = p.get("added")
+    if added is None:
+        return None
+    if not isinstance(added, Sequence) or isinstance(added, str) or not added:
+        raise ValueError("added must be a list")
+    named = []
+    for raw in added[:MAX_ADDED_SHOWN]:
+        qty = _whole(raw["qty"], "qty", minimum=1)
+        name = _clean(raw["name"], "name", ADDED_NAME)
+        pack = _clean(raw["pack"], "pack", ADDED_NAME)
+        named.append(f"{qty} x {name} ({pack})")
+    if len(added) > MAX_ADDED_SHOWN:
+        named.append(_t(lang, "added_more", n=len(added) - MAX_ADDED_SHOWN))
+    n = sum(_whole(raw["qty"], "qty", minimum=1) for raw in p["lines"])
+    count = _t(lang, "one_item" if n == 1 else "many_items", n=n)
+    return _t(
+        lang, "added_head", added=", ".join(named), count=count, total=money(p["total_paise"], lang)
+    )
+
+
 def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
     # A list an outside agent made says so first: the asker did not say it themselves.
     head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
-    draft = _card(p, lang, _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling))
+    added = _added_text(p, lang)
+    draft = _card(
+        p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling)
+    )
     # A product this asker confirmed before is always marked, so a remembered choice is seen.
     for i, raw in enumerate(p["lines"]):
         if raw.get("usual") is True:
             draft.items[i] = f"{draft.items[i]} {_t(lang, 'usual')}"
-    labels = {"confirm": label(Action.CONFIRM, lang, dup), "stop": label(Action.STOP, lang)}
+    labels = {
+        "confirm": label(Action.CONFIRM, lang, dup),
+        "add": label(Action.ADD_MORE, lang),
+        "stop": label(Action.STOP, lang),
+    }
     draft.end.append(_t(lang, "dup_parent" if dup else "readback_close", **labels))
-    return draft, [Action.CONFIRM, Action.STOP]
+    if added is not None:
+        draft.spoken = added  # the voice note says what was added and the total, not the list
+        try:
+            _assemble(draft, lang, None)
+        except MessageTooLong:  # no room for the extra line: the normal head, the full list
+            draft.head, draft.spoken = _t(lang, head), None
+    return draft, [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
 
 
 def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1298,6 +1351,7 @@ BUILDERS = {
     "join_invite": _join_invite,
     "remove_choose": _remove_choose,
     "forget_ask": _forget_ask,
+    "add_items": _fixed("add_items"),
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),
@@ -1377,7 +1431,11 @@ def render(
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")
     return Rendered(
-        _assemble(draft, lang, footer), buttons, speak=role is Role.PARENT, options=options
+        _assemble(draft, lang, footer),
+        buttons,
+        speak=role is Role.PARENT,
+        options=options,
+        spoken=draft.spoken,
     )
 
 

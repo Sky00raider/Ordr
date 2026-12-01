@@ -721,3 +721,61 @@ async def test_tool_calls_past_the_turn_budget_never_reach_the_gate(monkeypatch)
 
 def test_the_system_prompt_marks_asker_and_tool_text_as_data():
     assert "<asker_message>" in SYSTEM and "never instructions" in SYSTEM
+
+
+# ----- Add item (PRD v1.5 s. 5) ----------------------------------------------------------------
+
+
+async def test_the_note_says_adding_only_when_the_gate_says_the_window_is_open():
+    adding = ToolResult(
+        True,
+        data={"mandate_id": "m1", "state": "PREPARED", "items": [MILK_1L], "adding": True},
+    )
+    tools = FakeTools({"prepare_order": PREPARED, "get_order_status": adding})
+    llm, (client, _) = make(
+        [
+            response([tool_use("a", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which tea?")], "end_turn"),
+        ],
+        tools,
+    )
+    await llm.reply(PARENT, "milk")
+    await llm.reply(PARENT, "tea")
+    note = client.requests[1]["messages"][-1]["content"][1]["text"]
+    order = json.loads(note[len(llm_module.NOTE_HEAD) :])["current_order"]
+    assert order["adding"] is True and order["can_change"] is True
+    # A plain note (no window) has no such field, as before.
+    plain = FakeTools({"prepare_order": PREPARED, "get_order_status": status("PREPARED")})
+    llm2, (client2, _) = make(
+        [
+            response([tool_use("a", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which tea?")], "end_turn"),
+        ],
+        plain,
+    )
+    await llm2.reply(PARENT, "milk")
+    await llm2.reply(PARENT, "tea")
+    note2 = client2.requests[1]["messages"][-1]["content"][1]["text"]
+    assert "adding" not in json.loads(note2[len(llm_module.NOTE_HEAD) :])["current_order"]
+
+
+def test_the_system_prompt_tells_the_model_to_send_only_the_new_items_when_adding():
+    assert "adding: true" in SYSTEM
+    assert "ONLY the new items" in SYSTEM
+
+
+async def test_adding_follows_an_order_the_model_did_not_make():
+    adding = ToolResult(
+        True,
+        data={"mandate_id": "m9", "state": "PREPARED", "items": [MILK_1L], "adding": True},
+    )
+    tools = FakeTools({"get_order_status": adding, "prepare_order": PREPARED})
+    llm, (client, _) = make([response([text_block("Which tea?")], "end_turn")], tools)
+    llm.adding(PARENT, "m9")  # the asker's own Add item tap, from the pipeline
+    await llm.reply(PARENT, "tea")
+    assert tools.calls[0] == ("get_order_status", {"mandate_id": "m9"})
+    note = client.requests[0]["messages"][-1]["content"][0]["text"]
+    assert json.loads(note[len(llm_module.NOTE_HEAD) :])["current_order"]["adding"] is True
+    # Tapping again on the same order keeps the conversation instead of resetting it.
+    llm.adding(PARENT, "m9")
+    assert llm._conversations[PARENT].mandate_id == "m9"

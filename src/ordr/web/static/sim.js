@@ -101,12 +101,16 @@
   }
   function end() {
     state.over = true;
-    lockAll("confirm"); lockAll("stop"); lockAll("approve"); lockAll("reject"); lockAll("pay"); lockAll("dont_pay");
+    lockAll("confirm"); lockAll("add_more"); lockAll("stop"); lockAll("approve"); lockAll("reject"); lockAll("pay"); lockAll("dont_pay");
     ctl("tamper").hidden = true;
     ctl("reset").hidden = false;
   }
 
   var flows = {
+    // Add item keeps Confirm and Stop on the read-back: only this one button is used.
+    add_more: function () {
+      play(["tap-add_more", "add-ask"]);
+    },
     confirm: function () {
       play(["tap-confirm", "sent", "to-approver", "card"], function () {
         if (!state.over && !state.approved) ctl("tamper").hidden = false;
@@ -136,7 +140,12 @@
     if (!button || button.disabled || state.busy || state.over) return;
     var flow = flows[button.getAttribute("data-sim")];
     if (!flow) return;
-    lock(button.closest(".msg"), button);
+    if (button.getAttribute("data-sim") === "add_more") {
+      button.disabled = true;
+      button.classList.add("is-pressed");
+    } else {
+      lock(button.closest(".msg"), button);
+    }
     flow();
   });
 

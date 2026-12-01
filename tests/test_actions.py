@@ -1421,3 +1421,203 @@ async def test_presses_record_the_member_not_the_number(w):
         approver = gdb.approver_of(conn, w.hid)["member_id"]
     assert by["parent_confirmed"] == w.asker_id
     assert by["approved"] == approver
+
+
+# ----- Add item on the read-back (PRD v1.5 s. 5) -----------------------------------------------
+
+TEA = ("sku_hillside_tea_250g", "spin_hillside_tea_250g")
+
+
+def lines(w, mandate_id: str) -> dict[tuple[str, str], int]:
+    return {
+        (i["sku_id"], i["spin_id"]): i["qty"]
+        for i in json.loads(w.row(mandate_id)["request_json"])["items"]
+    }
+
+
+def open_windows(w) -> int:
+    return (
+        w.db.conn()
+        .execute("SELECT COUNT(*) FROM prompts WHERE kind = 'add' AND used_at IS NULL")
+        .fetchone()[0]
+    )
+
+
+async def adding(w) -> str:
+    """A read-back with atta x1 and milk x1, and the asker's Add item tap done."""
+    mandate_id = await w.prepared()
+    assert await w.code("add_more", mandate_id, PARENT) == "add_open"
+    return mandate_id
+
+
+async def test_add_item_opens_a_window_and_sends_the_fixed_text_in_both_languages(w):
+    mandate_id = await adding(w)
+    assert open_windows(w) == 1
+    [said] = w.outbox("add_items")
+    assert said["to"] == "parent"
+    en = messages.render("add_items", Role.PARENT, said, lang="en")
+    kn = messages.render("add_items", Role.PARENT, said, lang="kn")
+    assert en.text == "Say or type what to add. The items above stay."
+    assert kn.text == messages.T["kn"]["add_items"]
+    assert en.buttons == () and en.speak is True  # a voice-on asker hears it too
+    assert w.state(mandate_id) is State.PREPARED  # the tap changes nothing else
+    assert "add_window_opened" in w.events()
+
+
+async def test_add_item_tap_is_refused_for_the_wrong_member_a_stale_or_a_confirmed_mandate(w):
+    mandate_id = await w.prepared()
+    with w.db.tx() as conn:
+        add_asker(conn, w.hid, "919800000031", label="Cook")
+    assert await w.code("add_more", mandate_id, "919800000031") == "not_found"  # not their order
+    assert await w.code("add_more", mandate_id, KID) == "not_found"  # the approver cannot
+    assert await w.code("add_more", mandate_id, STRANGER) == "not_found"
+    assert open_windows(w) == 0 and w.outbox("add_items") == []
+    # A newer read-back makes the old button stale.
+    newer = (await w.prepare(item(ATTA), item(MILK, 2)))["mandate_id"]
+    assert await w.code("add_more", mandate_id, PARENT) == "not_current"
+    assert open_windows(w) == 0
+    # After Confirm it is too late: the asker can only Stop.
+    assert await w.code("confirm", newer, PARENT) == "confirmed"
+    assert await w.code("add_more", newer, PARENT) == "not_current"
+    assert open_windows(w) == 0
+
+
+async def test_add_item_tap_is_refused_after_the_readback_expired(w):
+    mandate_id = await w.prepared()
+    w.now[0] += timedelta(minutes=w.gate.policy.mandate_ttl_minutes + 1)
+    assert await w.code("add_more", mandate_id, PARENT) == "expired"
+    assert open_windows(w) == 0
+
+
+async def test_new_items_are_added_and_every_old_line_stays(w):
+    old = await adding(w)
+    await w.search("tea")
+    out = await w.prepare(item(TEA, 2))  # the model sends only what is new
+    new = out["mandate_id"]
+    assert out["status"] == "prepared" and new != old
+    assert lines(w, new) == {ATTA: 1, MILK: 1, TEA: 2}
+    assert w.state(old) is State.ABORTED
+    assert open_windows(w) == 0  # used, in the same step
+    assert json.loads(w.row(new)["request_json"])["added"] == [
+        {"sku_id": TEA[0], "spin_id": TEA[1], "qty": 2}
+    ]
+    readback = w.outbox("readback")[-1]
+    assert [a["qty"] for a in readback["added"]] == [2]
+
+
+async def test_the_same_item_adds_to_its_quantity(w):
+    old = await adding(w)
+    out = await w.prepare(item(MILK, 2))
+    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 3}
+    assert w.state(old) is State.ABORTED
+    readback = w.outbox("readback")[-1]
+    assert [a["qty"] for a in readback["added"]] == [2]
+    assert sorted(ln["qty"] for ln in readback["lines"]) == [1, 3]
+
+
+async def test_the_model_cannot_drop_an_old_line_while_the_window_is_open(w):
+    await adding(w)
+    await w.search("tea")
+    out = await w.prepare(item(TEA))  # leaves out atta and milk
+    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 1, TEA: 1}
+
+
+async def test_a_new_item_not_from_a_search_in_the_last_15_minutes_is_refused(w):
+    old = await adding(w)
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(OIL5))  # never searched
+    assert err.value.code == "item_not_from_search"
+    # Nothing changed: the old read-back and the window are still there.
+    assert w.state(old) is State.PREPARED and open_windows(w) == 1
+    await w.search("oil")
+    w.now[0] += timedelta(minutes=16)
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(OIL5))  # searched, but too long ago
+    assert err.value.code == "item_not_from_search"
+
+
+async def test_the_old_confirm_button_is_dead_after_an_add(w):
+    old = await adding(w)
+    new = (await w.prepare(item(MILK)))["mandate_id"]
+    assert await w.code("confirm", old, PARENT) == "not_current"
+    assert await w.code("add_more", old, PARENT) == "not_current"
+    assert w.outbox("kid_card") == []
+    assert await w.code("confirm", new, PARENT) == "confirmed"
+    assert lines(w, new) == {ATTA: 1, MILK: 2}
+
+
+async def test_the_caps_are_checked_on_the_merged_total(w):
+    # atta + milk is under Rs 500, and the merged list is over it.
+    w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 50000})
+    old = await adding(w)
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(ATTA))  # Rs 285 more
+    assert err.value.code == "over_cap"
+    assert w.open_count() == 0
+    assert w.state(old) is State.ABORTED  # the same as any replace that fails
+
+
+async def test_the_window_closes_after_ten_minutes(w):
+    old = await adding(w)
+    await w.search("tea")
+    w.now[0] += timedelta(minutes=11)
+    out = await w.prepare(item(TEA))
+    assert lines(w, out["mandate_id"]) == {TEA: 1}  # the plain path: a replace
+    assert w.state(old) is State.ABORTED
+    assert "added" not in json.loads(w.row(out["mandate_id"])["request_json"])
+
+
+async def test_the_window_is_used_once(w):
+    await adding(w)
+    await w.search("tea")
+    first = (await w.prepare(item(TEA)))["mandate_id"]
+    second = (await w.prepare(item(TEA)))["mandate_id"]  # no new tap: a plain replace
+    assert lines(w, first) == {ATTA: 1, MILK: 1, TEA: 1}
+    assert lines(w, second) == {TEA: 1}
+
+
+async def test_plain_also_add_without_the_button_still_replaces_with_the_full_list(w):
+    old = await w.prepared()
+    await w.search("tea")
+    out = await w.prepare(item(ATTA), item(MILK), item(TEA))
+    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 1, TEA: 1}
+    assert w.state(old) is State.ABORTED
+    assert "added" not in w.outbox("readback")[-1]
+    assert "added" not in json.loads(w.row(out["mandate_id"])["request_json"])
+
+
+async def test_a_second_tap_makes_a_newer_window_for_the_same_order(w):
+    mandate_id = await adding(w)
+    assert await w.code("add_more", mandate_id, PARENT) == "add_open"
+    await w.search("tea")
+    out = await w.prepare(item(TEA))
+    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 1, TEA: 1}
+
+
+async def test_a_window_for_an_order_that_is_no_longer_prepared_does_not_merge(w):
+    old = await adding(w)
+    assert await w.code("stop", old, PARENT) == "stopped"
+    await w.search("tea")
+    out = await w.prepare(item(TEA))
+    assert lines(w, out["mandate_id"]) == {TEA: 1}
+
+
+async def test_an_agent_key_never_uses_the_asker_add_window(w):
+    from ordr.gate.service import VIA_AGENT, caller_for
+
+    await adding(w)
+    await w.search("tea")
+    with w.db.tx() as conn:
+        member = gdb.get_member(conn, w.asker_id)
+    agent = caller_for(member, via=VIA_AGENT)
+    out = await w.gate.prepare_order(agent, [item(TEA)])
+    assert lines(w, out["mandate_id"]) == {TEA: 1}
+
+
+async def test_order_status_says_adding_only_while_the_window_is_open(w):
+    mandate_id = await w.prepared()
+    assert "adding" not in await w.gate.get_order_status(w.parent, mandate_id)
+    assert await w.code("add_more", mandate_id, PARENT) == "add_open"
+    assert (await w.gate.get_order_status(w.parent, mandate_id))["adding"] is True
+    w.now[0] += timedelta(minutes=11)
+    assert "adding" not in await w.gate.get_order_status(w.parent, mandate_id)

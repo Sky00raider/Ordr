@@ -110,12 +110,14 @@ class Outbox:
         buttons = _buttons(row)
         lang = str(row.get("lang") or "en")
         speak = self.tts is not None and bool(row.get("speak"))
+        # The gate may say what to speak when it is less than the text (an "Added" read-back).
+        said = row.get("spoken") if isinstance(row.get("spoken"), str) else text
         await self.lanes.deliver(
             self.channel,
             number,
             lambda: self._send_text(row, number, text, buttons),
             tts=self.tts,
-            spoken=spoken_text(text, buttons, lang) if speak else None,
+            spoken=spoken_text(said, buttons, lang) if speak else None,
             lang=lang,
         )
 

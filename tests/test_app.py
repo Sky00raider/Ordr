@@ -209,6 +209,7 @@ async def test_full_typed_flow_over_http_from_search_to_receipt(live, caplog):
     assert "Sunrise Whole Wheat Atta" in first["text"] and PHRASE not in first["text"]
     assert first["buttons"] == [
         {"action": "confirm", "ref": mandate_id, "label": "✅ Confirm"},
+        {"action": "add_more", "ref": mandate_id, "label": "➕ Add item"},
         {"action": "stop", "ref": mandate_id, "label": "❌ Stop"},
     ]
     assert await live.outbox() == []  # acknowledged

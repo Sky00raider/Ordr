@@ -137,6 +137,11 @@ can_change, and items. It is written by Ordr, not by the parent. If the parent w
 that order and can_change is true, call prepare_order again with the complete new list: every \
 item that stays, as it is in the note, plus the change. It replaces the old order. Search first \
 for anything new or different. If can_change is false, do not call prepare_order for it.
+- If the Ordr note has adding: true, the parent just tapped Add item. Their message is only \
+what to ADD. Call prepare_order with ONLY the new items (search first, as usual). Ordr adds \
+them to the items in the note itself, so never repeat an item from the note, unless the \
+parent asks for more of it. If the message is not about adding items, do not call \
+prepare_order.
 - A message may start with an Ordr note same_as_last_time: the parent's last paid order, \
 searched again by Ordr just now. Items in found are in the store now: use their sku_id, spin_id \
 and qty exactly as given, unless the parent's message changes them. Items in missing are not in \
@@ -303,6 +308,16 @@ class Llm:
         conv = self._conversations.get(number)
         if conv is not None and conv.question_rounds > 0:
             conv.question_rounds -= 1
+
+    def adding(self, number: str, mandate_id: str) -> None:
+        """The asker tapped Add item on this order. Their next message is tracked as a change to
+        it, so the note (with adding: true) reaches the model even for an order it did not make
+        (a queued or reordered one). A conversation that is already on this order is kept."""
+        conv = self._conversations.get(number)
+        if conv is None or conv.mandate_id != mandate_id:
+            self.track(number, mandate_id)
+        else:
+            conv.last_used = self.clock()
 
     def track(self, number: str, mandate_id: str) -> None:
         """An order the gate made without the model (a reorder). Later messages change it, as
@@ -488,6 +503,8 @@ class Llm:
             )  # ended, or unknown: start again
             return None
         order = {"state": state.value, "can_change": state in CHANGEABLE, "items": items}
+        if data.get("adding") is True:  # the asker tapped Add item: the gate merges (PRD v1.5 s. 5)
+            order["adding"] = True
         return NOTE_HEAD + json.dumps({"current_order": order}, ensure_ascii=False)
 
     async def _run_tools(
