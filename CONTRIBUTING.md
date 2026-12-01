@@ -113,15 +113,19 @@ Built and tested with mocked HTTP only. Not yet run live with the full order flo
 1. In the Vonage dashboard, open the Messages API Sandbox and the WhatsApp tab. Copy the sandbox number into `VONAGE_FROM` (digits only, no `+`).
 2. **Join step:** from each demo phone (parent and kid), send the join phrase shown on that page to the sandbox number. A phone that has not joined gets a 403 on every send. Both phones must join.
 3. Put these in `.env`: `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_SIGNATURE_SECRET` (the dashboard's API settings). Set `CHANNEL=vonage`. The bot refuses to start if one is empty. Secrets may contain `*`, `%` and `^`: paste them as shown.
-4. Start store, gate, then `python -m ordr.bot`. Start the tunnel as in the Meta steps.
-5. In the sandbox page set the webhooks: Inbound URL `<tunnel address>/vonage/inbound`, Status URL `<tunnel address>/vonage/status`. Both are POST, JSON.
-6. Both phones send "hi" first, then use the bot as usual.
+4. Start the tunnel as in the Meta steps and put its address in `.env` as `BOT_PUBLIC_URL` (https, no path). Needed for voice notes only. The address changes on every tunnel restart: update it, then restart the bot.
+5. Start store, gate, then `python -m ordr.bot`.
+6. In the sandbox page set the webhooks: Inbound URL `<tunnel address>/vonage/inbound`, Status URL `<tunnel address>/vonage/status`. Both are POST, JSON.
+7. Both phones send "hi" first, then use the bot as usual.
 
 The webhooks carry `Authorization: Bearer <JWT>`. The bot accepts the request only if the JWT is HS256 (nothing else), the signature matches `VONAGE_SIGNATURE_SECRET`, `api_key` is ours, `iat` is within 5 minutes, and `payload_hash` equals the SHA-256 of the raw body. Anything else gets 403, and nothing in the body is read. The two `/vonage/...` routes exist only when `CHANNEL=vonage`. In that mode `/webhook` answers 403 to everything.
 
 Sandbox limits: **1 message per second and 100 per month**, then 429. The bot spaces its sends 1.1 s apart. Count rehearsal messages: the 100 is for the month. A 403 or 422 is a permanent failure for that message: the bot retries it with backoff anyway (the outbox does not read the flag), so fix the cause (join step) rather than wait. A 429 is retried the same way.
 
-Voice notes: the payload shape for inbound audio is not in the docs we found. The bot treats `message_type` "audio" as "a voice note" and fetches nothing yet.
+Voice notes (shapes from Vonage's OpenAPI spec, not yet tested on a phone):
+- **In:** `message_type` "audio" carries `audio.url`. The bot downloads it (https only, 5 MB cap, at most one redirect) and passes it to speech-to-text. Our API key and secret go only to `*.nexmo.com` and `*.vonage.com`, never to a redirect. If the download answers 401 or 403, the log line names the status and host: the media URL may need a different login.
+- **Out:** Vonage takes audio by URL only. The bot keeps each OGG Opus voice note in memory for 10 minutes under a random 43-character token and serves it at `BOT_PUBLIC_URL/vonage/media/<token>.opus`. Unknown or expired tokens get 404. Nothing is written to disk. Without `BOT_PUBLIC_URL` the voice note is skipped and the text still goes.
+- **Message count:** each voice note is one more sandbox message. A voice-on asker uses about twice as many of the 100 a month. Rehearse with voice off, or on Telegram.
 
 ### Console phones (dev only, no provider)
 

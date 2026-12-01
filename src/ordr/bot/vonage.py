@@ -10,9 +10,16 @@ HS256 with the signature secret. Claims we check: api_key, iat, payload_hash (SH
 raw body). Nothing in the body is read before every check passes.
 
 Inbound shapes: text (`message_type` "text", `text` a string) and button reply (`message_type`
-"reply", `reply.id`) are from Vonage's docs and a live test of the reply. Audio is not documented
-where we looked: we treat `message_type` "audio" as "a voice note" and fetch nothing yet. Not
-tested with a real voice note.
+"reply", `reply.id`) are from Vonage's docs and a live test of the reply. Audio is
+`message_type` "audio" with `audio.url` (and an optional `audio.name`), from Vonage's OpenAPI spec
+(InboundWhatsAppAudioMessage). The spec does not say how the media URL is authenticated: the URL
+arrives inside a webhook Vonage signed, Basic auth goes to Vonage hosts only, and one redirect is
+followed without it. Not yet tested live.
+
+Voice out: Vonage takes audio by URL only (`message_type` "audio", `audio.url`; `.opus` is among
+the listed formats). The bot keeps each voice note in memory for MEDIA_TTL seconds under a random
+token and serves it at `<BOT_PUBLIC_URL>/vonage/media/<token>.opus` through the tunnel. Unknown or
+expired tokens get 404. Without BOT_PUBLIC_URL, voice notes are skipped and text still goes.
 """
 
 import asyncio
@@ -21,21 +28,26 @@ import binascii
 import hmac
 import json
 import logging
+import secrets
 import time
 from collections.abc import Awaitable, Callable
 from hashlib import sha256
 from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
+    AudioTooLarge,
     ChannelError,
     check_buttons,
     check_list_buttons,
     decode_button,
     encode_button,
 )
+from ordr.bot.speech import MAX_AUDIO_BYTES
+from ordr.bot.tts import MAX_VOICE_BYTES
 from ordr.contracts import Button, Incoming
 
 log = logging.getLogger("ordr.bot.vonage")
@@ -51,6 +63,23 @@ MAX_AGE = 300.0  # iat may be at most 5 minutes old
 CLOCK_SKEW = 60.0  # and at most 1 minute ahead
 FAILED_STATUSES = ("failed", "rejected")
 
+MEDIA_PATH = "/vonage/media/"
+MEDIA_SUFFIX = ".opus"
+MEDIA_TTL = 600.0  # seconds a voice note stays fetchable
+MAX_MEDIA_ITEMS = 50  # oldest dropped first
+TOKEN_BYTES = 32
+MAX_MEDIA_URL = 2000  # Vonage's own limit on audio.url
+MEDIA_HOSTS = ("nexmo.com", "vonage.com")  # Basic auth goes only to these and their subdomains
+AUDIO_TYPES = {
+    "ogg": "audio/ogg",
+    "opus": "audio/ogg",
+    "oga": "audio/ogg",
+    "mp3": "audio/mpeg",
+    "m4a": "audio/mp4",
+    "aac": "audio/aac",
+    "amr": "audio/amr",
+}
+
 
 class Vonage:
     def __init__(
@@ -60,6 +89,7 @@ class Vonage:
         api_secret: str,
         signature_secret: str,
         sender: str,
+        public_url: str = "",
         client: httpx.AsyncClient | None = None,
         wall_clock: Callable[[], float] = time.time,
         monotonic: Callable[[], float] = time.monotonic,
@@ -69,12 +99,15 @@ class Vonage:
         self._api_secret = api_secret.strip()
         self._secret = signature_secret.strip().encode("utf-8")
         self.sender = sender.strip()
+        self.public_url = public_url.strip().rstrip("/")
         self._client = client or httpx.AsyncClient()
         self._wall_clock = wall_clock
         self._monotonic = monotonic
         self._sleep = sleep
         self._send_lock = asyncio.Lock()
         self._last_send: float | None = None
+        # token -> (audio, mime, expiry on the monotonic clock). Memory only, never on disk
+        self._media: dict[str, tuple[bytes, str, float]] = {}
 
     # ----- the webhook: checks -----------------------------------------------------------
 
@@ -146,8 +179,23 @@ class Vonage:
             if isinstance(text, str):  # typed words are text, even if they match a button
                 return [Incoming(message_id=message_id, number=sender, text=text)]
         elif kind == "audio":
+            audio = data.get("audio")
+            url = audio.get("url") if isinstance(audio, dict) else None
+            name = audio.get("name") if isinstance(audio, dict) else None
+            audio_type = _audio_type(name if isinstance(name, str) else None, url)
+            if isinstance(url, str) and _media_url_ok(url):
+                return [
+                    Incoming(
+                        message_id=message_id,
+                        number=sender,
+                        audio=b"",
+                        audio_id=url,
+                        audio_type=audio_type,
+                    )
+                ]
+            # A voice note we cannot fetch: the pipeline answers "could not hear that".
             return [
-                Incoming(message_id=message_id, number=sender, audio=b"", audio_type="audio/ogg")
+                Incoming(message_id=message_id, number=sender, audio=b"", audio_type=audio_type)
             ]
         elif kind == "reply":
             reply = data.get("reply")
@@ -244,8 +292,44 @@ class Vonage:
             }
         )
 
+    # ----- voice out: the bot serves the file, Vonage fetches it ------------------------
+
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
-        raise ChannelError("voice is not built yet", permanent=True)
+        if not self.public_url:
+            raise ChannelError("BOT_PUBLIC_URL is not set", permanent=True)
+        if not audio or len(audio) > MAX_VOICE_BYTES:
+            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+        mime = (audio_type or "").split(";", 1)[0].strip().lower()
+        if mime not in ("audio/ogg", "audio/opus") or not audio.startswith(b"OggS"):
+            raise ChannelError("vonage voice needs OGG Opus audio", permanent=True)
+        token = self.put_media(audio)
+        url = f"{self.public_url}{MEDIA_PATH}{token}{MEDIA_SUFFIX}"
+        await self._send({"to": number, "message_type": "audio", "audio": {"url": url}})
+
+    def put_media(self, audio: bytes) -> str:
+        """Keep a voice note for MEDIA_TTL seconds. Returns its random token."""
+        self._drop_old_media()
+        while len(self._media) >= MAX_MEDIA_ITEMS:
+            self._media.pop(next(iter(self._media)))  # oldest first: dicts keep order
+        token = secrets.token_urlsafe(TOKEN_BYTES)
+        self._media[token] = (audio, "audio/ogg", self._monotonic() + MEDIA_TTL)
+        return token
+
+    def media(self, name: str) -> tuple[bytes, str] | None:
+        """The voice note for `<token>.opus`, or None if unknown, expired or malformed."""
+        self._drop_old_media()
+        if not name.endswith(MEDIA_SUFFIX):
+            return None
+        token = name[: -len(MEDIA_SUFFIX)]
+        if not token or len(token) > 64 or not all(c.isalnum() or c in "-_" for c in token):
+            return None
+        item = self._media.get(token)
+        return (item[0], item[1]) if item is not None else None
+
+    def _drop_old_media(self) -> None:
+        now = self._monotonic()
+        for token in [t for t, (_, _, until) in self._media.items() if until <= now]:
+            del self._media[token]
 
     async def send_list(
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
@@ -279,11 +363,90 @@ class Vonage:
             }
         )
 
-    async def download_audio(self, media_id: str, *, max_bytes: int = 0) -> tuple[bytes, str]:
-        raise ChannelError("vonage audio download is not supported", permanent=True)
+    # ----- voice in: fetch the note Vonage points to -------------------------------------
+
+    async def download_audio(
+        self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
+    ) -> tuple[bytes, str]:
+        """Fetch an inbound voice note from its `audio.url`, capped at `max_bytes`.
+
+        The URL came inside a webhook Vonage signed. Basic auth goes to Vonage hosts only.
+        One redirect is followed, without auth.
+        """
+        if not _media_url_ok(media_id):
+            raise ChannelError("invalid vonage media url", permanent=True)
+        url = media_id
+        auth: httpx.Auth | None = (
+            httpx.BasicAuth(self._api_key, self._api_secret)
+            if _vonage_host(urlsplit(url).hostname)
+            else None
+        )
+        for _ in range(2):  # the first answer, and at most one redirect
+            try:
+                async with self._client.stream(
+                    "GET", url, auth=auth, timeout=SEND_TIMEOUT, follow_redirects=False
+                ) as resp:
+                    if resp.is_redirect:
+                        target = urljoin(url, resp.headers.get("location", ""))
+                        if not _media_url_ok(target):
+                            raise ChannelError("vonage media redirect is not https", permanent=True)
+                        url, auth = target, None  # never send our key to another host
+                        continue
+                    if resp.status_code != 200:
+                        status = resp.status_code
+                        permanent = 400 <= status < 500 and status not in (408, 429)
+                        host = urlsplit(url).hostname or "?"
+                        raise ChannelError(
+                            f"vonage media download answered {status} from {host}",
+                            permanent=permanent,
+                        )
+                    declared = resp.headers.get("content-length", "")
+                    if declared.isdigit() and int(declared) > max_bytes:
+                        raise AudioTooLarge()
+                    chunks: list[bytes] = []
+                    size = 0
+                    async for chunk in resp.aiter_bytes():
+                        size += len(chunk)
+                        if size > max_bytes:
+                            raise AudioTooLarge()
+                        chunks.append(chunk)
+                    mime = resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                    if not mime.startswith("audio/"):
+                        mime = _audio_type(None, media_id)
+                    return b"".join(chunks), mime
+            except httpx.HTTPError as exc:
+                raise ChannelError(f"vonage media download failed: {type(exc).__name__}") from None
+        raise ChannelError("vonage media redirected more than once", permanent=True)
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _media_url_ok(url: str) -> bool:
+    """An https URL with a host, no user info, ASCII, within Vonage's length limit."""
+    if not url or len(url) > MAX_MEDIA_URL or not url.isascii() or not url.startswith("https://"):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return bool(parts.hostname) and "@" not in parts.netloc
+
+
+def _vonage_host(host: str | None) -> bool:
+    host = (host or "").lower().rstrip(".")
+    return any(host == base or host.endswith("." + base) for base in MEDIA_HOSTS)
+
+
+def _audio_type(name: str | None, url: Any) -> str:
+    """A MIME type from the file name or URL extension. WhatsApp voice notes are OGG Opus."""
+    for source in (name, url if isinstance(url, str) else None):
+        if source:
+            path = urlsplit(source).path if "://" in source else source
+            ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+            if ext in AUDIO_TYPES:
+                return AUDIO_TYPES[ext]
+    return "audio/ogg"
 
 
 def _bearer(headers: dict[str, str]) -> str | None:
