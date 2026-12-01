@@ -70,6 +70,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
 | Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Gemini 4 Hydrogen on the same notes (eval uses `LLM_PROVIDER`) | To do |
 | Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |
+| Niranjan | "➕ Add item" on the asker's read-back (PRD section 5) | To do |
 | Farzin | 20+ voice notes with consent and `expected.json` (Drive, never git), Kannada wording check, demo script (`docs/demo-script.md`) | To do |
 
 **Rules today:** every Claude window works in its own git worktree (`git worktree add ../Whackiest-<task> -b <task> origin/main`), never in a shared folder. Pull main first, one branch and PR per task, never push to main, only Niranjan merges. Every change to scope or decisions goes into `docs/PRD-v1.5-changes.md` in the same PR.

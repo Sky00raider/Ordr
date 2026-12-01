@@ -77,6 +77,14 @@ No asker ever has to type a code.
 - A choice press can never Confirm, Approve or pay. `prepare_order` still refuses an item ID not seen in a search in the last 15 minutes (rule 5).
 - Two rounds of questions at most per order. After that: "Please say the order again."
 
+**Add item on the read-back (1 Dec, P1).**
+- The asker's read-back has 3 buttons: "✅ Confirm", "➕ Add item", "❌ Stop". Kannada label must fit 20 units.
+- "➕ Add item" is an order button (`ref` = `mandate_id`, asker only, mandate must be this asker's and `PREPARED`). The press goes to code (rule 2). It opens an `add` window for that mandate (10 min) and sends fixed text plus voice: "Say or type what to add. The items above stay."
+- The asker's next voice note or text goes to the model as usual. While the window is open, the model calls `prepare_order` with only the new items. The gate adds them to the old mandate's lines itself (same item: quantities add), so the model cannot drop or change an old item. Then the normal path: search cache check (rule 5), replace the asker's own draft, caps, new `mandate_id`. Old buttons stop working.
+- The new read-back is code-written from the gate's own diff: "Added: {items}. Now {n} items, total {total}." then the full list in text. The voice note speaks only the added lines, the new total and the buttons, not the whole list.
+- Saying "also add milk" without the button still works as before (model resends the full list, normal read-back).
+- Only before Confirm. After Confirm the asker can only Stop.
+
 **Not clunky.** Each step is one voice note plus one text with buttons. Never a run of 4 messages.
 
 ## 6. One open order per approver, and a queue (P2)
