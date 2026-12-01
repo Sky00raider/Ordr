@@ -64,7 +64,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | Merged (#45). Live test next |
 | Niranjan | Store app as a PWA plus Telegram Mini App button for Open in store (PRD section 9) | Merged (#54). Not yet tried on a phone |
 | Joel | Fixed https address for the store app (8004): named Cloudflare tunnel or static ngrok domain. **Needed by the PWA** | To do |
-| Niranjan | Payment page in the store app: Razorpay test mode, simulated UPI without keys (PRD section 9B) | PR open (`store-payment`). Needs the fixed https store address to show the page; Razorpay needs test keys |
+| Niranjan | Payment page in the store app: Razorpay test mode, simulated UPI without keys (PRD section 9B) | Merged (#83). Not yet tried on a phone. Needs the fixed https store address (origin 39 characters or less) to show the page; Razorpay needs test keys |
 | Niranjan | Delivery tracking: store delivery stages, "where is my order", automatic stage updates (PRD section 9C) | In progress |
 | Niranjan | After delivery: "Did everything arrive?", problem reports to the approver (PRD section 9D). After tracking merges | To do |
 | Anyone | Razorpay test keys: sign up, verify email, Test mode, API Keys, Generate. Secret shown once: straight into `.env`, never in chat | To do |
