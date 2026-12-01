@@ -145,6 +145,13 @@ T: dict[str, dict[str, str]] = {
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
         "card_head": "Order from {label}:",
         "card_head_reminder": "Reminder: order from {label}:",
+        "card_head_urgent": "⚡ URGENT: {label} needs this order soon:",
+        "urgent_sent": "I have told {approver} it is urgent. Nothing is bought until they "
+        "approve. If it cannot wait, please call them.",
+        "urgent_again": "{approver} already knows it is urgent. If it cannot wait, please "
+        "call them.",
+        "urgent_none": "You have no order waiting for approval. Tell me what you need "
+        "first, then tap Confirm.",
         "still_waiting": "Still waiting for {approver}. To cancel, tap {stop}.",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
@@ -338,6 +345,11 @@ T: dict[str, dict[str, str]] = {
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
         "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
         "card_head_reminder": "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head_urgent": "⚡ ತುರ್ತು: {label} ಅವರಿಗೆ ಈ ಆರ್ಡರ್ ಬೇಗ ಬೇಕು:",
+        "urgent_sent": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ. ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನನ್ನೂ "
+        "ಖರೀದಿಸುವುದಿಲ್ಲ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
+        "urgent_again": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ಈಗಾಗಲೇ ಗೊತ್ತಿದೆ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
+        "urgent_none": "ಒಪ್ಪಿಗೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ಆರ್ಡರ್ ಇಲ್ಲ. ಮೊದಲು ಬೇಕಾದ್ದನ್ನು ಹೇಳಿ, ನಂತರ Confirm ಒತ್ತಿ.",
         "still_waiting": "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
@@ -887,6 +899,8 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "sent_to_kid": frozenset({Role.PARENT}),
     "asker_changing": frozenset({Role.KID}),
     "edit_how": frozenset({Role.KID}),
+    "urgent_sent": frozenset({Role.PARENT}),
+    "urgent_none": frozenset({Role.PARENT}),
     "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
@@ -1215,7 +1229,7 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
     draft.end.append(
         _t(lang, "sent_close", change=label(Action.CHANGE, lang), stop=label(Action.STOP, lang))
     )
-    return draft, [Action.CHANGE, Action.STOP]
+    return draft, [Action.CHANGE, Action.URGENT, Action.STOP]
 
 
 def _asker_changing(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1234,14 +1248,21 @@ def _edit_how(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     return _plain(_t(lang, "edit_how", open=label(Action.OPEN_IN_STORE, lang), **values)), []
 
 
+def _urgent_sent(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key = "urgent_again" if p.get("again") is True else "urgent_sent"
+    return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
+
+
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
     ceiling = money(p["max_total_paise"], lang)
     # The one reminder (PRD v1.5 s. 8) is this same card, same buttons, with its own head. It
     # leaves out the queue line (already on the first card), so it is never longer than it.
-    reminder = p.get("reminder") is True
+    reminder = p.get("reminder") is True or p.get("urgent") is True
     if _own(p):  # one tap: the approver's own AI made it, and this is the only card
         head = _t(lang, "readback_head_agent")
+    elif p.get("urgent") is True:  # the asker tapped Urgent (s. 9E): same card, own head
+        head = _t(lang, "card_head_urgent", label=_asker(p))
     else:
         head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
@@ -1840,6 +1861,8 @@ BUILDERS = {
     "sent_to_kid": _sent_to_kid,
     "asker_changing": _asker_changing,
     "edit_how": _edit_how,
+    "urgent_sent": _urgent_sent,
+    "urgent_none": _fixed("urgent_none"),
     "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,

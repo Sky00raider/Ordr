@@ -212,6 +212,12 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - `Actions.command`: any approver text that is not a command (add, remove, a contact, a pending label) while an asker's order is `PARENT_CONFIRMED` (not a self-order) sends `edit_how` and answers `edit_how`. Nothing about the order changes, no store call. Without a store app link the text names only Reject and Change.
 - Approver voice notes are still not transcribed (unchanged).
 
+**As built: W4 part 1, Urgent (2 Dec)**
+- The asker's waiting message has three buttons: "✏ Change", "⚡ Urgent" / "⚡ ತುರ್ತು", "❌ Stop". The words "urgent", "it is urgent", "emergency", "ಅರ್ಜೆಂಟ್", "ತುರ್ತು" (whole message) do the same for the asker's order waiting for approval.
+- Urgent is an order button (asker only, own order, `PARENT_CONFIRMED`). The approver gets the same card again with the head "⚡ URGENT: {label} needs this order soon" and the same buttons. Once per order (audit `marked_urgent`); a second tap tells the asker "{approver} already knows". The asker hears "I have told {approver} it is urgent. Nothing is bought until they approve. If it cannot wait, please call them."
+- No earlier timed reminder was added: the urgent card is itself the immediate nudge, and the normal reminder (section 8) still comes later. Never an automatic approval or payment.
+- Backup approver (W4 part 2): not built. Roadmap and Q&A line.
+
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.
