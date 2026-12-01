@@ -1,0 +1,7 @@
+{
+  "approver": {"label": "Approver", "number": "910000000000", "lang": "en", "voice": false},
+  "askers": [
+    {"label": "Amma", "number": "910000000001", "lang": "kn", "voice": true},
+    {"label": "Cook", "number": "910000000002", "lang": "kn", "voice": false}
+  ]
+}

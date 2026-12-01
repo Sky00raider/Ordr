@@ -30,6 +30,22 @@ Full task list: `docs/TRD.md`, section 1.
 
 ## Run
 
+One command starts the store, the gate and the bot, in that order:
+
+```
+python -m ordr.start            # check .env and ports, then start all three
+python -m ordr.start --reset    # fresh database, store and household first
+```
+
+- It checks `.env` first, one line per key: `OK` or `MISSING` and the name, never the value. A missing key that `CHANNEL` needs (or `SERVER_KEY`, `INTERNAL_TOKEN`, `SAFE_PHRASE`, `ANTHROPIC_API_KEY`) means nothing starts. Missing speech keys only turn voice off. Empty `CATALOGUE_PATH` uses the small built-in list, empty `STORE_APP_URL` turns Open in store off.
+- It refuses to start if a port it needs is busy, and names the port.
+- `--reset` needs `household.local.json`. Copy `household.local.example.json` and put in the real numbers. The real file is gitignored and never printed. Reset refuses while any of 8001 to 8006 is busy, deletes `ordr.db` (and `-wal`, `-shm`), resets the store and makes the household. `bot.db` is kept, so old updates are not replayed.
+- Log lines start with `[store]`, `[gate]` or `[bot]`. Ctrl+C stops all three. If one stops on its own, the others are stopped and it says which one died.
+
+### Manual start
+
+The same thing, one terminal each:
+
 ```
 python -m ordr.store.server      # store: MCP on port 8001, web app on port 8004
 python -m ordr.gate.app          # gate, port 8002 (MCP at /mcp, /internal) and agent MCP, port 8005
