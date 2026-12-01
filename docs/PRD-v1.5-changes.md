@@ -135,6 +135,9 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Later: one tap when the asker and the approver are the same number; claude.ai connector with OAuth.
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
+## 11A. Parked ideas (not in this build)
+- **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
+
 ## 12. Open
 - **Channel for the demo (1 Dec).** Meta WhatsApp blocked, appeal pending (about 24 h). Telegram for testing and backup, and we say so if we demo on it. Vonage sandbox hoped for the final demo. Voice notes on Vonage are built (#45, not yet tested live): inbound audio is fetched from the signed webhook's media URL; outbound voice notes are kept in memory for 10 minutes under a random token and served at `BOT_PUBLIC_URL/vonage/media/...` through the bot's tunnel, since Vonage only sends audio from a public URL. 100 messages a month, so one live test only. If Meta approves, Meta.
 - **Approver setup is a terminal command** (`python -m ordr.setup`). Real families cannot run it. Setup inside the chat is future work; for the demo we run setup ourselves.
