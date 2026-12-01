@@ -174,6 +174,40 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
   - Store help page `/orders/{id}/help`: each item with "Request refund", labelled "Demo store. No real refunds.". Only for a paid order. It marks the item in the store only: no money moves, Ordr is never told.
   - New prompt kinds: the gate needs a fresh database (`python -m ordr.setup`).
 
+## 9E. Polish night decisions (2 Dec)
+Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone and orders anything. Work items W1 to W5 are in `docs/plan-phase1.md`, "Polish night".
+
+**Decided**
+- **Any wording works** for status, problems, help, settings, language and voice, typed or spoken. The exact phrases stay as the fast path. Otherwise the model may call `get_order_status` or a bot-side `report_problem` step (not a server tool, rule 4 holds). It takes no item or reason from the model: code runs the 9D buttons. Status answers cover every state, not only after payment.
+- **"help" and "my settings"** for both roles, text and voice. The address shown is the store account's saved address, never typed in chat. Address changes happen in the store app (the approver's account), as with Swiggy.
+- **Change after Confirm** (replaces "After Confirm the asker can only Stop" in section 5): "✏️ Change" ends the waiting mandate, stops the approver's card, and reads the same lines back for editing by speech. Approver Reject stays final.
+- **Approver edits** by speech or text while a card is open ("remove the chips"). New mandate and card for the approver, code-written diff to both. No asker Confirm needed: the payer decided.
+- **No frozen asker** (changes section 6): after Reject, Don't pay or `NEEDS_REVIEW` the asker is told at once. During `NEEDS_REVIEW` new asker orders are held, never refused, and released after "I have checked it". The review message also gets "🛒 Open in store".
+- **Wider demo catalogue**, about 1,000 made-up products with English, Hindi and Kannada synonyms. "Not in this store" offers close real items as tap choices, never a silent swap.
+- **Urgent** flag: card marked urgent, earlier reminder. Never an automatic approval or payment.
+- **Backup approver**: smallest version of 11A "More than one approver", if it fits by 06:30.
+- **Sponsored pick**: only for vague requests with tap choices, as the first option, labelled "Ad" and said as "sponsored". Never picked for the asker, never for a named brand. Revenue line for the pitch: Ordr shows the store's paid slots honestly labelled.
+- **Daily items**: the 11A daily nudge (Yes builds a normal order and card). No standing orders that skip the approver.
+- **Recipe ask**: "I'm making X" gets a clarifying question listing the usual ingredients. Nothing added until the asker names items. Prompt only.
+
+**Rejected or roadmap**
+- **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
+- **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.
+- **Live delivery status from Swiggy**: depends on live access. The demo store has the stages (9C).
+
+**Test sheet (run on two phones, both languages, voice on)**
+1. Approver ignores the card: reminder, urgent, backup.
+2. Asker says it is urgent.
+3. "Where is my delivery", "where is the atta", "ಹಾಲು ಬರಲಿಲ್ಲ" in every order state.
+4. "Did everything arrive?" then Problem, then approver Report to store.
+5. Add item before Confirm. Change after Confirm: add, remove, swap by brand, change quantity.
+6. Daily nudge Yes and Not today.
+7. Full join from scratch, language change, voice off and on, help and my settings for both roles.
+8. Approver edits an open card by voice.
+9. Reject, Don't pay, NEEDS_REVIEW: the asker is told and can order again.
+10. Vague "ice cream": sponsored first option labelled Ad.
+11. Monkey list from `scripts/monkey.py` by hand on the phone: medicines, alcohol, gibberish, Hindi, over the cap, typed "yes", old buttons, double taps.
+
 ## 9A. Home page and judge screen (1 Dec, Niranjan)
 - **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data. Built (#59). It has a try-it simulation: visitors tap the real buttons against a made-up cart, rendered from the real message templates, including a tamper test that blocks with 0 checkout calls. It runs on the page only, makes no requests, and is labelled "Simulation on this page only. Nothing is sent or ordered." `BOT_LINK` accepts only `https://t.me/<bot>` or `https://wa.me/message/<code>`, never a phone-number link.
 - **Judge screen:** runs on the demo laptop only (127.0.0.1, never tunnelled), read-only. Shows the current order's state and, after Approve, each check (state, signature, cart hash, total, stock, caps) passing or failing, from the gate's audit log. Shows labels, never numbers. Built (#59). The gate writes no row per check, so the screen derives them: `committing` means all passed; `blocked` with a reason means that check failed and later ones did not run. The demo laptop needs Windows animation effects on.
