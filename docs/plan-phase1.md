@@ -61,6 +61,8 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Niranjan | One tap when the approver's own AI orders (Phase 2) | In progress |
 | Niranjan | Team Anthropic key with a spending limit, all merges | To do |
 | Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | Merged (#45). Live test next |
+| Niranjan | Store app as a PWA plus Telegram Mini App button for Open in store (PRD section 9) | In progress |
+| Joel | Fixed https address for the store app (8004): named Cloudflare tunnel or static ngrok domain. **Needed by the PWA** | To do |
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
 | Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku vs current model | To do |
 | Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |

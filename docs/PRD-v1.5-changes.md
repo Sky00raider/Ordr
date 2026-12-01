@@ -105,6 +105,8 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."
 - Phone width first. No login. Runs on its own port so only the app is tunnelled, never the gate (8002) or the store's MCP.
 - This is the store's UI, not Ordr's. Ordr's users still use only WhatsApp.
+- **Installable, opens without a browser (1 Dec, P2).** The store app is a PWA: manifest, icon, service worker, opens full screen from the home screen. On Telegram, "Open in store" also gets a Mini App button (`web_app`) that opens the cart full screen inside Telegram. The button is a link only: it never confirms, approves or pays (rule 2). Android usually opens the link in the installed PWA; iPhone always opens Safari, so iPhone users open it from the home-screen icon. WhatsApp has no Mini App, so it stays a link there.
+- **Needs a fixed https address** for the store app (named tunnel or a static ngrok domain). A quick tunnel changes address on restart and breaks the installed app. No native Android app (Bubblewrap) in this build.
 
 ## 9A. Home page and judge screen (1 Dec, Niranjan)
 - **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data.
