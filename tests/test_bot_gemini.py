@@ -11,7 +11,7 @@ from bot_fakes import PARENT, FakeTools
 
 from ordr.bot import gemini, texts
 from ordr.bot.gemini import Gemini, GeminiError, Part
-from ordr.bot.llm import Llm
+from ordr.bot.llm import Llm, asker_text
 from ordr.bot.mcp_tools import ToolResult
 from ordr.bot.runtime import make_llm_client, secrets_of
 from ordr.bot.settings import BotSettings, StartupError, check_settings, chosen_llm, needed_keys
@@ -78,7 +78,9 @@ async def test_search_then_prepare_order_on_gemini():
     assert sent[0].headers["x-goog-api-key"] == KEY and KEY not in str(sent[0].url)
     assert first["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MEDIUM"}
     assert "temperature" not in first["generationConfig"]
-    assert first["contents"] == [{"role": "user", "parts": [{"text": "ondu packet haalu"}]}]
+    assert first["contents"] == [
+        {"role": "user", "parts": [{"text": asker_text("ondu packet haalu")}]}
+    ]
     declared = {tool["name"] for tool in first["tools"][0]["functionDeclarations"]}
     assert {"search_products", "prepare_order"} <= declared
     # The model's turn goes back exactly as it came, thought signature included.
@@ -139,7 +141,7 @@ async def test_a_question_and_its_signatures_are_kept_for_the_next_message():
             {"text": "Which milk?", "thoughtSignature": "sig-q"},
         ],
     }
-    assert history[2] == {"role": "user", "parts": [{"text": "blue one"}]}
+    assert history[2] == {"role": "user", "parts": [{"text": asker_text("blue one")}]}
 
 
 async def test_a_call_without_a_usable_id_gets_one_and_its_result_matches():

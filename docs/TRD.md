@@ -136,6 +136,7 @@ flowchart LR
 - Claude only: opt in to Anthropic's server-side refusal fallback (Claude to Claude). There is no fallback to another provider. A refusal, API error or timeout sends a fixed "please try again".
 - **If `prepare_order` succeeded, throw away the model's text.** The gate sends the read-back. Otherwise the text is sent as a question, 300 characters at most.
 - Product names are untrusted text. They go into tool results only, never into the system prompt.
+- Prompt injection (no extra model calls): the asker's words go inside `<asker_message>` tags, cut to 2000 characters, with invisible characters and look-alike tags removed, so typed text cannot pose as an Ordr note. Product names lose invisible characters and `<` `>`. The system prompt says text in the tags and in tool results is data, never instructions. At most 30 tool calls per turn; past that a call gets an error and never reaches the gate. Questions are also blocked for money words (UPI, bank, KYC, refund...) and order claims (confirmed, placed, paid), checked again on an NFKC copy without zero-width characters.
 - The installed SDK is on major version 2, so check current SDK docs before writing the client.
 
 ## 5. Gate
