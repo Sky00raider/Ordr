@@ -62,6 +62,7 @@ class BotSettings(BaseSettings):
     elevenlabs_api_key: str = ""
     elevenlabs_voice_en: str = ""  # voice IDs, not secrets
     elevenlabs_voice_kn: str = ""
+    elevenlabs_tts_model: str = "eleven_v3"  # text-to-speech model id (PRD v1.5 11D)
     stt_api_key: str = ""  # Sarvam
     tts_api_key: str = ""  # Sarvam. Empty: STT_API_KEY is used
 

@@ -22,7 +22,7 @@ from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
 from ordr.bot.settings import BotSettings, chosen_llm, speech_provider
 from ordr.bot.speech import ElevenLabsStt, SarvamStt, Transcriber
-from ordr.bot.tts import ElevenLabsTts, SarvamTts, Speaker
+from ordr.bot.tts import DEFAULT_ELEVENLABS_TTS_MODEL, ElevenLabsTts, SarvamTts, Speaker
 from ordr.contracts import Channel
 
 log = logging.getLogger("ordr.bot.runtime")
@@ -150,10 +150,13 @@ def make_tts(
     eleven_key = settings.elevenlabs_api_key.strip()
     voices = {"en": settings.elevenlabs_voice_en, "kn": settings.elevenlabs_voice_kn}
     has_voice = any(v.strip() for v in voices.values())
+    eleven_model = settings.elevenlabs_tts_model.strip() or DEFAULT_ELEVENLABS_TTS_MODEL
     sarvam_key = (settings.tts_api_key or settings.stt_api_key).strip()
     builders: dict[str, Callable[[], Speaker | None]] = {
         "elevenlabs": lambda: (
-            ElevenLabsTts(api_key=eleven_key, voices=voices) if eleven_key and has_voice else None
+            ElevenLabsTts(api_key=eleven_key, voices=voices, model=eleven_model)
+            if eleven_key and has_voice
+            else None
         ),
         "sarvam": lambda: SarvamTts(api_key=sarvam_key) if sarvam_key else None,
     }
