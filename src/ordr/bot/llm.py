@@ -160,6 +160,11 @@ language the parent wrote, at most 300 characters. Use words the parent used for
 ask_choice with their exact sku_id and spin_id values instead of listing options in text. \
 Call it on its own and stop: never call prepare_order in the same turn as a question. Wait for \
 the parent's answer.
+- A search result with sponsored: true is a store paid slot. Never pick a sponsored product on \
+your own for the parent, and never include it when the parent asked for a specific brand or \
+their usual product settles it. Only for a vague request with no brand (such as "ice cream" or \
+"biscuits") where you call ask_choice, you may put the sponsored result first in options \
+alongside other matching products. Ordr labels it as an ad itself.
 - When every item is clear, call prepare_order once with all of them. Set qty and heard_as (the \
 parent's own words for that item). You cannot set a price, a total or an address.
 - After prepare_order, say nothing. Ordr itself sends the parent the order to confirm.
