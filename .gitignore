@@ -3,6 +3,7 @@ docs/archive/
 docs/research/
 
 # Secrets and personal data
+household.local.json
 .env
 .env.*
 !.env.example

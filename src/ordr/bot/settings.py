@@ -69,15 +69,8 @@ def _digits_only(value: str) -> bool:
     return value.isascii() and value.isdigit() and len(value) <= MAX_NUMBER_DIGITS
 
 
-def check_settings(settings: BotSettings) -> None:
-    """Refuse to start if a key the chosen channel needs is empty or a setting is unusable."""
-    if settings.channel not in CHANNELS:
-        raise StartupError("CHANNEL must be meta, vonage, telegram or console")
-    for name, value in (
-        ("STT_PROVIDER", settings.stt_provider),
-        ("TTS_PROVIDER", settings.tts_provider),
-    ):
-        speech_provider(value, name)
+def needed_keys(settings: BotSettings) -> dict[str, str]:
+    """The keys the bot needs for its CHANNEL, name to value. Shared with `ordr.start`."""
     needed = {
         "INTERNAL_TOKEN": settings.internal_token,
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,
@@ -99,7 +92,19 @@ def check_settings(settings: BotSettings) -> None:
         }
     elif settings.channel == "telegram":
         needed["TELEGRAM_BOT_TOKEN"] = settings.telegram_bot_token
-    empty = [name for name, value in needed.items() if not value.strip()]
+    return needed
+
+
+def check_settings(settings: BotSettings) -> None:
+    """Refuse to start if a key the chosen channel needs is empty or a setting is unusable."""
+    if settings.channel not in CHANNELS:
+        raise StartupError("CHANNEL must be meta, vonage, telegram or console")
+    for name, value in (
+        ("STT_PROVIDER", settings.stt_provider),
+        ("TTS_PROVIDER", settings.tts_provider),
+    ):
+        speech_provider(value, name)
+    empty = [name for name, value in needed_keys(settings).items() if not value.strip()]
     if empty:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")
     if settings.channel == "vonage" and not _digits_only(settings.vonage_from.strip()):

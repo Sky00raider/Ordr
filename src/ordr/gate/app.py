@@ -77,14 +77,18 @@ class StartupError(Exception):
 # ----- start-up checks ---------------------------------------------------------------------
 
 
-def check_settings(settings: Settings) -> None:
-    """Refuse to start if a needed key is empty or a setting is unusable."""
-    needed = {
+def needed_keys(settings: Settings) -> dict[str, str]:
+    """The keys the gate needs, name to value. Shared with `ordr.start`."""
+    return {
         "SERVER_KEY": settings.server_key,
         "INTERNAL_TOKEN": settings.internal_token,
         "SAFE_PHRASE": settings.safe_phrase,
     }
-    empty = [name for name, value in needed.items() if not value.strip()]
+
+
+def check_settings(settings: Settings) -> None:
+    """Refuse to start if a needed key is empty or a setting is unusable."""
+    empty = [name for name, value in needed_keys(settings).items() if not value.strip()]
     if empty:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")
     if len(" ".join(settings.safe_phrase.split())) > MAX_SAFE_PHRASE:
