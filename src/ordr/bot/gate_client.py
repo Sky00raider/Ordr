@@ -7,6 +7,8 @@ from typing import Any, Protocol
 
 import httpx
 
+from ordr.bot.timing import timed
+
 ACT_TIMEOUT = 60.0  # a press can run the final checks and `checkout`
 QUICK_TIMEOUT = 10.0
 
@@ -62,9 +64,10 @@ class HttpGate:
         if number is not None:
             headers["x-ordr-number"] = number
         try:
-            response = await self._client.request(
-                method, f"/internal{path}", headers=headers, json=json, timeout=timeout
-            )
+            with timed("gate." + path.strip("/").replace("/", "_")):
+                response = await self._client.request(
+                    method, f"/internal{path}", headers=headers, json=json, timeout=timeout
+                )
         except httpx.HTTPError as exc:
             raise GateUnavailable(f"gate call failed: {type(exc).__name__}") from None
         if response.status_code not in allow:

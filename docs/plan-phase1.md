@@ -169,7 +169,8 @@ rows in order, one branch and one pull request per row. Show me a plan before ea
    check asker and current choice_id, then give the model the fixed sentence in the spec. Two
    rounds at most. Agree new Action values with Niranjan in a small contracts PR first.
 4. P1 Audio read-back and questions. Text-to-speech of the exact text code already wrote, in the
-   member's language, sent as a voice note before the buttons message, only for members with
+   member's language, sent as a voice note right after the buttons message (text first, PRD v1.5
+   s. 11D), only for members with
    voice on. Check whether the audio needs converting to OGG Opus to play as a WhatsApp voice
    note. Use the emoji labels from Niranjan.
 5. P2 Every status, receipt and error also as a voice note for voice-on members.

@@ -160,11 +160,23 @@ For judges and privacy questions. The same for every asker, any age.
 
 ## 11D. Latency plan (1 Dec, after phone tests)
 Measured as slow on phones. Causes found in the code, fix in this order:
-1. Log the time of each step (speech-to-text, model, store, text-to-speech, send) to find the real bottleneck.
-2. Send the text and buttons first, the voice note after (today the outbox makes the voice note before sending the text). Make voice notes in parallel, so one person's voice note never holds up another person's message.
+1. **Done.** Log the time of each step (speech-to-text, model, store, text-to-speech, send) to find the real bottleneck. One `timing` line per incoming message and per outbox row (step names and milliseconds only, never text, numbers or keys), plus `timing order` per order: asker message in to read-back text and voice note sent.
+2. **Done.** Send the text and buttons first, the voice note after. Voice notes are made in the background, in a lane per person: one person's voice note never holds up another person's message, and one person's messages never overtake each other (text, its voice note, next text). If the person's next text is ready while their previous voice note is still being made, that voice note is dropped ("superseded") and the new text goes at once. A failed voice note is logged and skipped; the text is still sent and acked. The outbox tracks rows by id (in flight, or acked in the last 5 minutes, at most 500), so a row is never sent twice.
 3. Faster model: Opus 5.5 was the default; moving to Gemini 4 Hydrogen (in progress). Prompt caching where the provider supports it.
 4. Run the searches for all items at once, and cache voice notes of fixed texts by text and language.
-5. Telegram "typing" / "recording" indicator while working; skip audio conversion if the provider already returns OGG Opus.
+5. **Half done.** Telegram "typing" while the model works and "recording a voice note" while one is made (other channels: nothing). Still open: skip audio conversion if the provider already returns OGG Opus.
+
+Console run, 1 Dec, one English voice note ("five packets of Nandini toned milk, one litre each"), Claude Haiku 5.5, ElevenLabs:
+
+| | Before (voice first) | After (text first) |
+|---|---|---|
+| Speech-to-text | 1.4 s | 0.8 s |
+| Model (2 rounds, incl. tools) | 4.6 s | 8.8 s |
+| Text-to-speech, read-back | 9.5 s | 11.7 s |
+| Read-back text on the phone | 15.8 s | 10.0 s |
+| Read-back voice note on the phone | 15.8 s | 21.7 s |
+
+The read-back's text-to-speech (`eleven_v3`) was the biggest single step in both runs. The model time varies from run to run. Text first cuts the wait before the person can tap to about the model's end plus the outbox's 0.5 s poll.
 
 ## 12. Open
 - **Channel for the demo (1 Dec).** Meta WhatsApp blocked, appeal pending (about 24 h). Telegram for testing and backup, and we say so if we demo on it. Vonage sandbox hoped for the final demo. Voice notes on Vonage are built (#45, not yet tested live): inbound audio is fetched from the signed webhook's media URL; outbound voice notes are kept in memory for 10 minutes under a random token and served at `BOT_PUBLIC_URL/vonage/media/...` through the bot's tunnel, since Vonage only sends audio from a public URL. 100 messages a month, so one live test only. If Meta approves, Meta.

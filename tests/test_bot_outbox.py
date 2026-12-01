@@ -106,11 +106,11 @@ async def test_an_unexpected_error_in_a_round_does_not_stop_the_loop():
     calls = {"n": 0}
     real = outbox.tick
 
-    async def flaky():
+    async def flaky(**kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
             raise RuntimeError("surprise")
-        return await real()
+        return await real(**kwargs)
 
     outbox.tick = flaky
     gate.rows = [row(1, PARENT, "hello")]
@@ -123,7 +123,7 @@ async def test_an_unexpected_error_in_a_round_does_not_stop_the_loop():
     assert gate.acked == [1]
 
 
-async def test_outbox_speaks_before_buttons_when_speak_true_and_falls_back_on_tts_error():
+async def test_outbox_sends_buttons_before_the_voice_note_and_falls_back_on_tts_error():
     from bot_fakes import FakeSpeaker
 
     from ordr.bot.tts import TtsError
@@ -145,7 +145,9 @@ async def test_outbox_speaks_before_buttons_when_speak_true_and_falls_back_on_tt
     gate.rows = [r1, r2]
 
     assert await outbox.tick() is True
-    assert [s[0] for s in channel.sent] == ["voice", "buttons", "text"]
+    await outbox.drain()
+    # Text first: the asker can tap at once. The kid's text does not wait for the voice note.
+    assert [s[0] for s in channel.sent] == ["buttons", "text", "voice"]
     assert len(tts.calls) == 1
     assert "Tap the green tick to confirm." in tts.calls[0][0]
 
@@ -155,6 +157,7 @@ async def test_outbox_speaks_before_buttons_when_speak_true_and_falls_back_on_tt
     r3["speak"] = True
     gate.rows = [r3]
     assert await outbox.tick() is True
+    await outbox.drain()
     assert channel.texts(PARENT)[-1] == "Order is in line."
     assert 3 in gate.acked
 

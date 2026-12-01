@@ -16,6 +16,8 @@ from typing import Any, Protocol
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
 
+from ordr.bot.timing import timed
+
 log = logging.getLogger("ordr.bot.mcp")
 
 CALL_TIMEOUT = 30.0
@@ -104,7 +106,8 @@ class McpTools:
         started = time.monotonic()
         ok = False
         try:
-            tools = await self._client.list_tools()
+            with timed("tool.list_tools"):
+                tools = await self._client.list_tools()
             ok = True
         finally:
             self._calls.write("list_tools", started, ok)
@@ -121,7 +124,8 @@ class McpTools:
         started = time.monotonic()
         result = None
         try:
-            result = await self._client.call_tool(name, arguments, raise_on_error=False)
+            with timed("tool." + name):
+                result = await self._client.call_tool(name, arguments, raise_on_error=False)
         except Exception as exc:  # network or protocol error. No details: they could hold text
             self._calls.write(name, started, False)
             log.warning("tool %s failed: %s", name, type(exc).__name__)
