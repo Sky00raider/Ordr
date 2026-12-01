@@ -134,6 +134,7 @@ from ordr.gate.messages import (
     render,
     store_url_problem,
 )
+from ordr.gate.nudge import DailyNudge
 from ordr.gate.service import Gate, GateError, asker_label, caller_for, compare_cart
 from ordr.gate.store_client import (
     DELIVERY_STAGES,
@@ -224,6 +225,9 @@ OK_CODES = frozenset(
         "problem_reason",
         "sent",
         "noted",
+        # daily nudge (nudge.py)
+        "nudge_yes",
+        "nudge_declined",
     }
 )
 # What a press that lost a race reports.
@@ -456,6 +460,7 @@ class Actions:
         self.register_prompt(PromptKind.AGENT, self._agent_press)
         self.register_prompt(PromptKind.CHOICE, self._pick)
         self.after = AfterDelivery(self)  # registers the after-delivery prompts
+        self.nudge = DailyNudge(self)  # registers the daily nudge prompt
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -990,6 +995,9 @@ class Actions:
                 code = refused.code
             for mandate_id in extra.pop("_close_unpaid", []):  # after the commit, as for Stop
                 await self._close_unpaid(mandate_id, "stopped_before_payment")
+            nudge_order = extra.pop("_nudge_order", None)
+            if nudge_order is not None:
+                extra.update(await self.nudge.build_order(*nudge_order))
             if kind is PromptKind.REMOVE and code == "removed":
                 await self._release_for(member["household_id"])
         finally:

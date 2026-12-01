@@ -93,6 +93,7 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.PROBLEM_REASON: timedelta(hours=24),
     PromptKind.PROBLEM_SEND: timedelta(minutes=5),
     PromptKind.PROBLEM_NOTED: timedelta(hours=48),
+    PromptKind.NUDGE: timedelta(hours=12),
 }
 MAX_ASKERS = 5
 MAX_PHRASE = 100  # characters of a remembered phrase
@@ -1132,6 +1133,56 @@ def memory_count(conn: sqlite3.Connection, member_id: str) -> int:
     return conn.execute(
         "SELECT COUNT(*) FROM item_memory WHERE member_id = ?", (member_id,)
     ).fetchone()[0]
+
+
+def active_askers(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Every active asker across all households, oldest first."""
+    return conn.execute(
+        "SELECT * FROM members WHERE role = ? AND status = 'active' ORDER BY rowid",
+        (Role.PARENT.value,),
+    ).fetchall()
+
+
+def memory_items_for(
+    conn: sqlite3.Connection, member_id: str, limit: int = 4
+) -> list[dict[str, Any]]:
+    """This asker's newest remembered products, deduplicated by (sku_id, spin_id)."""
+    rows = conn.execute(
+        "SELECT phrase, sku_id, spin_id, name, pack, qty FROM item_memory "
+        "WHERE member_id = ? ORDER BY last_confirmed DESC, rowid DESC",
+        (member_id,),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        key = (row["sku_id"], row["spin_id"])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(
+            {
+                "sku_id": row["sku_id"],
+                "spin_id": row["spin_id"],
+                "name": row["name"],
+                "pack": row["pack"],
+                "qty": row["qty"],
+                "heard_as": row["phrase"],
+            }
+        )
+        if len(out) >= limit:
+            break
+    return out
+
+
+def nudged_on(conn: sqlite3.Connection, member_id: str, day_ist: str) -> bool:
+    """True if a daily nudge was already sent to this asker on `day_ist` (YYYY-MM-DD)."""
+    row = conn.execute(
+        "SELECT 1 FROM audit_log WHERE event = 'daily_nudge' "
+        "AND json_extract(data_json, '$.member_id') = ? "
+        "AND json_extract(data_json, '$.day') = ? LIMIT 1",
+        (member_id, day_ist),
+    ).fetchone()
+    return row is not None
 
 
 def forget_items(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> int:

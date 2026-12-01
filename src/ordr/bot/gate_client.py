@@ -50,6 +50,8 @@ class GateApi(Protocol):
         self, number: str, question: str, options: list[dict[str, str]]
     ) -> dict[str, Any]: ...
 
+    async def nudge(self, number: str | None = None) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -174,6 +176,11 @@ class HttpGate:
                 json={"question": question, "options": options},
             )
         )
+
+    async def nudge(self, number: str | None = None) -> dict[str, Any]:
+        """Trigger the daily nudge now (console or demo)."""
+        body: dict[str, Any] = {"number": number} if number is not None else {}
+        return _json(await self._request("POST", "/nudge", json=body))
 
     async def close(self) -> None:
         await self._client.aclose()

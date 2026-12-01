@@ -181,6 +181,8 @@ class FakeGate:
         # Problem report notes (PRD v1.5 s. 9D): (number, text, photo token)
         self.notes: list[tuple[str, str | None, str | None]] = []
         self.note_result: dict[str, Any] = {"ok": True, "code": "sent", "report_id": 7}
+        self.nudges: list[str | None] = []
+        self.nudge_result: dict[str, Any] = {"ok": True, "code": "nudged", "count": 1}
 
     async def act(
         self, number: str, message_id: str, action: str, ref: str, option: int | None = None
@@ -238,6 +240,10 @@ class FakeGate:
 
     async def event(self, number: str, event: str, why: str) -> None:
         self.events.append((number, event, why))
+
+    async def nudge(self, number: str | None = None) -> dict[str, Any]:
+        self.nudges.append(number)
+        return dict(self.nudge_result)
 
     async def reorder(self, number: str, *, prepare: bool) -> dict[str, Any]:
         """`reorder_result` is what the gate answers. Edit per test."""

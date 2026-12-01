@@ -505,6 +505,13 @@ T["en"].update(
         "track_line": "Order from {label}: {stage}.",
         "track_none": "You have no order on the way.",
         "track_unknown": "I could not check the store just now. Please ask again in a minute.",
+        # Daily nudge (PRD v1.5 s. 9E / 11A).
+        "nudge_ask": "Need {items} today? Tap {yes} to build your order, or {no}.",
+        "nudge_no": "Okay, nothing ordered today.",
+        "nudge_unavailable": (
+            "I could not build your usual order right now. Tell me what you need today."
+        ),
+        "nudge_and": "{a} and {b}",
     }
 )
 # TODO(Farzin): check every Kannada tracking string below.
@@ -525,6 +532,11 @@ T["kn"].update(
         "track_line": "{label} ಅವರ ಆರ್ಡರ್: {stage}.",
         "track_none": "ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿ ಇಲ್ಲ.",
         "track_unknown": "ಈಗ ಅಂಗಡಿಯಿಂದ ಮಾಹಿತಿ ಸಿಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳಿ.",
+        # TODO(Farzin): check daily nudge Kannada strings (PRD v1.5 s. 9E).
+        "nudge_ask": "ಇಂದು {items} ಬೇಕೇ? ಆರ್ಡರ್ ಮಾಡಲು {yes} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {no} ಒತ್ತಿ.",
+        "nudge_no": "ಸರಿ, ಇಂದು ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "nudge_unavailable": "ಈಗ ನಿಮ್ಮ ಎಂದಿನ ಆರ್ಡರ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ಇಂದು ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
+        "nudge_and": "{a} ಮತ್ತು {b}",
     }
 )
 
@@ -955,6 +967,9 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "problem_none": frozenset({Role.PARENT}),
     "choice_ask": frozenset({Role.PARENT}),
     "choice_expired": frozenset({Role.PARENT}),
+    "nudge_ask": frozenset({Role.PARENT}),
+    "nudge_no": frozenset({Role.PARENT}),
+    "nudge_unavailable": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -994,6 +1009,7 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "problem_why": PromptKind.PROBLEM_REASON,
     "problem_extra": PromptKind.PROBLEM_SEND,
     "problem_report": PromptKind.PROBLEM_NOTED,
+    "nudge_ask": PromptKind.NUDGE,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
 OPTION_KINDS = frozenset({"remove_choose", "choice_ask", "problem_which", "problem_why"})
@@ -1775,6 +1791,30 @@ def _arrival_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
     return _plain(_t(lang, "arrival_ask", items=items)), [Action.ALL_OK, Action.PROBLEM]
 
 
+def _nudge_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    raw = p["items"]
+    if not isinstance(raw, Sequence) or isinstance(raw, str) or not raw:
+        raise ValueError("items must be a list")
+    cleaned = [_clean(name, "item", CHOICE_NAME) for name in raw[:3]]
+    more = _whole(p.get("more", 0), "more")
+    if more:
+        items = _t(lang, "track_more", items=", ".join(cleaned), n=more)
+    elif len(cleaned) == 1:
+        items = cleaned[0]
+    elif len(cleaned) == 2:
+        items = _t(lang, "nudge_and", a=cleaned[0], b=cleaned[1])
+    else:
+        items = _t(lang, "nudge_and", a=", ".join(cleaned[:-1]), b=cleaned[-1])
+    text = _t(
+        lang,
+        "nudge_ask",
+        items=items,
+        yes=label(Action.NUDGE_YES, lang),
+        no=label(Action.NUDGE_NO, lang),
+    )
+    return _plain(text), [Action.NUDGE_YES, Action.NUDGE_NO]
+
+
 def _problem_which(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     """One button or list row per order line, written from the stored quote (rule 3)."""
     options = p["options"]
@@ -1914,6 +1954,9 @@ BUILDERS = {
     "problem_report": _problem_report,
     "problem_noted": _approver_fixed("problem_noted"),
     "problem_none": _fixed("problem_none"),
+    "nudge_ask": _nudge_ask,
+    "nudge_no": _fixed("nudge_no"),
+    "nudge_unavailable": _fixed("nudge_unavailable"),
     **{
         kind: _fixed(kind)
         for kind in (

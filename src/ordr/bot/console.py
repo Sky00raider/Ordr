@@ -384,6 +384,25 @@ def create_console_app(
         )
         return JSONResponse({"messages": await console.take(number, seconds)})
 
+    @app.post("/console/nudge")
+    async def nudge(request: Request) -> Response:
+        body = await checked(request)
+        if isinstance(body, Response):
+            return body
+        try:
+            data = json.loads(body) if body else {}
+        except ValueError:
+            return JSONResponse({"detail": "bad json"}, status_code=400)
+        if not isinstance(data, dict):
+            return JSONResponse({"detail": "bad json"}, status_code=400)
+        number = data.get("number")
+        if number is not None and not _valid_number(number):
+            return JSONResponse({"detail": "bad number"}, status_code=400)
+        running = app.state.pipeline
+        if running is None:
+            return JSONResponse({"detail": "bot not running"}, status_code=503)
+        return JSONResponse(await running.gate.nudge(number))
+
     return app
 
 

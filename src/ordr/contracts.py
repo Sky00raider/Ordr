@@ -111,6 +111,9 @@ class Action(StrEnum):
     PROBLEM_REASON = "problem_reason"  # carries `option`, the index in PROBLEM_REASONS
     PROBLEM_SEND = "problem_send"
     NOTED = "noted"
+    # Daily nudge (PRD v1.5 s. 9E / 11A): Yes builds a normal order, Not today does nothing
+    NUDGE_YES = "nudge_yes"
+    NUDGE_NO = "nudge_no"
 
 
 class PromptKind(StrEnum):
@@ -130,6 +133,7 @@ class PromptKind(StrEnum):
     PROBLEM_REASON = "problem_reason"  # what is wrong: one option per reason
     PROBLEM_SEND = "problem_send"  # Send, or answered by a voice note or photo
     PROBLEM_NOTED = "problem_noted"  # the approver's Noted on a problem report
+    NUDGE = "nudge"  # daily nudge from item memory: Yes / Not today (PRD v1.5 s. 9E)
 
 
 _ORDER_ACTIONS = (
@@ -180,6 +184,8 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.PROBLEM_REASON: PromptKind.PROBLEM_REASON,
     Action.PROBLEM_SEND: PromptKind.PROBLEM_SEND,
     Action.NOTED: PromptKind.PROBLEM_NOTED,
+    Action.NUDGE_YES: PromptKind.NUDGE,
+    Action.NUDGE_NO: PromptKind.NUDGE,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -243,6 +249,8 @@ LABELS: dict[Action, str] = {
     Action.PROBLEM: "⚠ Problem",
     Action.PROBLEM_SEND: "✅ Send",
     Action.NOTED: "✅ Noted",
+    Action.NUDGE_YES: "✅ Yes",
+    Action.NUDGE_NO: "❌ Not today",
 }
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
@@ -277,6 +285,9 @@ LABELS_KN: dict[Action, str] = {
     Action.PROBLEM: "⚠ ಸಮಸ್ಯೆ ಇದೆ",
     Action.PROBLEM_SEND: "✅ ಕಳುಹಿಸಿ",
     Action.NOTED: "✅ ನೋಡಿದೆ",
+    # TODO(Farzin): check daily nudge button labels (PRD v1.5 s. 9E)
+    Action.NUDGE_YES: "✅ ಹೌದು",
+    Action.NUDGE_NO: "❌ ಇಂದು ಬೇಡ",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "🔁 Order again",
