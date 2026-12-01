@@ -62,8 +62,10 @@ Ports. Everything binds to `127.0.0.1`.
 | 8004 | Store app (Joel) | Yes, for Open in store |
 | 8005 | Agent MCP, for outside AI agents (Phase 2) | Yes, only to demo an agent |
 | 8006 | Console channel, dev only (`CHANNEL=console`) | **Never** |
+| 8007 | Judge screen, read-only demo view (`python -m ordr.web.judge`) | **Never** |
+| 8008 | Ordr home page (`python -m ordr.web`) | Yes, to share the page |
 
-**Never tunnel 8001, 8002 or 8006.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
+**Never tunnel 8001, 8002, 8006 or 8007.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
 
 ### Store app (the demo store's screen)
 `python -m ordr.store.server` also serves the store's web pages on `STORE_APP_PORT` (8004). It runs in the same process as the store's MCP tools, so both show one cart. Open `http://127.0.0.1:8004/` on a phone or laptop: Search, Cart (`/cart`, the stable link for Open in store), Orders and order status (`/orders/IM-100001`). Pages refresh about every second.
@@ -72,6 +74,11 @@ Ports. Everything binds to `127.0.0.1`.
 - There is no login. A tunnel makes it public to anyone with the link, so tunnel it only for the demo and stop the tunnel afterwards.
 - The name is `STORE_APP_NAME`. Keep Swiggy's name, logo and colours out of it. The banner stays.
 - `STORE_APP_PORT=0` turns the app off. Set `CATALOGUE_PATH=catalogue.json` to load the 42-item catalogue.
+
+### Ordr's web pages (home page and judge screen)
+Neither page is a channel. They cannot confirm, approve or pay: every press stays in the chat.
+- `python -m ordr.web` serves the home page on `HOME_PORT` (8008): what Ordr does, steps for approvers and askers with pictures of the real buttons, English and Kannada. Set `BOT_LINK` (a `https://t.me/` link for now, `https://wa.me/` later) to show the chat link and a QR code made at start. Static, no forms, no data, strict CSP. It may be tunnelled.
+- `python -m ordr.web.judge` serves the judge screen on `JUDGE_PORT` (8007), for the demo laptop and projector: the current order, its states, the six final checks after Approve (from the audit log), checkout calls, queued orders and the last 10 audit events. It opens `DB_PATH` read-only, binds to 127.0.0.1 only and answers 403 to any request with a proxy or tunnel header. Labels only, never numbers. **Never tunnel 8007.**
 
 Run the gate as one process. Never use `--workers` or start it twice: the per-account locks live in its memory.
 

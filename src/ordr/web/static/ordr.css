@@ -1,0 +1,107 @@
+/* Ordr's brand, sampled from docs/assets/ordr-banner.png. Shared by the home page and judge screen.
+   Tokens and contrast figures from the team's onboarding research (WCAG 2.1 ratios noted). */
+
+/* Fonts, served locally (SIL OFL, see static/fonts). Each file loads only if its script is used. */
+@font-face {
+  font-family: "Baloo Tamma 2"; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url(fonts/baloo-tamma-2-kannada-wght-normal.woff2) format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0C80-0CF3, U+1CD0, U+1CD2-1CD3, U+1CDA, U+1CF2, U+1CF4,
+    U+200C-200D, U+20B9, U+25CC, U+A830-A835;
+}
+@font-face {
+  font-family: "Baloo Tamma 2"; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url(fonts/baloo-tamma-2-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  /* Same box height as the font's own (1078 + 673), split so capitals and digits sit in the
+     middle (cap height 602): numbers in circles and labels in pills look centred. */
+  ascent-override: 117.6%;
+  descent-override: 57.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Noto Sans Kannada"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url(fonts/noto-sans-kannada-kannada-wght-normal.woff2) format("woff2");
+  unicode-range: U+0951-0952, U+0964-0965, U+0C80-0CF3, U+1CD0, U+1CD2-1CD3, U+1CDA, U+1CF2, U+1CF4,
+    U+200C-200D, U+20B9, U+25CC, U+A830-A835;
+}
+@font-face {
+  font-family: "Noto Sans Kannada"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url(fonts/noto-sans-kannada-latin-wght-normal.woff2) format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+  /* This file keeps the Kannada font's metrics (ascent 809, descent 540 per 1000), which leave
+     Latin text riding about 0.2em high in buttons and pills. Use Noto Sans's Latin metrics
+     instead. The Kannada face above keeps its own deep descent for stacked conjuncts. */
+  ascent-override: 106.9%;
+  descent-override: 29.3%;
+  line-gap-override: 0%;
+}
+
+:root {
+  /* Brand */
+  --ordr-blue: #336699;
+  --ordr-cream: #fff6ca;
+  --ordr-navy: #12294a;
+  --ordr-red: #c73e54;
+  --ok: #3d7a2a;
+  --muted: #8a94a6;          /* restricted: bold >= 18px on navy only (2.81:1 on cream fails) */
+
+  /* Surfaces */
+  --bg-page: var(--ordr-cream);
+  --bg-card: #ffffff;
+  --bg-chat: #fffbea;
+  --bg-out: #dbe7f3;         /* outgoing bubble: navy 11.6:1 */
+
+  /* Ink */
+  --ink: var(--ordr-navy);   /* 13.38:1 on cream, 14.57:1 on white */
+  --ink-2: #415264;          /* 7.37:1 on cream (replaces muted grey on light grounds) */
+  --ink-2-card: #41546e;     /* 7.73:1 on white */
+  --ink-on-dark: var(--ordr-cream);
+
+  /* Lines and focus */
+  --border-control: rgba(18, 41, 74, 0.55);  /* 3.47:1 on cream, 3.55:1 on white */
+  --border-subtle: rgba(18, 41, 74, 0.14);
+  --shadow: 0 1px 2px rgba(18, 41, 74, 0.08), 0 8px 24px rgba(18, 41, 74, 0.10);
+  --shadow-lift: 0 2px 4px rgba(18, 41, 74, 0.10), 0 18px 40px rgba(18, 41, 74, 0.16);
+
+  /* Type and touch */
+  --font: "Noto Sans Kannada", "Nirmala UI", "Kannada Sangam MN", "Tunga", system-ui, -apple-system,
+    "Segoe UI", Roboto, sans-serif;
+  --font-display: "Baloo Tamma 2", var(--font);
+  --touch: 52px;
+  --touch-cta: 56px;
+  --radius-card: 18px;
+  --radius-btn: 12px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1.125rem; /* 18px */
+  line-height: 1.55;
+  color: var(--ordr-cream);
+  background: var(--ordr-blue);
+}
+img, svg { max-width: 100%; height: auto; display: block; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid var(--ordr-cream); outline-offset: 3px; }
+
+/* Kannada: room for stacked conjuncts, never letter-spaced or case-transformed. */
+:lang(kn) { line-height: 1.75; letter-spacing: normal !important; text-transform: none !important; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Motion (motion.js). Words split for the text effect need a box to move. */
+.word { display: inline-block; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important; scroll-behavior: auto !important;
+  }
+}

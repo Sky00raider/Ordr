@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ordr judge screen</title>
+<link rel="preload" href="/static/fonts/baloo-tamma-2-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/static/ordr.css">
+<link rel="stylesheet" href="/static/judge.css">
+<script src="/static/vendor/anime.umd.min.js" defer></script>
+<script src="/static/motion.js" defer></script>
+<script src="/static/judge.js" defer></script>
+</head>
+<body>
+<header class="bar">
+<img class="mark" src="/static/ordr-mark.png" width="425" height="140" alt="Ordr">
+<div class="bar-title">
+<strong>Judge screen</strong>
+<span>Read only. It cannot confirm, approve or pay.</span>
+</div>
+<div class="bar-pills">
+<span class="pill">Queued orders <strong id="queued">0</strong></span>
+<span class="pill pill--live" id="live"><span class="dot" aria-hidden="true"></span>Live <time id="updated">--:--:--</time></span>
+</div>
+</header>
+
+<main class="screen">
+<section id="waiting" class="waiting">
+<p class="waiting-kicker">Ordr is ready</p>
+<h1 class="shimmer">Waiting for an order</h1>
+<p>Send a voice note to the bot. The order shows here as it moves.</p>
+<noscript><p>This screen needs JavaScript to refresh.</p></noscript>
+</section>
+
+<div id="board" class="board" hidden>
+<section class="card order" aria-labelledby="asker-h">
+<div class="order-top">
+<h1 id="asker-h">Order from <span id="asker"></span></h1>
+<span id="state-badge" class="state-badge"></span>
+</div>
+<ul id="items" class="receipt"></ul>
+<div class="sums">
+<div><span class="sum-label">Total</span><strong id="total">-</strong></div>
+<div><span class="sum-label">Ceiling</span><strong id="ceiling">-</strong></div>
+</div>
+<ol id="timeline" class="stepper" aria-label="Order states"></ol>
+</section>
+
+<section id="calls-panel" class="card calls" aria-labelledby="calls-h">
+<h2 id="calls-h">Checkout calls</h2>
+<p id="calls" class="calls-num">0</p>
+<p id="calls-note" class="calls-note"></p>
+</section>
+
+<section class="card checks-card" aria-labelledby="checks-h">
+<div class="checks-head">
+<h2 id="checks-h">Final checks after Approve</h2>
+<p class="checks-sub">Run on the live store cart, in this order. One failure means no checkout call.</p>
+</div>
+<ol id="checks" class="checks"></ol>
+<p id="reason" class="reason" hidden></p>
+</section>
+
+<section class="card log" aria-labelledby="log-h">
+<h2 id="log-h">Audit log</h2>
+<ol id="events" class="events"></ol>
+</section>
+</div>
+
+<p id="stale" class="stale" hidden>Not updating. Is the judge screen still running?</p>
+</main>
+</body>
+</html>
