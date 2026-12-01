@@ -21,6 +21,7 @@ SPEECH_ENV = (
     "ELEVENLABS_API_KEY",
     "ELEVENLABS_VOICE_EN",
     "ELEVENLABS_VOICE_KN",
+    "ELEVENLABS_TTS_MODEL",
     "STT_API_KEY",
     "TTS_API_KEY",
 )
@@ -53,6 +54,22 @@ async def test_default_is_elevenlabs_both_ways():
         assert isinstance(tts, ElevenLabsTts)
     finally:
         await _close(stt, tts)
+
+
+async def test_elevenlabs_tts_model_setting_reaches_the_speaker():
+    default = make_tts(settings(elevenlabs_api_key=EL_KEY, elevenlabs_voice_en="v-en"))
+    chosen = make_tts(
+        settings(
+            elevenlabs_api_key=EL_KEY,
+            elevenlabs_voice_en="v-en",
+            elevenlabs_tts_model="eleven_v4_turbo",
+        )
+    )
+    try:
+        assert isinstance(default, ElevenLabsTts) and default.model == "eleven_v3"
+        assert isinstance(chosen, ElevenLabsTts) and chosen.model == "eleven_v4_turbo"
+    finally:
+        await _close(default, chosen)
 
 
 async def test_sarvam_chosen_and_keyed_is_used():
