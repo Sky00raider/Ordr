@@ -10,6 +10,7 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CHANNELS = ("meta", "telegram", "vonage", "console")
+SPEECH_PROVIDERS = ("elevenlabs", "sarvam")
 MAX_NUMBER_DIGITS = 20
 
 
@@ -46,8 +47,22 @@ class BotSettings(BaseSettings):
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
-    stt_api_key: str = ""
-    tts_api_key: str = ""
+    # Speech: elevenlabs (default) or sarvam. If the chosen one has no key, the other is used.
+    stt_provider: str = "elevenlabs"
+    tts_provider: str = "elevenlabs"
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_en: str = ""  # voice IDs, not secrets
+    elevenlabs_voice_kn: str = ""
+    stt_api_key: str = ""  # Sarvam
+    tts_api_key: str = ""  # Sarvam. Empty: STT_API_KEY is used
+
+
+def speech_provider(value: str, name: str) -> str:
+    """The provider name, lower case. Refuses anything but elevenlabs or sarvam."""
+    clean = value.strip().lower()
+    if clean not in SPEECH_PROVIDERS:
+        raise StartupError(f"{name} must be elevenlabs or sarvam")
+    return clean
 
 
 def _digits_only(value: str) -> bool:
@@ -58,6 +73,11 @@ def check_settings(settings: BotSettings) -> None:
     """Refuse to start if a key the chosen channel needs is empty or a setting is unusable."""
     if settings.channel not in CHANNELS:
         raise StartupError("CHANNEL must be meta, vonage, telegram or console")
+    for name, value in (
+        ("STT_PROVIDER", settings.stt_provider),
+        ("TTS_PROVIDER", settings.tts_provider),
+    ):
+        speech_provider(value, name)
     needed = {
         "INTERNAL_TOKEN": settings.internal_token,
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,

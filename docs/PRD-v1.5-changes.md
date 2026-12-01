@@ -52,7 +52,7 @@ No asker ever has to type a code.
 ## 5. Voice first (P0 to P2)
 **Speech provider.** ElevenLabs by default: Scribe for speech-to-text, an ElevenLabs model that supports Kannada for text-to-speech, one chosen voice per language (`ELEVENLABS_VOICE_EN`, `ELEVENLABS_VOICE_KN`). Sarvam is the fallback. Each direction has its own switch (`STT_PROVIDER`, `TTS_PROVIDER`: `elevenlabs` or `sarvam`). If the chosen provider has no key and the other has one, the other is used and one log line says so. Neither key: voice is off and Ordr works by text. Audio is converted to OGG Opus before sending as a WhatsApp voice note. Providers' published accuracy figures are not ours; we quote only what we measure on our own notes.
 
-**Voice in (P0).** A voice note goes to speech-to-text, then the audio file is deleted. Ordr replies "I heard: {transcript}" (code-written frame, transcript as heard), then the model works on the text. A wrong transcript is visible before anything is matched. Limit: 60 s per note. Longer notes get "Please send shorter voice notes".
+**Voice in (P0).** A voice note goes to speech-to-text, then Ordr deletes its copy of the audio (the speech provider may keep it under its own policy). Ordr replies "I heard: {transcript}" (code-written frame, transcript as heard), then the model works on the text. A wrong transcript is visible before anything is matched. Limit: 60 s per note. Longer notes get "Please send shorter voice notes".
 
 **Voice out (P1, P2).** For a member with voice on, each message Ordr sends also comes as a voice note of the same text, in their language. P1: read-back and clarifying questions. P2: every status, receipt and error.
 - The voice note is text-to-speech of the text already written, with emoji removed and capped at 1,500 characters. Code writes everything except clarifying questions (rule 3 unchanged).
@@ -105,6 +105,11 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."
 - Phone width first. No login. Runs on its own port so only the app is tunnelled, never the gate (8002) or the store's MCP.
 - This is the store's UI, not Ordr's. Ordr's users still use only WhatsApp.
+
+## 9A. Home page and judge screen (1 Dec, Niranjan)
+- **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data.
+- **Judge screen:** runs on the demo laptop only (127.0.0.1, never tunnelled), read-only. Shows the current order's state and, after Approve, each check (state, signature, cart hash, total, stock, caps) passing or failing, from the gate's audit log. Shows labels, never numbers.
+- Neither page is a channel. Every press still happens in the chat (rule 2).
 
 ## 10. Rules 1 to 11: how they still hold
 | Rule | Change |

@@ -1,7 +1,8 @@
 """Text-to-speech for voice-on askers (PRD v1.5 section 5, TRD section 2).
 
 Speaks exact code-written text (or clarifying questions) in the member's language using
-Sarvam `bulbul:v4-flash`, and appends code-written spoken button hints.
+ElevenLabs `eleven_v3` (default) or Sarvam `bulbul:v4-flash` (fallback), and appends
+code-written spoken button hints.
 """
 
 import asyncio
@@ -12,6 +13,7 @@ import re
 import shutil
 import subprocess
 from typing import Protocol
+from urllib.parse import quote
 
 import httpx
 
@@ -27,6 +29,13 @@ SPEAKERS = {"kn": "chaitra_kn_conversation"}
 # Opus (an OGG file, a WhatsApp voice note) works only at 8000, 16000, 24000 or 48000 Hz.
 # Sarvam's default is 22050, which it refuses for opus.
 SAMPLE_RATE = 16000
+# ElevenLabs: eleven_v3 lists Kannada (kn); flash_v2_5 and multilingual_v2 do not.
+# elevenlabs.io/docs/models, checked 2026-12-01. eleven_v3 takes up to 5,000 characters.
+ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+DEFAULT_ELEVENLABS_TTS_MODEL = "eleven_v3"
+# The docs do not say if this is wrapped in OGG; ensure_ogg_opus handles either, and a
+# result that is still not OGG is refused.
+ELEVENLABS_OUTPUT_FORMAT = "opus_48000_32"
 MAX_TTS_CHARS = 1500
 MAX_VOICE_BYTES = 5 * 1024 * 1024
 
@@ -181,6 +190,8 @@ def ensure_ogg_opus(audio: bytes, mime: str) -> tuple[bytes, str]:
 class SarvamTts:
     """Sarvam `bulbul:v4-flash` text-to-speech client."""
 
+    name = "sarvam"
+
     def __init__(
         self,
         *,
@@ -231,6 +242,63 @@ class SarvamTts:
         if not raw or len(raw) > MAX_VOICE_BYTES:
             raise TtsError("tts audio size out of range")
         return await asyncio.to_thread(ensure_ogg_opus, raw, _detect_mime(raw))
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+
+class ElevenLabsTts:
+    """ElevenLabs text-to-speech client. One voice ID per language."""
+
+    name = "elevenlabs"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        voices: dict[str, str],
+        model: str = DEFAULT_ELEVENLABS_TTS_MODEL,
+        client: httpx.AsyncClient | None = None,
+        timeout: float = 30.0,
+    ) -> None:
+        self._voices = {lang: v.strip() for lang, v in voices.items() if v and v.strip()}
+        if not self._voices:
+            raise ValueError("no ElevenLabs voice ID")
+        self._api_key = api_key.strip()
+        self.model = model
+        self._client = client or httpx.AsyncClient()
+        self._timeout = timeout
+
+    def _voice_for(self, lang: str) -> str:
+        """The language's own voice, else the other language's voice."""
+        return self._voices.get(lang) or next(iter(self._voices.values()))
+
+    async def synthesize(self, text: str, lang: str) -> tuple[bytes, str]:
+        clipped = _clip_tts(text)
+        if not clipped:
+            raise TtsError("text is empty")
+        lang = lang if lang in LANG_CODES else "en"
+        url = ELEVENLABS_TTS_URL.format(voice_id=quote(self._voice_for(lang), safe=""))
+        try:
+            response = await self._client.post(
+                url,
+                params={"output_format": ELEVENLABS_OUTPUT_FORMAT},
+                headers={"xi-api-key": self._api_key},
+                json={"text": clipped, "model_id": self.model, "language_code": lang},
+                timeout=self._timeout,
+            )
+        except httpx.HTTPError as exc:
+            raise TtsError(f"tts request failed: {type(exc).__name__}") from None
+        # Never the body: an error detail can echo the input text.
+        if response.status_code != 200:
+            raise TtsError(f"tts answered {response.status_code}")
+        raw = response.content
+        if not raw or len(raw) > MAX_VOICE_BYTES:
+            raise TtsError("tts audio size out of range")
+        audio, _mime = await asyncio.to_thread(ensure_ogg_opus, raw, _detect_mime(raw))
+        if not audio.startswith(b"OggS"):
+            raise TtsError("tts audio is not ogg opus")
+        return audio, "audio/ogg"
 
     async def close(self) -> None:
         await self._client.aclose()
