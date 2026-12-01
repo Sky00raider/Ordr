@@ -113,13 +113,28 @@ def commit_msg(
     repo_root: Path | None = None,
     strict: bool | None = None,
 ) -> int:
-    """Validate secrets (hard block), prefix format, intent match, and repo warnings."""
+    """Validate secrets (hard block), prefix format, intent match, and repo warnings.
+
+    Only a found secret (or strict-mode warning) blocks. A crash inside Strata never blocks
+    a commit: it prints one warning and lets the commit through."""
+    try:
+        return _commit_msg(msg_file, repo_root=repo_root, strict=strict)
+    except Exception as exc:
+        print(f"strata commit-msg warning: check skipped ({exc})", file=sys.stderr)
+        return 0
+
+
+def _commit_msg(
+    msg_file: Path,
+    *,
+    repo_root: Path | None,
+    strict: bool | None,
+) -> int:
     root = repo_root if repo_root is not None else get_repo_root()
-    cfg = load_config(root)
-    is_strict = strict if strict is not None else cfg.hooks.strict
     staged_files = get_staged_files(root)
 
-    # 1. High-confidence secrets & .env files ALWAYS hard-block
+    # 1. High-confidence secrets & .env files ALWAYS hard-block. Scanned before the config is
+    # read, so a broken .strata.toml can never let a secret through.
     secret_findings = scan_staged_secrets(root, staged_files)
     if secret_findings:
         print("strata: COMMIT BLOCKED — sensitive secret or file staged:", file=sys.stderr)
@@ -127,6 +142,9 @@ def commit_msg(
             loc = f"{finding.file_path}:{finding.line_no}" if finding.line_no else finding.file_path
             print(f"  - [{finding.kind}] {loc} -> {finding.masked_preview}", file=sys.stderr)
         return 1
+
+    cfg = load_config(root)
+    is_strict = strict if strict is not None else cfg.hooks.strict
 
     raw_msg = msg_file.read_text(encoding="utf-8", errors="replace") if msg_file.is_file() else ""
     subject = _extract_subject(raw_msg)

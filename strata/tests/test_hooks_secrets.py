@@ -142,3 +142,29 @@ def test_commit_msg_blocks_secrets_and_warns_on_format_or_intent_mismatch(
     assert "COMMIT BLOCKED" in err
     assert secret_val not in err
     assert "ghp_****" in err
+
+
+def test_commit_msg_never_blocks_on_its_own_crash_but_still_blocks_secrets(
+    strata_git_repo: Path,
+    stage_files,
+    capsys,
+    monkeypatch,
+) -> None:
+    import strata.hooks as hooks
+
+    def boom(_root):
+        raise RuntimeError("config exploded")
+
+    msg_file = strata_git_repo / ".git" / "COMMIT_EDITMSG"
+    # A crash inside Strata must not block an ordinary commit...
+    monkeypatch.setattr(hooks, "load_config", boom)
+    stage_files(strata_git_repo, {"src/app.py": "x = 1\n"})
+    msg_file.write_text("whack: add app\n", encoding="utf-8")
+    assert commit_msg(msg_file, repo_root=strata_git_repo) == 0
+    assert "check skipped" in capsys.readouterr().err
+
+    # ...and must not let a secret through either: secrets are scanned before the config.
+    secret_val = "ghp_" + "Q1W2E3R4T5Y6U7I8O9P0A1S2D3F4G5H6J7K8"
+    stage_files(strata_git_repo, {"src/leak.py": f'TOKEN = "{secret_val}"\n'})
+    assert commit_msg(msg_file, repo_root=strata_git_repo) == 1
+    assert "COMMIT BLOCKED" in capsys.readouterr().err
