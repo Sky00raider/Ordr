@@ -101,6 +101,8 @@ eerulli (onion), enne (oil), bele (dal), and godhi hittu (atta) into English que
 search returns no products, try one simpler English synonym before treating it as not found.
 - Choose items only from search results. Copy sku_id and spin_id exactly as the search gave them. \
 Never invent or edit an ID, and never guess.
+- For a new order, search again in this message even if you searched for the same thing \
+before: stock and usual marks change, and Ordr refuses prepare_order until you have.
 - Understand loose local quantities: half kg / ardha kg = 500 g, quarter kg / kaal kg = 250 g, \
 half litre = 500 ml, one dozen = 12 pcs, half dozen = 6 pcs. If a requested size or loose \
 quantity does not match an available pack (e.g. "half kg" when only 1 kg exists, or "two \
@@ -145,6 +147,11 @@ short question-free line that you cannot help with it, and ask what else they ne
 # Orders the asker can still change by calling prepare_order again (the gate replaces them).
 CHANGEABLE = frozenset({State.WAITING_FOR_CART, State.PREPARED})
 NOTE_HEAD = "Ordr note (written by Ordr, not by the parent): "
+NO_QUESTION_NOTE = (
+    NOTE_HEAD + "your last reply was not sent, because it was not one short question ending "
+    "with ?. Do one of these now: call ask_choice, write ONE short question ending with ?, or "
+    "call prepare_order if every item is clear."
+)
 # The fields of a reorder note. Anything else in the gate's answer is left out.
 FOUND_KEYS = ("sku_id", "spin_id", "qty", "heard_as", "name", "pack")
 MISSING_KEYS = ("qty", "heard_as", "name", "pack", "why")
@@ -176,6 +183,9 @@ class _Conversation:
     # model still gets the current items from the gate.
     mandate_id: str | None = None
     question_rounds: int = 0
+    # The last turn asked the asker something. The next message answers it, so it may use the
+    # searches from that turn.
+    asked_last: bool = False
 
 
 @dataclass
@@ -254,6 +264,7 @@ class Llm:
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)
             return texts.pick(texts.TRY_AGAIN, lang)
+        conv.asked_last = outcome.asked and not outcome.reset
         if outcome.reset:
             conv.messages = []
             conv.mandate_id = None
@@ -316,6 +327,14 @@ class Llm:
             # Once the model has tried a tap question this turn, it may not also prepare an
             # order: that would ask and guess at once (test sheet 1 Dec, bug 2).
             tried_choice = False
+            # A new order (no current order, no reorder note, not an answer to our question) in
+            # a conversation that already has history must be built from a search made this
+            # turn. Older results can carry a stale usual mark and hide options the asker should
+            # be asked about (re-test 1 Dec). A fresh conversation has nothing old to reuse,
+            # and the gate checks every id against recent searches anyway (rule 5).
+            must_search = bool(conv.messages) and not notes and not conv.asked_last
+            searched = False
+            nudged = False
             for _ in range(MAX_ROUNDS):
                 response = await self.client.beta.messages.create(
                     model=self.model,
@@ -379,8 +398,13 @@ class Llm:
                         messages.append({"role": "user", "content": results})
                         continue
                     results, prepared, failure = await self._run_tools(
-                        tools, allowed, calls, no_prepare=tried_choice
+                        tools,
+                        allowed,
+                        calls,
+                        no_prepare=tried_choice,
+                        search_first=must_search and not searched,
                     )
+                    searched = searched or any(c.name == "search_products" for c in calls)
                     messages.append({"role": "user", "content": results})
                     if prepared is not None:
                         # The gate sends the read-back. The model's words are dropped. The
@@ -397,7 +421,15 @@ class Llm:
                 reply = clip_question(
                     " ".join(block.text for block in response.content if block.type == "text")
                 )
+                if reply is None and not nudged:
+                    # No usable question. One more try before the fixed text, so a good search
+                    # is not thrown away (re-test 1 Dec: four searches, then "did not understand").
+                    log.info("model ended without a question: asking it once more")
+                    nudged = True
+                    messages.append({"role": "user", "content": NO_QUESTION_NOTE})
+                    continue
                 if reply is None:
+                    log.info("model ended without a question twice: fixed text")
                     return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), messages)
                 problem = question_problem(reply)
                 if problem is not None:
@@ -471,17 +503,27 @@ class Llm:
         return NOTE_HEAD + json.dumps({"current_order": order}, ensure_ascii=False)
 
     async def _run_tools(
-        self, tools: Tools, allowed: set[str], calls: list[Any], *, no_prepare: bool = False
+        self,
+        tools: Tools,
+        allowed: set[str],
+        calls: list[Any],
+        *,
+        no_prepare: bool = False,
+        search_first: bool = False,
     ) -> tuple[list[dict[str, Any]], str | None, str | None]:
         """Run the tool calls in order. Returns (results, the prepared mandate_id or None,
         prepare_order error code). `no_prepare`: a question was tried this turn, so
-        prepare_order is refused back to the model and never reaches the gate."""
+        prepare_order is refused back to the model and never reaches the gate. `search_first`:
+        a new order with no search earlier this turn, so prepare_order is refused the same way."""
         results: list[dict[str, Any]] = []
         prepared: str | None = None
         failure: str | None = None
         for call in calls:
             if call.name == "prepare_order" and no_prepare:
                 results.append(_ask_first(call.id))
+                continue
+            if call.name == "prepare_order" and search_first:
+                results.append(_search_first(call.id))
                 continue
             if call.name in allowed:
                 arguments = _arguments(call.input)
@@ -543,6 +585,20 @@ def _ask_first(tool_use_id: str) -> dict[str, Any]:
         "tool_use_id": tool_use_id,
         "content": json.dumps(
             {"error": "you asked the parent a question this turn. Wait for their answer."}
+        ),
+        "is_error": True,
+    }
+
+
+def _search_first(tool_use_id: str) -> dict[str, Any]:
+    return {
+        "type": "tool_result",
+        "tool_use_id": tool_use_id,
+        "content": json.dumps(
+            {
+                "error": "this is a new order: call search_products for each item first. "
+                "Results from earlier messages may be out of date."
+            }
         ),
         "is_error": True,
     }

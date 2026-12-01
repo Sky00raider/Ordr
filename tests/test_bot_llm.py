@@ -161,8 +161,64 @@ async def test_only_a_short_question_is_sent():
     ["Done, your order is placed.", "Your total is Rs 80.", "", "I have confirmed everything."],
 )
 async def test_a_reply_that_is_not_a_question_is_replaced(said):
-    llm, _ = make([response([text_block(said)] if said else [], "end_turn")], lang="kn")
+    # The model gets one more try (re-test 1 Dec). Two non-questions: the fixed text.
+    once = response([text_block(said)] if said else [], "end_turn")
+    llm, (client, _) = make([once, once], lang="kn")
     assert await llm.reply(PARENT, "milk") == texts.NOT_UNDERSTOOD["kn"]
+    assert len(client.requests) == 2
+    retry = client.requests[1]["messages"][-1]
+    assert retry["role"] == "user" and retry["content"] == llm_module.NO_QUESTION_NOTE
+
+
+async def test_a_non_question_gets_one_more_try_and_its_question_is_sent():
+    llm, _ = make(
+        [
+            response([text_block("1 kg atta is not there. 5 kg is there.")], "end_turn"),
+            response([text_block("Shall I add 5 kg atta instead?")], "end_turn"),
+        ]
+    )
+    assert await llm.reply(PARENT, "ondu kg atta") == "Shall I add 5 kg atta instead?"
+
+
+async def test_a_new_order_in_an_old_conversation_must_search_again():
+    # 17:28 on 1 Dec: after a refused order the model reused an old search (stale usual mark)
+    # and prepared without asking. Now prepare_order is refused until it searches this turn.
+    below = ToolResult(False, code="below_minimum")
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": [below, PREPARED]})
+    llm, (client, _) = make(
+        [
+            response([tool_use("a", "search_products", {"query": "milk"})], "tool_use"),
+            response([tool_use("b", "prepare_order", ORDER)], "tool_use"),
+            # next order, same conversation: straight to prepare_order, refused
+            response([tool_use("c", "prepare_order", ORDER)], "tool_use"),
+            response([tool_use("d", "search_products", {"query": "milk"})], "tool_use"),
+            response([tool_use("e", "prepare_order", ORDER)], "tool_use"),
+        ],
+        tools,
+    )
+    assert await llm.reply(PARENT, "milk") == texts.prepare_failed("below_minimum", "en")
+    assert await llm.reply(PARENT, "2 litres milk") is None
+    assert [name for name, _ in tools.calls] == [
+        "search_products",
+        "prepare_order",
+        "search_products",
+        "prepare_order",
+    ]  # the refused call never reached the gate
+    refused = client.requests[3]["messages"][-1]["content"][0]
+    assert refused["is_error"] is True and "search_products" in refused["content"]
+
+
+async def test_an_answer_to_our_question_may_use_the_searches_from_that_turn():
+    llm, (client, tools) = make(
+        [
+            response([tool_use("a", "search_products", {"query": "milk"})], "tool_use"),
+            response([text_block("Which milk, half litre or one litre?")], "end_turn"),
+            response([tool_use("b", "prepare_order", ORDER)], "tool_use"),
+        ]
+    )
+    assert await llm.reply(PARENT, "milk") == "Which milk, half litre or one litre?"
+    assert await llm.reply(PARENT, "one litre") is None
+    assert [name for name, _ in tools.calls] == ["search_products", "prepare_order"]
 
 
 def test_clip_question():
