@@ -21,6 +21,10 @@ Order of work for every message, no exceptions:
    the gate orders it, no model. Otherwise (an item missing, or more words such as "but no
    sugar") the model gets the gate's answer as a note with the asker's full text.
 
+Sending (PRD v1.5 s. 11D): every reply goes text first, in that person's lane (`lanes.py`).
+A voice-on asker's voice note is made and sent after it in the background, so the person can tap
+at once and nobody else waits for it. One line of step timings per message (`timing.py`).
+
 No number is kept here. Who is who lives only in the gate's members table.
 
 The channel's signature check happens before this (see `app.py`).
@@ -33,6 +37,7 @@ from typing import Protocol
 from ordr.bot import texts
 from ordr.bot.channel import AudioTooLarge, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.lanes import Lanes, lanes_for, showing
 from ordr.bot.llm import reorder_note
 from ordr.bot.seen import SeenStore
 from ordr.bot.speech import (
@@ -51,7 +56,7 @@ from ordr.bot.timing import (
     timed,
     tracing,
 )
-from ordr.bot.tts import Speaker, TtsError, spoken_text
+from ordr.bot.tts import Speaker, spoken_text
 from ordr.contracts import Action, Button, Channel, Incoming
 
 log = logging.getLogger("ordr.bot.pipeline")
@@ -83,6 +88,7 @@ class Pipeline:
         stt: Transcriber | None = None,
         tts: Speaker | None = None,
         clock: OrderClock | None = None,
+        lanes: Lanes | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
@@ -91,10 +97,15 @@ class Pipeline:
         self.stt = stt
         self.tts = tts
         self.clock = clock or clock_for(channel)
+        self.lanes = lanes or lanes_for(channel)
         self._locks: dict[str, asyncio.Lock] = {}
         count_model_rounds(llm)
 
     # ----- entry ------------------------------------------------------------------------
+
+    async def drain(self) -> None:
+        """Wait for voice notes still being made or sent. For tests."""
+        await self.lanes.drain()
 
     async def handle(self, incoming: Incoming) -> None:
         """Handle one verified message. Never raises. Logs one timing line (no text)."""
@@ -276,8 +287,9 @@ class Pipeline:
         self, number: str, text: str, lang: str, note: str | None = None, speak: bool = False
     ) -> None:
         try:
-            with timed("model"):
-                answer = await self.llm.reply(number, text, lang, note)
+            async with showing(self.channel, number, "typing"):
+                with timed("model"):
+                    answer = await self.llm.reply(number, text, lang, note)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
@@ -378,17 +390,17 @@ class Pipeline:
         lang: str = "en",
         speak: bool = False,
     ) -> None:
-        if speak and self.tts is not None:
-            try:
-                with timed("tts"):
-                    audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
-                with timed("send.voice", mark=True):
-                    await self.channel.send_voice(number, audio, mime)
-            except (TtsError, ChannelError) as exc:
-                log.warning("voice note skipped: %s", type(exc).__name__)
+        """Text first, in this person's lane. A voice note follows in the background."""
+        spoken = spoken_text(text, buttons, lang) if speak and self.tts is not None else None
         try:
-            with timed("send.text", mark=True):
-                await self._send(number, text, buttons, lang)
+            await self.lanes.deliver(
+                self.channel,
+                number,
+                lambda: self._send(number, text, buttons, lang),
+                tts=self.tts,
+                spoken=spoken,
+                lang=lang,
+            )
         except ChannelError as exc:
             log.error("reply not sent: %s", exc)
 

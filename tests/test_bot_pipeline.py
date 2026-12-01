@@ -430,23 +430,27 @@ async def test_pipeline_speaks_clarifying_questions_and_errors_for_voice_on_aske
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=llm, tts=tts)
 
     await pipeline.handle(text("milk", PARENT, "vo1"))
-    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    await pipeline.drain()
+    assert [s[0] for s in channel.sent] == ["text", "voice"]  # text first, voice note after
     assert tts.calls == [("Which milk?", "en")]
 
     # Voice-off asker gets text only.
     gate.members[PARENT]["voice"] = False
     await pipeline.handle(text("milk", PARENT, "vo2"))
+    await pipeline.drain()
     assert len(tts.calls) == 1
 
     # TTS failure still sends text.
     gate.members[PARENT]["voice"] = True
     tts.error = TtsError("down")
     await pipeline.handle(text("milk", PARENT, "vo3"))
+    await pipeline.drain()
     assert channel.texts(PARENT)[-1] == "Which milk?"
 
     # Approver never calls TTS.
     tts.error = None
     await pipeline.handle(text("hello", KID, "vo4"))
+    await pipeline.drain()
     assert len(tts.calls) == 2
 
 
@@ -460,12 +464,14 @@ async def test_pipeline_speaks_stale_and_gate_down_errors_for_voice_on_asker(see
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), tts=tts)
 
     await pipeline.handle(press(Action.CONFIRM, PARENT, "ve1"))
-    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    await pipeline.drain()
+    assert [s[0] for s in channel.sent] == ["text", "voice"]
     assert tts.calls == [(texts.BUTTON_STALE["en"], "en")]
 
     gate.ask_error = True
     await pipeline.handle(text("language", PARENT, "ve2"))
-    assert [s[0] for s in channel.sent[-2:]] == ["voice", "text"]
+    await pipeline.drain()
+    assert [s[0] for s in channel.sent[-2:]] == ["text", "voice"]
     assert tts.calls[-1] == (texts.GATE_DOWN["en"], "en")
 
 
@@ -731,5 +737,6 @@ async def test_greeting_reply_is_spoken_for_a_voice_on_asker(seen):
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier(), tts=tts)
 
     await pipeline.handle(text("hi", PARENT, "gv1"))
-    assert [s[0] for s in channel.sent] == ["voice", "text"]
+    await pipeline.drain()
+    assert [s[0] for s in channel.sent] == ["text", "voice"]
     assert tts.calls == [(texts.WELCOME_ASKER["en"], "en")]

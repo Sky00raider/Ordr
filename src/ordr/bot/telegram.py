@@ -35,6 +35,8 @@ POLL_SECONDS = 30
 SEND_TIMEOUT = 15.0
 MAX_TEXT = 4096
 ALLOWED_UPDATES = ["message", "callback_query"]
+CHAT_ACTIONS = frozenset({"typing", "record_voice"})
+ACTION_TIMEOUT = 5.0
 
 
 class Telegram:
@@ -107,6 +109,15 @@ class Telegram:
                 "reply_markup": {"inline_keyboard": keyboard},
             },
             SEND_TIMEOUT,
+        )
+
+    async def send_chat_action(self, number: str, action: str) -> None:
+        """ "typing" or "recording a voice note" under the chat name, for about 5 s or until
+        the next message. Only a hint: the caller ignores failures."""
+        if action not in CHAT_ACTIONS:
+            raise ChannelError("unknown chat action", permanent=True)
+        await self._call(
+            "sendChatAction", {"chat_id": _chat_id(number), "action": action}, ACTION_TIMEOUT
         )
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
