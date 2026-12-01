@@ -38,6 +38,7 @@ from fastapi.responses import JSONResponse
 
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
+    BadMessage,
     ChannelError,
     check_buttons,
     check_list_buttons,
@@ -194,7 +195,7 @@ class Console:
 
     def _put(self, number: str, item: dict[str, Any]) -> None:
         if not _valid_number(number):
-            raise ChannelError("console number must be digits only", permanent=True)
+            raise BadMessage("console number must be digits only")
         box = self._inbox.setdefault(number, deque())
         if len(box) >= MAX_QUEUE:
             raise ChannelError("console inbox is full: is that phone running?")
@@ -206,14 +207,12 @@ class Console:
 
     async def send_text(self, number: str, text: str) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("text is empty or over 4096 characters")
         self._put(number, {"kind": "text", "text": text})
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a button message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a button message body is empty or over 1024 characters")
         check_buttons(buttons, id_bytes=BUTTON_ID_BYTES)
         self._put(
             number,
@@ -228,9 +227,7 @@ class Console:
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
     ) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a list message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a list message body is empty or over 1024 characters")
         check_list_buttons(buttons, id_bytes=BUTTON_ID_BYTES, list_button=list_button)
         self._put(
             number,
@@ -244,13 +241,13 @@ class Console:
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         """The phone shows a `[voice note]` line. The audio itself stays in the bot."""
         if not audio or len(audio) > MAX_AUDIO_BYTES:
-            raise ChannelError("voice note is empty or too large", permanent=True)
+            raise BadMessage("voice note is empty or too large")
         self._put(number, {"kind": "voice", "bytes": len(audio), "audio_type": audio_type})
 
     async def download_audio(
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
     ) -> tuple[bytes, str]:
-        raise ChannelError("console voice notes arrive inline, never by id", permanent=True)
+        raise BadMessage("console voice notes arrive inline, never by id")
 
     async def take(self, number: str, wait: float) -> list[dict[str, Any]]:
         """Everything waiting for `number`, waiting up to `wait` seconds for the first one."""

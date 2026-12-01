@@ -18,6 +18,7 @@ import httpx
 from ordr.bot.channel import (
     TELEGRAM_DATA_BYTES,
     AudioTooLarge,
+    BadMessage,
     ChannelError,
     check_buttons,
     check_list_buttons,
@@ -62,18 +63,22 @@ class Telegram:
             body = {}
         if response.status_code != 200 or not body.get("ok"):
             status = response.status_code
+            if status == 400:
+                # Bad Request: this message (text, buttons, ids) is wrong. 403 (the person
+                # blocked the bot) is about the person and stays held below.
+                raise BadMessage(f"telegram {method} answered {status}")
             permanent = 400 <= status < 500 and status not in (408, 429)
             raise ChannelError(f"telegram {method} answered {status}", permanent=permanent)
         return body.get("result")
 
     async def send_text(self, number: str, text: str) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("telegram text is empty or over 4096 characters")
         await self._call("sendMessage", {"chat_id": _chat_id(number), "text": text}, SEND_TIMEOUT)
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("telegram text is empty or over 4096 characters")
         check_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES)
         keyboard = [
             [{"text": button.label, "callback_data": encode_button(button)} for button in buttons]
@@ -95,11 +100,11 @@ class Telegram:
         press, never reach the gate, never confirm, approve or pay (rule 2). Telegram needs https.
         """
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("telegram text is empty or over 4096 characters")
         if not url.lower().startswith("https://") or any(c.isspace() for c in url):
-            raise ChannelError("a Mini App link must be https", permanent=True)
+            raise BadMessage("a Mini App link must be https")
         if not label:
-            raise ChannelError("a Mini App button needs a label", permanent=True)
+            raise BadMessage("a Mini App button needs a label")
         keyboard = [[{"text": label, "web_app": {"url": url}}]]
         await self._call(
             "sendMessage",
@@ -118,12 +123,12 @@ class Telegram:
         problem report's Report to store, PRD v1.5 s. 9D). The link button has no
         callback_data: pressing it sends us nothing, so it can never be a press (rule 2)."""
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("telegram text is empty or over 4096 characters")
         check_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES)
         if not url.lower().startswith("https://") or any(c.isspace() for c in url):
-            raise ChannelError("a Mini App link must be https", permanent=True)
+            raise BadMessage("a Mini App link must be https")
         if not label:
-            raise ChannelError("a Mini App button needs a label", permanent=True)
+            raise BadMessage("a Mini App button needs a label")
         keyboard = [
             [{"text": button.label, "callback_data": encode_button(button)} for button in buttons],
             [{"text": label, "web_app": {"url": url}}],
@@ -142,7 +147,7 @@ class Telegram:
         """A problem report's photo, by the file_id Telegram gave us (PRD v1.5 s. 9D). Telegram
         sends the same file again: we never download or keep it."""
         if not photo_id or len(photo_id) > 256 or not photo_id.isascii():
-            raise ChannelError("invalid photo id", permanent=True)
+            raise BadMessage("invalid photo id")
         await self._call(
             "sendPhoto", {"chat_id": _chat_id(number), "photo": photo_id}, SEND_TIMEOUT
         )
@@ -151,14 +156,14 @@ class Telegram:
         """ "typing" or "recording a voice note" under the chat name, for about 5 s or until
         the next message. Only a hint: the caller ignores failures."""
         if action not in CHAT_ACTIONS:
-            raise ChannelError("unknown chat action", permanent=True)
+            raise BadMessage("unknown chat action")
         await self._call(
             "sendChatAction", {"chat_id": _chat_id(number), "action": action}, ACTION_TIMEOUT
         )
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         if not audio or len(audio) > MAX_VOICE_BYTES:
-            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+            raise BadMessage("voice audio is empty or over 5 MB")
         mime = (audio_type or "audio/ogg").split(";", 1)[0].strip().lower() or "audio/ogg"
         try:
             response = await self._client.post(
@@ -182,7 +187,7 @@ class Telegram:
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
     ) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("telegram text is empty or over 4096 characters")
         check_list_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES, list_button=list_button)
         keyboard = [
             [{"text": button.label, "callback_data": encode_button(button)}] for button in buttons
@@ -202,7 +207,7 @@ class Telegram:
     ) -> tuple[bytes, str]:
         """Fetch a voice note from Telegram via getFile, capped at `max_bytes`."""
         if not media_id:
-            raise ChannelError("invalid file id", permanent=True)
+            raise BadMessage("invalid file id")
         result = await self._call("getFile", {"file_id": media_id}, SEND_TIMEOUT)
         file_path = result.get("file_path") if isinstance(result, dict) else None
         if (
@@ -318,7 +323,7 @@ def _chat_id(number: str) -> int:
     try:
         return int(number)
     except ValueError:
-        raise ChannelError("telegram number is not a chat id", permanent=True) from None
+        raise BadMessage("telegram number is not a chat id") from None
 
 
 def _private_user(chat: Any, sender: Any) -> str | None:

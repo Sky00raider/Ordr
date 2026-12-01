@@ -21,6 +21,7 @@ import httpx
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
     AudioTooLarge,
+    BadMessage,
     ChannelError,
     check_buttons,
     check_list_buttons,
@@ -143,16 +144,14 @@ class Meta:
 
     async def send_text(self, number: str, text: str) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("whatsapp text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("whatsapp text is empty or over 4096 characters")
         await self._send(
             {"to": number, "type": "text", "text": {"body": text, "preview_url": False}}
         )
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a button message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a button message body is empty or over 1024 characters")
         check_buttons(buttons, id_bytes=BUTTON_ID_BYTES)
         await self._send(
             {
@@ -176,7 +175,7 @@ class Meta:
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         if not audio or len(audio) > MAX_VOICE_BYTES:
-            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+            raise BadMessage("voice audio is empty or over 5 MB")
         mime = (audio_type or "audio/ogg").split(";", 1)[0].strip().lower() or "audio/ogg"
         media_id = await self._upload(audio, mime, "voice.ogg")
         await self._send({"to": number, "type": "audio", "audio": {"id": media_id, "voice": True}})
@@ -217,9 +216,7 @@ class Meta:
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
     ) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a list message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a list message body is empty or over 1024 characters")
         check_list_buttons(buttons, id_bytes=LIST_ID_BYTES, list_button=list_button)
         await self._send(
             {
@@ -255,7 +252,7 @@ class Meta:
             or not media_id.isascii()
             or not all(c.isalnum() or c in "-_" for c in media_id)
         ):
-            raise ChannelError("invalid media id", permanent=True)
+            raise BadMessage("invalid media id")
         try:
             meta_resp = await self._client.get(
                 f"{GRAPH}/{media_id}",

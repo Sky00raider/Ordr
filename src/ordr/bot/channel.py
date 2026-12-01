@@ -24,6 +24,17 @@ class ChannelError(Exception):
         self.permanent = permanent
 
 
+class BadMessage(ChannelError):
+    """This message itself can never be sent as it is (too long, a bad button, a bad id).
+
+    Different from a person who cannot be reached right now (a closed 24 h window, a phone
+    not yet joined, a blocked bot): those are held and sent once the person writes again.
+    A bad message is skipped, so it does not hold up everything after it for that person."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, permanent=True)
+
+
 class AudioTooLarge(ChannelError):
     """Voice note exceeds the size cap."""
 
@@ -73,15 +84,15 @@ def decode_button(data: str) -> Pressed | None:
 def check_buttons(buttons: list[Button], *, id_bytes: int) -> None:
     """Refuse buttons the channel cannot show as given. Nothing is cut short."""
     if not 1 <= len(buttons) <= MAX_BUTTONS:
-        raise ChannelError("a message needs 1 to 3 buttons", permanent=True)
+        raise BadMessage("a message needs 1 to 3 buttons")
     labels = [button.label for button in buttons]
     if len(set(labels)) != len(labels):
-        raise ChannelError("button labels must differ", permanent=True)
+        raise BadMessage("button labels must differ")
     for button in buttons:
         if not 1 <= label_units(button.label) <= MAX_LABEL:
-            raise ChannelError("a button label is empty or over 20 characters", permanent=True)
+            raise BadMessage("a button label is empty or over 20 characters")
         if len(encode_button(button).encode("utf-8")) > id_bytes:
-            raise ChannelError("a button id is too long", permanent=True)
+            raise BadMessage("a button id is too long")
 
 
 def check_list_buttons(
@@ -89,17 +100,17 @@ def check_list_buttons(
 ) -> None:
     """Refuse list rows the channel cannot show as given."""
     if not 1 <= len(buttons) <= MAX_LIST_ROWS:
-        raise ChannelError("a list needs 1 to 10 rows", permanent=True)
+        raise BadMessage("a list needs 1 to 10 rows")
     if not 1 <= label_units(list_button) <= MAX_LIST_BUTTON:
-        raise ChannelError("list button label is empty or over 20 characters", permanent=True)
+        raise BadMessage("list button label is empty or over 20 characters")
     labels = [button.label for button in buttons]
     if len(set(labels)) != len(labels):
-        raise ChannelError("list row labels must differ", permanent=True)
+        raise BadMessage("list row labels must differ")
     for button in buttons:
         if not 1 <= label_units(button.label) <= MAX_LIST_TITLE:
-            raise ChannelError("a list row title is empty or over 24 characters", permanent=True)
+            raise BadMessage("a list row title is empty or over 24 characters")
         if len(encode_button(button).encode("utf-8")) > id_bytes:
-            raise ChannelError("a list row id is too long", permanent=True)
+            raise BadMessage("a list row id is too long")
 
 
 def needs_list(buttons: list[Button]) -> bool:
