@@ -8,11 +8,11 @@
 - **Archetype:** fintech (python, javascript, css, html)
 
 **Recent verified changes:**
+- `whack`: update feature (`95619d3`, 2026-12-02)
+- `scribble`: update documentation in notes (`2374793`, 2026-12-01)
+- `scribble`: update README from repo facts & commits (`42cfad2`, 2026-12-01)
 - `whack`: update feature (`4667a7f`, 2026-12-01)
 - `scribble`: update README from repo facts & commits (`13696f7`, 2026-12-01)
-- `whack`: update feature (`567f81b`, 2026-12-01)
-- `whack`: update feature (`31aa079`, 2026-12-01)
-- `scribble`: update README from repo facts & commits (`202a74e`, 2026-12-01)
 <!-- strata:section:overview:end -->
 
 <!-- strata:section:quickstart:start -->
@@ -69,8 +69,6 @@ Environment settings verified: `SERVER_KEY`, `INTERNAL_TOKEN`, `DB_PATH`, `POLIC
 - `unbreak`: archetype matches whole words; README keeps its line endings on Windows (`0c14377`, 2026-12-01)
 - `unbreak`: strata audit gives an honest score on Ordr (python -m modules, removal-only blame, min commits, Ordr config) (`5e31a4f`, 2026-12-01)
 - `unbreak`: hook shim uses forward slashes on every OS; e2e hook test runs interactive under CI (`4abad9f`, 2026-12-01)
-- `unbreak`: let plain pytest import examples (Strata CI) (`7dc155e`, 2026-12-01)
-- `unbreak`: commit-msg never blocks on its own crash, scans secrets before config; run Strata tests in root CI (`eb1788d`, 2026-12-01)
 <!-- strata:section:security:end -->
 
 <!-- strata:section:configuration:start -->
