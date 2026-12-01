@@ -20,6 +20,18 @@ log = logging.getLogger("ordr.bot.outbox")
 
 INTERVAL = 0.5
 MAX_BACKOFF = 10.0
+# "Open in store" messages. On a channel with Mini Apps (Telegram) they also get a button that
+# opens STORE_APP_URL. That button is a link: it has no callback, so it can never be a press.
+WEB_APP_KINDS = frozenset({"handoff_ready", "handoff_differs"})
+
+
+def web_app_url(url: str) -> str | None:
+    """STORE_APP_URL if a Mini App can open it (https, no spaces), else None."""
+    if not url.lower().startswith("https://") or len(url) <= len("https://"):
+        return None
+    if any(c.isspace() for c in url):
+        return None
+    return url
 
 
 def _buttons(row: dict[str, Any]) -> list[Button]:
@@ -42,12 +54,29 @@ class Outbox:
         *,
         interval: float = INTERVAL,
         tts: Speaker | None = None,
+        store_app_url: str = "",
     ) -> None:
         self.gate = gate
         self.channel = channel
         self.interval = interval
         self.tts = tts
+        self.store_app_url = web_app_url(store_app_url.strip())
         self._failures = 0
+
+    async def _send_with_store_button(self, number: str, text: str, lang: str) -> bool:
+        """Telegram only: the text with a Mini App button. False if not sent this way."""
+        send = getattr(self.channel, "send_web_app_link", None)
+        if self.store_app_url is None or send is None:
+            return False
+        try:
+            await send(number, text, texts.pick(texts.OPEN_STORE, lang), self.store_app_url)
+        except ChannelError as exc:
+            if not exc.permanent:
+                raise
+            # Telegram refused the button (say, its URL). The link is in the text: send that
+            log.warning("store button refused, sending the link as text: %s", exc)
+            return False
+        return True
 
     async def send_row(self, row: dict[str, Any]) -> None:
         """Send one row. Raises ChannelError (or ValueError/KeyError/TypeError for a bad row)."""
@@ -68,7 +97,10 @@ class Outbox:
             )
         elif buttons:
             await self.channel.send_buttons(number, text, buttons)
-        else:
+        elif not (
+            row.get("kind") in WEB_APP_KINDS
+            and await self._send_with_store_button(number, text, str(row.get("lang") or "en"))
+        ):
             await self.channel.send_text(number, text)
 
     async def tick(self) -> bool:

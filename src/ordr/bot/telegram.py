@@ -86,6 +86,29 @@ class Telegram:
             SEND_TIMEOUT,
         )
 
+    async def send_web_app_link(self, number: str, text: str, label: str, url: str) -> None:
+        """The text with one Mini App button that opens `url` inside Telegram.
+
+        The button has no callback_data, so pressing it sends us nothing: it can never be a
+        press, never reach the gate, never confirm, approve or pay (rule 2). Telegram needs https.
+        """
+        if not text or len(text) > MAX_TEXT:
+            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+        if not url.lower().startswith("https://") or any(c.isspace() for c in url):
+            raise ChannelError("a Mini App link must be https", permanent=True)
+        if not label:
+            raise ChannelError("a Mini App button needs a label", permanent=True)
+        keyboard = [[{"text": label, "web_app": {"url": url}}]]
+        await self._call(
+            "sendMessage",
+            {
+                "chat_id": _chat_id(number),
+                "text": text,
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+            SEND_TIMEOUT,
+        )
+
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         if not audio or len(audio) > MAX_VOICE_BYTES:
             raise ChannelError("voice audio is empty or over 5 MB", permanent=True)

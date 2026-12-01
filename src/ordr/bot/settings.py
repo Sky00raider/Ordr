@@ -44,6 +44,9 @@ class BotSettings(BaseSettings):
     # The tunnel's https address. Vonage fetches voice notes from <it>/vonage/media/...
     # Optional: without it voice notes are skipped and text still goes
     bot_public_url: str = ""
+    # The store app's cart page, the same STORE_APP_URL the gate uses. On Telegram, an https one
+    # also becomes a Mini App button under "Open in store" messages. A link only, never a press
+    store_app_url: str = ""
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
