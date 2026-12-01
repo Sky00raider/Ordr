@@ -88,7 +88,9 @@ Rough estimate, not measured: one order is about 4 model calls, 12k tokens in an
 | `claude-opus-5-5` (default) | $4 / $20 | About $0.08 |
 | `claude-haiku-5-5` | $0.10 / $0.50 (prompts up to 100k tokens) | About $0.002 |
 
-Start with Opus. Switching to Haiku is a team decision, after both are run on Farzin's test set. Gemini's free tier is not recommended: users report about 20 requests a day on Flash, which is about 5 orders.
+Start with Opus. Switching to Haiku is a team decision, after both are run on Farzin's test set. Gemini's free tier is not recommended: users report about 20 requests a day on Flash, which is about 5 orders (an old report, not rechecked).
+
+**Backup model:** with `GEMINI_API_KEY` set, a failed Claude call goes to Gemini (`GEMINI_MODEL`) through `generateContent` (`src/ordr/bot/gemini.py`). The loop, tools and checks are the same. Gemini has no strict tool mode, so only the bot's and the gate's own input checks apply. Not yet run on Farzin's test set.
 
 Sarvam gives Rs 100 of free credits per verified user, enough for a demo. Simple speech-to-text calls take up to 30 s of audio.
 

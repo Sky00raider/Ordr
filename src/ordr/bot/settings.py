@@ -50,6 +50,9 @@ class BotSettings(BaseSettings):
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
+    # Backup model, used only when the Claude call fails. Empty key: no backup
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.8-flash"
     # Speech: elevenlabs (default) or sarvam. If the chosen one has no key, the other is used.
     stt_provider: str = "elevenlabs"
     tts_provider: str = "elevenlabs"
@@ -79,6 +82,8 @@ def needed_keys(settings: BotSettings) -> dict[str, str]:
         "ANTHROPIC_API_KEY": settings.anthropic_api_key,
         "LLM_MODEL": settings.llm_model,
     }
+    if settings.gemini_api_key.strip():
+        needed["GEMINI_MODEL"] = settings.gemini_model
     if settings.channel == "meta":
         needed |= {
             "META_TOKEN": settings.meta_token,

@@ -111,6 +111,8 @@ python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Niranjan" \
 
 The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working. `CHANNEL=console` is for development on one laptop, with no provider.
 
+`GEMINI_API_KEY` is optional. With it, a Claude call that fails (API error, no credit, no answer in 20 s) goes to Gemini (`GEMINI_MODEL`, default `gemini-3.8-flash`), and the bot skips Claude for the next 60 s. The bot log says `claude failed (...); using gemini`. A Claude refusal does not go to Gemini. `ANTHROPIC_API_KEY` is still required. On Google's free tier, what is sent (the asker's words, item names) is used to improve Google's products.
+
 ### Telegram (no public URL)
 
 1. In Telegram, talk to `@BotFather`, send `/newbot`, copy the token into `TELEGRAM_BOT_TOKEN`.
