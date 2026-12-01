@@ -43,9 +43,29 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | P1 | Fixed tunnel URL (named Cloudflare tunnel or ngrok static domain) | Joel | Quick tunnels change URL on restart |
 | P1 | Team Anthropic API key with a spending limit, plus a backup key | Niranjan | The borrowed key can run out mid-demo |
 | P2 | Meta adapter also parses template button replies (`button.payload`), and the outbox handles the 24 h window error by telling the asker | Arya | Needed for real use after 24 h |
-| P2 | Tag the 24 Nov submission commit as `v0.1-round1` so judges can see what was built when | Niranjan | Honest about pre-built work |
+| P2 | ~~Tag the 24 Nov submission commit as `v0.1-round1`~~ Dropped: submission and pitch are over | Niranjan | |
 
 **Not doing, and the answer if asked:** filling the cart only after Confirm (a big redesign; roadmap). Store-added Rs 0 freebies (Ordr blocks any cart change by design). Real vendor UPI links and OAuth (vendor pages are the vendor's, not Ordr's; live access pending). Model aborting after approval (already impossible: `abort_order` stops at `HANDOFF_WARNED`).
+
+## Build day (1 to 2 Dec): status and roles
+
+**Channels.** Meta WhatsApp is blocked (appeal pending, about 24 h). **Telegram** is for all testing and the demo backup. **Vonage** (WhatsApp sandbox, 100 messages a month, 1 per second) is the hoped-for final demo channel once voice notes work on it; never test on it casually. If Meta approves us, Meta becomes the demo channel. Each person makes their own Telegram bot with @BotFather (one bot can only be read by one laptop).
+
+**Done since 30 Nov:** store app and 42-item catalogue (Joel), voice out and tap choices (Arya), onboarding fixes (Farzin), ElevenLabs as default speech provider with Sarvam fallback (#42), home page and judge screen allowed (#43).
+
+| Who | Task | Status |
+|---|---|---|
+| Niranjan | ElevenLabs key and voice IDs, one real TTS call to check OGG output | In progress |
+| Niranjan | One-command start and reset: `python -m ordr.start [--reset]` | In progress |
+| Niranjan | Home page (8008, may be tunnelled) and judge screen (8007, local only). PRD section 9A | In progress |
+| Niranjan | One tap when asker = approver (Phase 2), team Anthropic key with a spending limit, all merges | To do |
+| Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | To do |
+| Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
+| Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku vs current model | To do |
+| Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |
+| Farzin | 20+ voice notes with consent and `expected.json` (Drive, never git), Kannada wording check, demo script (`docs/demo-script.md`) | To do |
+
+**Rules today:** pull main first, one branch and PR per task, never push to main, only Niranjan merges. Every change to scope or decisions goes into `docs/PRD-v1.5-changes.md` in the same PR.
 
 ## How we work
 - **One pull request per row.** Small, reviewed and merged the same day. Niranjan reviews Arya's and Joel's. Arya reviews Niranjan's.
