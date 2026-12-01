@@ -36,6 +36,9 @@ RECENT_ACK_SECONDS = 300.0
 # "Open in store" messages. On a channel with Mini Apps (Telegram) they also get a button that
 # opens STORE_APP_URL. That button is a link: it has no callback, so it can never be a press.
 WEB_APP_KINDS = frozenset({"handoff_ready", "handoff_differs"})
+# Rows whose gate-written `link` (the store's payment page, PRD v1.5 s. 9B) becomes a Mini App
+# button next to their buttons. Elsewhere the link stays in the text and the buttons go as usual.
+LINK_KINDS = frozenset({"payment"})
 
 
 def web_app_url(url: str) -> str | None:
@@ -101,6 +104,28 @@ class Outbox:
             return False
         return True
 
+    async def _send_with_link(
+        self, row: dict[str, Any], number: str, text: str, buttons: list[Button]
+    ) -> bool:
+        """Telegram only: the payment message with its Pay link as a Mini App button next to
+        Don't pay. False if not sent this way (then the link is only in the text)."""
+        link = row.get("link")
+        send = getattr(self.channel, "send_buttons_with_link", None)
+        if row.get("kind") not in LINK_KINDS or not isinstance(link, dict) or send is None:
+            return False
+        url = web_app_url(str(link.get("url") or "").strip())
+        label = link.get("label")
+        if url is None or not isinstance(label, str) or not label:
+            return False
+        try:
+            await send(number, text, buttons, label, url)
+        except ChannelError as exc:
+            if not exc.permanent:
+                raise
+            log.warning("pay button refused, sending the link as text: %s", exc)
+            return False
+        return True
+
     async def send_row(self, row: dict[str, Any]) -> None:
         """Send one row's text in its person's lane and wait for it. Its voice note (if any)
         follows in the background. Raises ChannelError (or ValueError/KeyError/TypeError for
@@ -130,7 +155,8 @@ class Outbox:
                 number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
             )
         elif buttons:
-            await self.channel.send_buttons(number, text, buttons)
+            if not await self._send_with_link(row, number, text, buttons):
+                await self.channel.send_buttons(number, text, buttons)
         elif not (
             row.get("kind") in WEB_APP_KINDS
             and await self._send_with_store_button(number, text, str(row.get("lang") or "en"))

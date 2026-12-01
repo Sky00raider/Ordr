@@ -14,6 +14,7 @@ Money is whole paise inside. Rupee values appear only in responses, as the docs 
 import itertools
 import math
 import re
+import secrets
 import threading
 import time
 from collections.abc import Callable
@@ -92,6 +93,12 @@ class DemoStore:
     ) -> None:
         self.clock = clock
         self.stage_seconds = stage_seconds
+        # The payment page's https origin (from STORE_APP_URL), for bridgeUrl. Empty: a
+        # placeholder bridgeUrl and the payment is made in the chat (simulated UPI PIN).
+        self.pay_base = ""
+        # True in Razorpay test mode: only a verified Razorpay payment marks an order paid, so
+        # the simulated PIN (`pay`) is refused (PRD v1.5 s. 9B).
+        self.razorpay_only = False
         self._lock = threading.RLock()
         self.reset()
 
@@ -453,11 +460,13 @@ class DemoStore:
             n = next(self._ids)
             order = {
                 "order_id": f"IM-{n}",
-                "paas_id": f"paas{n}",
+                # Random: the payment page is /pay/<paasId>, so it must not be guessable.
+                "paas_id": f"paas{secrets.token_hex(8)}",
                 "transaction_id": f"txn{n}",
                 "status": "PENDING_PAYMENT" if method == "UPI" else "CONFIRMED",
                 "payment_status": "PENDING" if method == "UPI" else "COD",
                 "payment_method": method,
+                "razorpay_order_id": None,  # made by the payment page in Razorpay mode
                 "created_at": now,
                 "updated_at": now,
                 # Delivery stages count from here. A Cash order is confirmed when placed.
@@ -487,7 +496,8 @@ class DemoStore:
                     f"upi://pay?pa=demo@upi&pn=Demo%20Store&am={money(to_pay)}"
                     f"&tr={order['transaction_id']}&cu=INR"
                 ),
-                "bridgeUrl": f"https://demo-store.invalid/pay/{order['paas_id']}",
+                "bridgeUrl": f"{self.pay_base or 'https://demo-store.invalid'}"
+                f"/pay/{order['paas_id']}",
                 "isQrFlow": bool(generate_upi_qr),
                 "pollingIntervalInMs": 3000,
                 "maxTimeToPollForInMs": UNPAID_EXPIRY_S * 1000,
@@ -525,17 +535,85 @@ class DemoStore:
                 data["confirmed"] = True
             return data
 
+    def _pending(self, paas_id: str) -> dict:
+        order = self._order_by_paas(paas_id)
+        if order["status"] != "PENDING_PAYMENT" or order["payment_status"] != "PENDING":
+            raise StoreError("Payment is not pending (already paid, expired or not UPI)")
+        return order
+
+    def _mark_paid(self, order: dict) -> dict:
+        order["payment_status"] = "SUCCESS"
+        order["updated_at"] = self.clock()
+        return {"paasId": order["paas_id"], "orderId": order["order_id"], "status": "SUCCESS"}
+
     def pay(self, paas_id: str) -> dict:
-        """Simulated UPI PIN. Marks the payment SUCCESS. The order stays PENDING_PAYMENT
-        until confirm_order. Not an MCP tool: only the demo route calls this."""
+        """Simulated UPI PIN (the chat's demo route and the payment page without keys). Marks
+        the payment SUCCESS. The order stays PENDING_PAYMENT until confirm_order. Not an MCP
+        tool. Refused in Razorpay mode."""
+        with self._lock:
+            self._expire()
+            if self.razorpay_only:
+                raise StoreError("Pay on the store's payment page (Razorpay test mode)")
+            return self._mark_paid(self._pending(paas_id))
+
+    # ----- payment page (PRD v1.5 s. 9B) ------------------------------------------------
+    # Amount, items and order id always come from the store order, never from the page.
+
+    def pay_view(self, paas_id: str) -> dict:
+        """What the payment page shows. Raises StoreError for an unknown paasId."""
         with self._lock:
             self._expire()
             order = self._order_by_paas(paas_id)
-            if order["status"] != "PENDING_PAYMENT" or order["payment_status"] != "PENDING":
-                raise StoreError("Payment is not pending (already paid, expired or not UPI)")
-            order["payment_status"] = "SUCCESS"
-            order["updated_at"] = self.clock()
-            return {"paasId": paas_id, "orderId": order["order_id"], "status": "SUCCESS"}
+            if order["payment_method"] != "UPI":
+                raise StoreError(f"Unknown paasId {paas_id!r}")
+            left = UNPAID_EXPIRY_S - (self.clock() - order["created_at"])
+            return {
+                "paas_id": paas_id,
+                "order_id": order["order_id"],
+                "payment_status": order["payment_status"],
+                "order_status": order["status"],
+                "total_paise": order["total"],
+                "item_total_paise": order["item_total"],
+                "fees": [{"label": k, "paise": v} for k, v in order["fees"].items()],
+                "lines": [
+                    {"name": ln["itemName"], "pack": ln["itemVariant"], "qty": ln["quantity"]}
+                    for ln in order["lines"]
+                ],
+                "seconds_left": max(0, math.floor(left))
+                if order["payment_status"] == "PENDING"
+                else 0,
+            }
+
+    def razorpay_target(self, paas_id: str) -> tuple[str, int, str | None]:
+        """(store order id, amount in paise, Razorpay order id or None) for a pending payment."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            return order["order_id"], order["total"], order["razorpay_order_id"]
+
+    def attach_razorpay_order(self, paas_id: str, amount_paise: int, rzp_order_id: str) -> str:
+        """Keep the Razorpay order made for this payment. The first one wins: a second page
+        load that raced this one gets the same id. Refused if the amount is not the store's."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            if amount_paise != order["total"]:
+                raise StoreError("Razorpay order amount is not the store's total")
+            if order["razorpay_order_id"] is None:
+                order["razorpay_order_id"] = rzp_order_id
+            return order["razorpay_order_id"]
+
+    def pay_razorpay(self, paas_id: str, rzp_order_id: str, amount_paise: int) -> dict:
+        """Mark paid after the page verified a Razorpay payment for `rzp_order_id` and
+        `amount_paise`. Checked again here, under the lock, against the store order."""
+        with self._lock:
+            self._expire()
+            order = self._pending(paas_id)
+            if order["razorpay_order_id"] is None or order["razorpay_order_id"] != rzp_order_id:
+                raise StoreError("Razorpay order does not match this payment")
+            if amount_paise != order["total"]:
+                raise StoreError("Paid amount is not the store's total")
+            return self._mark_paid(order)
 
     def confirm_order(self, order_id: str, paas_id: str, transaction_id: str | None = None) -> dict:
         """Completes an order, but only if its payment is SUCCESS. Otherwise result "failed"

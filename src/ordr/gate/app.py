@@ -272,6 +272,12 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "speak": message.speak and bool(row["voice"]),
                     # An "Added" read-back speaks only that line (the text has the full list).
                     **({"spoken": message.spoken} if message.spoken else {}),
+                    # The payment page's Pay link (PRD v1.5 s. 9B). A link, never a press.
+                    **(
+                        {"link": {"label": message.link[0], "url": message.link[1]}}
+                        if message.link
+                        else {}
+                    ),
                     "lang": lang,
                     "buttons": [
                         {"action": action.value, "ref": ref, "label": text}

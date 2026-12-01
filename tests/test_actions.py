@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import json
+import re
 from datetime import timedelta
 
 import httpx
@@ -177,7 +178,8 @@ async def test_happy_path_to_paid(w):
     assert w.attempts == len(w.placed) == 1
     row = w.row(mandate_id)
     assert row["state"] == "PLACED_PENDING_PAYMENT"
-    assert row["order_id"] == "IM-100001" and row["paas_id"] == "paas100001"
+    assert row["order_id"] == "IM-100001" and row["paas_id"] == STORE.orders[0]["paas_id"]
+    assert re.fullmatch(r"paas[0-9a-f]{16}", row["paas_id"])  # random: the page URL is unguessable
     [payment] = w.outbox("payment")
     assert payment["to"] == "kid" and payment["total_paise"] == 34500
     assert payment["buttons"] == ["pay", "dont_pay"]
@@ -1122,7 +1124,7 @@ async def test_an_ignored_payment_does_not_block_the_next_order(w):
 
 async def test_the_sweep_completes_a_payment_that_succeeded(w):
     mandate_id = await w.waiting_for_payment()
-    STORE.pay("paas100001")  # the gate died before it saw this
+    STORE.pay(STORE.orders[0]["paas_id"])  # the gate died before it saw this
     w.now[0] += timedelta(minutes=6)
     await w.actions.sweep_payments()
     assert w.state(mandate_id) is State.PAID

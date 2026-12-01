@@ -88,6 +88,41 @@ class Telegram:
             SEND_TIMEOUT,
         )
 
+    async def send_buttons_with_link(
+        self, number: str, text: str, buttons: list[Button], label: str, url: str
+    ) -> None:
+        """The text with a Mini App button that opens `url` (the store's payment page, PRD v1.5
+        s. 9B) first, then the usual callback buttons, in one row.
+
+        The Mini App button has no callback_data, so it can never be a press (rule 2). Only the
+        other buttons come back, through the usual checks. Telegram needs https.
+        """
+        if not text or len(text) > MAX_TEXT:
+            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+        if not url.lower().startswith("https://") or any(c.isspace() for c in url):
+            raise ChannelError("a Mini App link must be https", permanent=True)
+        if not label:
+            raise ChannelError("a Mini App button needs a label", permanent=True)
+        check_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES)
+        keyboard = [
+            [
+                {"text": label, "web_app": {"url": url}},
+                *(
+                    {"text": button.label, "callback_data": encode_button(button)}
+                    for button in buttons
+                ),
+            ]
+        ]
+        await self._call(
+            "sendMessage",
+            {
+                "chat_id": _chat_id(number),
+                "text": text,
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+            SEND_TIMEOUT,
+        )
+
     async def send_web_app_link(self, number: str, text: str, label: str, url: str) -> None:
         """The text with one Mini App button that opens `url` inside Telegram.
 

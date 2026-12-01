@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pay: __NAME__</title>
+<meta name="theme-color" content="#1b7f5c">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<style>
+:root { --green:#1b7f5c; --deep:#0f3d2e; --cream:#f6f4ee; --surface:#fff; --sunk:#efece4;
+  --ink:#1f2a24; --muted:#66736b; --line:#e6e1d5; --amber:#a15c00; --red:#b3261e;
+  --r:16px; color-scheme:light; }
+@media (prefers-color-scheme: dark) {
+  :root { --cream:#0e1411; --surface:#18211c; --sunk:#121a16; --ink:#e7eee9; --muted:#9aa9a0;
+    --line:#26312b; --deep:#0b2a20; color-scheme:dark; }
+}
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+html, body { background:var(--sunk); }
+body { margin:0; color:var(--ink);
+  font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric:tabular-nums; }
+.app { max-width:480px; margin:0 auto; min-height:100vh; background:var(--cream);
+  padding:0 0 32px; }
+.banner { background:var(--deep); color:#dcebe3; font-size:11.5px; line-height:1.35;
+  padding:7px 16px; padding-top:calc(7px + env(safe-area-inset-top)); text-align:center; }
+header { padding:18px 16px 6px; }
+header h1 { margin:0; font-size:20px; }
+.mode { margin:10px 16px 0; padding:8px 12px; border-radius:12px; font-size:13px;
+  font-weight:600; background:#fff4e0; color:var(--amber); border:1px solid #f2dcb3; }
+@media (prefers-color-scheme: dark) { .mode { background:#2a2010; border-color:#4a3a1c; } }
+.card { margin:12px 16px 0; padding:14px 16px; background:var(--surface); border-radius:var(--r);
+  border:1px solid var(--line); }
+.row { display:flex; justify-content:space-between; gap:12px; padding:3px 0; }
+.row .name { min-width:0; overflow-wrap:anywhere; }
+.muted { color:var(--muted); }
+.total { font-size:20px; font-weight:800; border-top:1px solid var(--line); margin-top:8px;
+  padding-top:10px; }
+fieldset { border:0; margin:0; padding:0; }
+legend { font-weight:700; margin-bottom:8px; padding:0; }
+.methods { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.methods label { display:flex; align-items:center; gap:8px; padding:12px; border-radius:12px;
+  border:1px solid var(--line); background:var(--sunk); cursor:pointer; }
+.methods input { accent-color:var(--green); }
+.pin { margin-top:14px; display:flex; flex-direction:column; gap:6px; }
+.pin input { font:inherit; font-size:22px; letter-spacing:.3em; padding:10px 12px;
+  border-radius:12px; border:1px solid var(--line); background:var(--surface); color:var(--ink);
+  width:100%; }
+button.pay { display:block; width:calc(100% - 32px); margin:16px 16px 0; padding:15px;
+  border:0; border-radius:14px; background:var(--green); color:#fff; font:inherit;
+  font-size:17px; font-weight:700; cursor:pointer; }
+button.pay:disabled { opacity:.5; cursor:default; }
+.msg { margin:14px 16px 0; padding:12px 14px; border-radius:12px; font-weight:600; }
+.msg.ok { background:#e3f4ec; color:#11613f; }
+.msg.bad { background:#fbe7e5; color:var(--red); }
+@media (prefers-color-scheme: dark) {
+  .msg.ok { background:#123526; color:#9be0bf; } .msg.bad { background:#3a1715; color:#ffb4a8; }
+}
+[hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="banner">__BANNER__</div>
+  <header>
+    <h1>__NAME__</h1>
+    <div class="muted" id="order-line">Loading the order…</div>
+  </header>
+  <div class="mode" id="mode">__MODE__</div>
+
+  <div class="card" id="bill" hidden>
+    <div id="lines"></div>
+    <div id="fees"></div>
+    <div class="row total"><span>To pay</span><span id="total"></span></div>
+  </div>
+
+  <div class="card" id="sim" hidden>
+    <fieldset>
+      <legend>Pay with</legend>
+      <div class="methods">
+        <label><input type="radio" name="method" value="gpay" checked> GPay</label>
+        <label><input type="radio" name="method" value="phonepe"> PhonePe</label>
+        <label><input type="radio" name="method" value="paytm"> Paytm</label>
+        <label><input type="radio" name="method" value="card"> Card</label>
+      </div>
+    </fieldset>
+    <label class="pin">
+      <span id="pin-label">UPI PIN (any 4 to 6 digits)</span>
+      <input id="pin" type="password" inputmode="numeric" autocomplete="off"
+        maxlength="6" pattern="[0-9]*">
+    </label>
+  </div>
+
+  <button class="pay" id="pay" hidden disabled></button>
+  <div class="msg" id="msg" hidden></div>
+</div>
+<script>
+'use strict';
+const PAAS = __PAAS__;
+const $ = (id) => document.getElementById(id);
+const rs = (paise) => '₹' + (paise / 100).toLocaleString('en-IN',
+  {minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2});
+let view = null;
+let busy = false;
+
+function say(text, ok) {
+  const m = $('msg');
+  m.textContent = text;
+  m.className = 'msg ' + (ok ? 'ok' : 'bad');
+  m.hidden = false;
+}
+
+function row(left, right, cls) {
+  const d = document.createElement('div');
+  d.className = 'row' + (cls ? ' ' + cls : '');
+  const a = document.createElement('span'); a.className = 'name'; a.textContent = left;
+  const b = document.createElement('span'); b.textContent = right;
+  d.append(a, b);
+  return d;
+}
+
+function done(text) {
+  $('pay').hidden = true;
+  $('sim').hidden = true;
+  say(text, true);
+  const app = window.Telegram && window.Telegram.WebApp;
+  if (app) setTimeout(() => app.close(), 2500);
+}
+
+async function post(path, body) {
+  const r = await fetch('/api/pay/' + encodeURIComponent(PAAS) + path, {
+    method: 'POST', cache: 'no-store',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  let data = {};
+  try { data = await r.json(); } catch (e) { /* not JSON */ }
+  return {ok: r.ok && data.ok === true, data};
+}
+
+function show(v) {
+  view = v;
+  $('order-line').textContent = 'Order ' + v.order_id;
+  const lines = $('lines'); lines.replaceChildren();
+  for (const ln of v.lines) lines.append(row(ln.qty + ' × ' + ln.name + ' (' + ln.pack + ')', ''));
+  const fees = $('fees'); fees.replaceChildren();
+  fees.append(row('Items', rs(v.item_total_paise), 'muted'));
+  for (const f of v.fees) fees.append(row(f.label, rs(f.paise), 'muted'));
+  $('total').textContent = rs(v.total_paise);
+  $('bill').hidden = false;
+  if (v.payment_status === 'SUCCESS') return done('Paid. Ordr sends the receipt in the chat.');
+  if (v.payment_status !== 'PENDING') {
+    $('pay').hidden = true;
+    return say('This payment is closed. Nothing was paid.', false);
+  }
+  const pay = $('pay');
+  pay.textContent = 'Pay ' + rs(v.total_paise);
+  pay.hidden = false;
+  if (v.mode === 'razorpay') {
+    if (!v.razorpay) return say(v.error || 'Razorpay is not answering. Try again.', false);
+    pay.disabled = false;
+  } else {
+    $('sim').hidden = false;
+    pay.disabled = false;
+  }
+}
+
+async function load() {
+  let r;
+  try { r = await fetch('/api/pay/' + encodeURIComponent(PAAS), {cache: 'no-store'}); }
+  catch (e) { return say('The store is not answering. Try again.', false); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) return say(data.error || 'Unknown payment.', false);
+  show(data);
+}
+
+document.querySelectorAll('input[name=method]').forEach((el) => el.addEventListener('change',
+  () => { $('pin-label').textContent = el.value === 'card' && el.checked
+    ? 'Card OTP (any 4 to 6 digits)' : 'UPI PIN (any 4 to 6 digits)'; }));
+
+$('pay').addEventListener('click', async () => {
+  if (busy || !view) return;
+  if (view.mode === 'razorpay') return openRazorpay();
+  const pin = $('pin').value.trim();
+  if (!/^[0-9]{4,6}$/.test(pin)) return say('Enter any 4 to 6 digits.', false);
+  const method = document.querySelector('input[name=method]:checked').value;
+  busy = true; $('pay').disabled = true;
+  try {
+    const r = await post('/simulate', {method, pin});
+    if (r.ok) done('Paid (simulated). Ordr sends the receipt in the chat.');
+    else { say(r.data.error || 'Not paid.', false); $('pay').disabled = false; }
+  } catch (e) { say('The store is not answering. Not paid.', false); $('pay').disabled = false; }
+  busy = false;
+});
+
+function openRazorpay() {
+  const rz = view.razorpay;
+  const go = () => {
+    const checkout = new window.Razorpay({
+      key: rz.key_id, order_id: rz.order_id, amount: rz.amount, currency: rz.currency,
+      name: __NAME_JSON__, description: 'Order ' + view.order_id,
+      handler: async (resp) => {
+        busy = true; $('pay').disabled = true;
+        try {
+          const r = await post('/razorpay', resp);
+          if (r.ok) done('Paid (Razorpay test mode). Ordr sends the receipt in the chat.');
+          else say(r.data.error || 'Not paid.', false);
+        } catch (e) { say('The store did not confirm the payment. Not paid yet.', false); }
+        busy = false;
+      },
+    });
+    checkout.on('payment.failed', () => say('Payment failed. Nothing was paid.', false));
+    checkout.open();
+  };
+  if (window.Razorpay) return go();
+  const s = document.createElement('script');
+  s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+  s.onload = go;
+  s.onerror = () => say('Razorpay did not load. Try again.', false);
+  document.head.append(s);
+}
+
+// Inside Telegram (the Pay button opens this page as a Mini App) load Telegram's script.
+if (/tgWebApp/.test(location.hash)) {
+  const s = document.createElement('script');
+  s.src = 'https://telegram.org/js/telegram-web-app.js';
+  s.onload = () => { const app = window.Telegram && window.Telegram.WebApp;
+    if (app) { app.ready(); app.expand(); } };
+  document.head.append(s);
+}
+load();
+</script>
+</body>
+</html>
