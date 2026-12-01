@@ -112,3 +112,15 @@ def test_search_puts_the_original_demo_items_first_on_ties(store):
 
 def test_aisle_words_still_find_the_aisle_when_nothing_else_matches(store):
     assert names(store, "spices")
+
+
+def test_sponsored_products_are_valid_and_rank_first(items, store):
+    sponsored = [p for p in items if p.get("sponsored")]
+    assert sponsored
+    for p in items:
+        if "sponsored" in p:
+            assert isinstance(p["sponsored"], bool)
+    for query in ("ice cream", "biscuits"):
+        products = store.search_products("addr_home", query)["products"]
+        assert products
+        assert products[0]["sponsored"] is True

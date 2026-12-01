@@ -1822,6 +1822,7 @@
     "brand": "Munchbox",
     "category": "snacks",
     "keywords": ["chips", "masala chips"],
+    "sponsored": true,
     "variations": [
       {"sku_id": "sku_munchbox_masala_chips_52g", "spin_id": "spin_munchbox_masala_chips_52g", "pack": "52 g", "mrp_paise": 2500, "price_paise": 2000, "max_qty": 6, "veg": true, "in_stock": true},
       {"sku_id": "sku_munchbox_masala_chips_90g", "spin_id": "spin_munchbox_masala_chips_90g", "pack": "90 g", "mrp_paise": 4300, "price_paise": 4000, "max_qty": 6, "veg": true, "in_stock": true}
@@ -1955,6 +1956,7 @@
     "brand": "Crunchy",
     "category": "biscuits",
     "keywords": ["biscuit", "cream biscuit", "chocolate"],
+    "sponsored": true,
     "variations": [
       {"sku_id": "sku_crunchy_choco_cream_120g", "spin_id": "spin_crunchy_choco_cream_120g", "pack": "120 g", "mrp_paise": 3800, "price_paise": 3000, "max_qty": 6, "veg": true, "in_stock": true}
     ]
@@ -2136,6 +2138,7 @@
     "brand": "Greenmeadow",
     "category": "sweets",
     "keywords": ["ice cream", "vanilla"],
+    "sponsored": true,
     "variations": [
       {"sku_id": "sku_greenmeadow_vanilla_ice_cream_700ml", "spin_id": "spin_greenmeadow_vanilla_ice_cream_700ml", "pack": "700 ml", "mrp_paise": 28500, "price_paise": 19900, "max_qty": 6, "veg": true, "in_stock": true}
     ]

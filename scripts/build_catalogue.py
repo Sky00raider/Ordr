@@ -11,7 +11,7 @@ Row format, one product per line:
     slug | Name | Brand | keywords, comma separated | pack:price; pack:price | flags
 Prices are offer prices in whole rupees. MRP is derived from a fixed discount per pack.
 Flags: nv (non-veg), oos (all packs out of stock), oosN (pack N out of stock, 1-based),
-maxN (max quantity per pack).
+maxN (max quantity per pack), sponsored (ranked first in search).
 Made-up brands only. Groceries and essentials only: no medicines.
 """
 
@@ -231,7 +231,7 @@ vitalyn_choco | Vitalyn Choco Health Drink | Vitalyn | chocolate drink, health d
 """,
     "snacks": """
 munchbox_salted_chips | Munchbox Classic Salted Chips | Munchbox | chips, potato chips | 52 g:20; 90 g:40
-munchbox_masala_chips | Munchbox Masala Chips | Munchbox | chips, masala chips | 52 g:20; 90 g:40
+munchbox_masala_chips | Munchbox Masala Chips | Munchbox | chips, masala chips | 52 g:20; 90 g:40 | sponsored
 munchbox_banana_chips | Munchbox Kerala Banana Chips | Munchbox | banana chips, chips | 150 g:70
 munchbox_nachos | Munchbox Cheese Nachos | Munchbox | nachos, chips | 150 g:60
 munchbox_popcorn | Munchbox Butter Popcorn | Munchbox | popcorn | 3 x 30 g:75
@@ -246,7 +246,7 @@ munchbox_khakhra | Munchbox Methi Khakhra | Munchbox | khakhra | 200 g:75
 """,
     "biscuits": """
 crunchy_glucose | Crunchy Glucose Biscuits | Crunchy | biscuit, biscuits, glucose, ಬಿಸ್ಕೆಟ್ | 200 g:20; 800 g:85
-crunchy_choco_cream | Crunchy Chocolate Cream Biscuits | Crunchy | biscuit, cream biscuit, chocolate | 120 g:30
+crunchy_choco_cream | Crunchy Chocolate Cream Biscuits | Crunchy | biscuit, cream biscuit, chocolate | 120 g:30 | sponsored
 crunchy_salted_crackers | Crunchy Salted Crackers | Crunchy | crackers, biscuit, salt biscuit | 150 g:30
 crunchy_coconut | Crunchy Coconut Biscuits | Crunchy | biscuit, coconut biscuit | 200 g:35
 bakewell_butter_cookies | Bakewell Bay Butter Cookies | Bakewell Bay | cookies, butter cookies | 200 g:60
@@ -266,7 +266,7 @@ cocoabay_milk | Cocoa Bay Milk Chocolate | Cocoa Bay | chocolate, milk chocolate
 cocoabay_dark | Cocoa Bay Dark Chocolate 70% | Cocoa Bay | chocolate, dark chocolate | 100 g:149
 cocoabay_wafer | Cocoa Bay Choco Wafer | Cocoa Bay | wafer, chocolate | 4 x 37 g:80
 cocoabay_candy | Cocoa Bay Fruity Candy | Cocoa Bay | candy, toffee | 50 pcs:95
-greenmeadow_vanilla_ice_cream | Greenmeadow Vanilla Ice Cream | Greenmeadow | ice cream, vanilla | 700 ml:199
+greenmeadow_vanilla_ice_cream | Greenmeadow Vanilla Ice Cream | Greenmeadow | ice cream, vanilla | 700 ml:199 | sponsored
 greenmeadow_kulfi | Greenmeadow Malai Kulfi | Greenmeadow | kulfi, ice cream | 4 pcs:120
 """,
     "instant": """
@@ -434,7 +434,7 @@ def _product(category: str, row: str) -> dict:
             oos.add(int(flag[3:]))
         elif flag.startswith("max"):
             max_qty = int(flag[3:])
-        elif flag != "nv":
+        elif flag not in ("nv", "sponsored"):
             raise ValueError(f"unknown flag {flag!r} in {slug}")
     variations = []
     for n, chunk in enumerate(packs.split(";"), start=1):
@@ -455,7 +455,7 @@ def _product(category: str, row: str) -> dict:
                 "in_stock": n not in oos,
             }
         )
-    return {
+    product = {
         "product_id": f"p_{slug}",
         "name": name,
         "brand": brand,
@@ -463,6 +463,9 @@ def _product(category: str, row: str) -> dict:
         "keywords": [k.strip() for k in keywords.split(",") if k.strip()],
         "variations": variations,
     }
+    if "sponsored" in flags:
+        product["sponsored"] = True
+    return product
 
 
 def build() -> list[dict]:

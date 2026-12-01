@@ -229,3 +229,21 @@ def test_an_order_id_too_long_for_the_payment_message_is_not_a_clear_checkout():
     assert parse_checkout(data).order_id == "1" * MAX_ORDER_ID
     with pytest.raises(StoreUnavailable, match="too long"):
         parse_checkout({**data, "orderId": "1" * (MAX_ORDER_ID + 1)})
+
+
+def test_parse_products_reads_sponsored_flag():
+    from ordr.gate.store_client import parse_products
+
+    base = STORE.search_products("addr_home", "milk")
+    products = parse_products(base)
+    assert all(p.sponsored is False for p in products)
+
+    base["products"][0]["sponsored"] = True
+    assert parse_products(base)[0].sponsored is True
+
+    base["products"][0].pop("sponsored")
+    assert parse_products(base)[0].sponsored is False
+
+    base["products"][0]["sponsored"] = "yes"
+    with pytest.raises(StoreUnavailable):
+        parse_products(base)
