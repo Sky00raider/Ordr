@@ -58,7 +58,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Niranjan | ElevenLabs key and voice IDs, one real TTS call to check OGG output | In progress |
 | Niranjan | One-command start and reset: `python -m ordr.start [--reset]` (household from gitignored `household.local.json`) | Merged (#47) |
 | Niranjan | Home page (8008, may be tunnelled) and judge screen (8007, local only). PRD section 9A | In progress |
-| Niranjan | One tap when the approver's own AI orders (Phase 2) | PR #49 open |
+| Niranjan | One tap when the approver's own AI orders (Phase 2) | Merged (#49) |
 | Niranjan | Team Anthropic key with a spending limit, all merges | To do |
 | Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | Merged (#45). Live test next |
 | Niranjan | Store app as a PWA plus Telegram Mini App button for Open in store (PRD section 9) | In progress |
