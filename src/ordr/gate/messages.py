@@ -512,6 +512,8 @@ T["en"].update(
             "I could not build your usual order right now. Tell me what you need today."
         ),
         "nudge_and": "{a} and {b}",
+        "ad_tag": "Ad",
+        "ad_spoken": "sponsored",
     }
 )
 # TODO(Farzin): check every Kannada tracking string below.
@@ -537,6 +539,9 @@ T["kn"].update(
         "nudge_no": "ಸರಿ, ಇಂದು ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "nudge_unavailable": "ಈಗ ನಿಮ್ಮ ಎಂದಿನ ಆರ್ಡರ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ಇಂದು ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
         "nudge_and": "{a} ಮತ್ತು {b}",
+        # TODO(Farzin): check Kannada sponsored pick labels (PRD v1.5 s. 9E).
+        "ad_tag": "ಜಾಹೀರಾತು",
+        "ad_spoken": "ಪ್ರಾಯೋಜಿತ",
     }
 )
 
@@ -1746,19 +1751,33 @@ def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     for raw in options:
         name = _clean(raw["name"], "name")
         pack = " ".join(str(raw.get("pack") or "").split())
-        shown.append((name, pack))
+        shown.append((name, pack, raw.get("sponsored") is True))
+    ad_tag = _t(lang, "ad_tag")
     listed = "\n".join(
-        f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}" + (f", {pack}" if pack else "")
-        for i, (name, pack) in enumerate(shown)
+        f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
+        + (f", {pack}" if pack else "")
+        + (f" ({ad_tag})" if sponsored else "")
+        for i, (name, pack, sponsored) in enumerate(shown)
     )
     limit = MAX_ROW_LABEL if len(shown) + 1 > MAX_BUTTONS else MAX_LABEL
     buttons: list[tuple[Action, str, int | None]] = [
         (Action.PICK, _choice_label(i, name, pack, limit), i)
-        for i, (name, pack) in enumerate(shown)
+        for i, (name, pack, _) in enumerate(shown)
     ]
     again = label(Action.SAY_AGAIN, lang)
+    tap = _t(lang, "choice_tap", again=again)
     buttons.append((Action.SAY_AGAIN, again, None))
-    return _plain(question, listed, _t(lang, "choice_tap", again=again)), buttons
+    draft = _plain(question, listed, tap)
+    if any(sponsored for _, _, sponsored in shown):
+        ad_spoken = _t(lang, "ad_spoken")
+        spoken_listed = "\n".join(
+            f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
+            + (f", {pack}" if pack else "")
+            + (f", {ad_spoken}" if sponsored else "")
+            for i, (name, pack, sponsored) in enumerate(shown)
+        )
+        draft.spoken = "\n\n".join((question, spoken_listed, tap))
+    return draft, buttons
 
 
 # ----- after delivery (PRD v1.5 s. 9D) -----------------------------------------------------

@@ -697,11 +697,26 @@ class Actions:
                 name, pack = choice_names(product)
                 if not name:
                     return _result("bad_options")
-                chosen.append({"sku_id": sku_id, "spin_id": spin_id, "name": name, "pack": pack})
+                entry: dict[str, Any] = {
+                    "sku_id": sku_id,
+                    "spin_id": spin_id,
+                    "name": name,
+                    "pack": pack,
+                }
+                if product.get("sponsored") is True:
+                    entry["sponsored"] = True
+                chosen.append(entry)
             shown = {
                 "prompt_id": "0" * 32,
                 "question": text,
-                "options": [{"name": o["name"], "pack": o["pack"]} for o in chosen],
+                "options": [
+                    {
+                        "name": o["name"],
+                        "pack": o["pack"],
+                        **({"sponsored": True} if o.get("sponsored") is True else {}),
+                    }
+                    for o in chosen
+                ],
             }
             try:  # both languages: the asker may change theirs before it is sent
                 for lang in LANGS:

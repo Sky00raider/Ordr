@@ -1287,6 +1287,7 @@ def _product_dict(p: StoreProduct) -> dict[str, Any]:
         "price_paise": p.price_paise,
         "in_stock": p.in_stock,
         "max_qty": p.max_qty,
+        **({"sponsored": True} if p.sponsored else {}),
     }
 
 
