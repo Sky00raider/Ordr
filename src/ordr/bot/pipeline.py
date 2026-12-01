@@ -195,6 +195,9 @@ class Pipeline:
                     async with self._locks.setdefault(number, asyncio.Lock()):
                         self.llm.answered(number)
                         await self._model(number, sentence, lang, speak=speak)
+            elif inc.action is Action.ADD_MORE:
+                if code == "add_open":  # the next message is a change to this order
+                    self.llm.adding(number, inc.ref)
             elif inc.action is Action.SAY_AGAIN:
                 if code == "say_again":
                     async with self._locks.setdefault(number, asyncio.Lock()):

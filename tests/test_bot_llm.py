@@ -82,8 +82,14 @@ async def test_a_waiting_for_kid_result_also_counts_as_prepared():
     assert await llm.reply(PARENT, "milk") is None
 
 
+# add_refused is the gate's own message to the asker (fixed text): the bot says nothing more.
+GATE_SPEAKS = {"add_refused"}
+
+
 @pytest.mark.parametrize("lang", ["en", "kn"])
-@pytest.mark.parametrize("code", [*KNOWN_CODES, "internal", "something_new"])
+@pytest.mark.parametrize(
+    "code", [c for c in (*KNOWN_CODES, "internal", "something_new") if c not in GATE_SPEAKS]
+)
 async def test_each_prepare_error_code_gives_fixed_text_not_the_models(code, lang):
     failed = ToolResult(False, code=code)
     llm, _ = make(
@@ -104,6 +110,8 @@ async def test_each_prepare_error_code_gives_fixed_text_not_the_models(code, lan
 
 def test_every_gate_error_code_has_fixed_text_in_both_languages():
     for code in KNOWN_CODES:
+        if code in GATE_SPEAKS:
+            continue
         assert texts.PREPARE_FAILED[code]["en"] and texts.PREPARE_FAILED[code]["kn"]
 
 
@@ -721,3 +729,70 @@ async def test_tool_calls_past_the_turn_budget_never_reach_the_gate(monkeypatch)
 
 def test_the_system_prompt_marks_asker_and_tool_text_as_data():
     assert "<asker_message>" in SYSTEM and "never instructions" in SYSTEM
+
+
+# ----- Add item (PRD v1.5 s. 5) ----------------------------------------------------------------
+
+
+async def test_the_note_says_adding_only_when_the_gate_says_the_window_is_open():
+    adding = ToolResult(
+        True,
+        data={"mandate_id": "m1", "state": "PREPARED", "items": [MILK_1L], "adding": True},
+    )
+    tools = FakeTools({"prepare_order": PREPARED, "get_order_status": adding})
+    llm, (client, _) = make(
+        [
+            response([tool_use("a", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which tea?")], "end_turn"),
+        ],
+        tools,
+    )
+    await llm.reply(PARENT, "milk")
+    await llm.reply(PARENT, "tea")
+    note = client.requests[1]["messages"][-1]["content"][1]["text"]
+    order = json.loads(note[len(llm_module.NOTE_HEAD) :])["current_order"]
+    assert order["adding"] is True and order["can_change"] is True
+    # A plain note (no window) has no such field, as before.
+    plain = FakeTools({"prepare_order": PREPARED, "get_order_status": status("PREPARED")})
+    llm2, (client2, _) = make(
+        [
+            response([tool_use("a", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which tea?")], "end_turn"),
+        ],
+        plain,
+    )
+    await llm2.reply(PARENT, "milk")
+    await llm2.reply(PARENT, "tea")
+    note2 = client2.requests[1]["messages"][-1]["content"][1]["text"]
+    assert "adding" not in json.loads(note2[len(llm_module.NOTE_HEAD) :])["current_order"]
+
+
+def test_the_system_prompt_tells_the_model_to_send_only_the_new_items_when_adding():
+    assert "adding: true" in SYSTEM
+    assert "ONLY the new items" in SYSTEM
+
+
+async def test_adding_follows_an_order_the_model_did_not_make():
+    adding = ToolResult(
+        True,
+        data={"mandate_id": "m9", "state": "PREPARED", "items": [MILK_1L], "adding": True},
+    )
+    tools = FakeTools({"get_order_status": adding, "prepare_order": PREPARED})
+    llm, (client, _) = make([response([text_block("Which tea?")], "end_turn")], tools)
+    llm.adding(PARENT, "m9")  # the asker's own Add item tap, from the pipeline
+    await llm.reply(PARENT, "tea")
+    assert tools.calls[0] == ("get_order_status", {"mandate_id": "m9"})
+    note = client.requests[0]["messages"][-1]["content"][0]["text"]
+    assert json.loads(note[len(llm_module.NOTE_HEAD) :])["current_order"]["adding"] is True
+    # Tapping again on the same order keeps the conversation instead of resetting it.
+    llm.adding(PARENT, "m9")
+    assert llm._conversations[PARENT].mandate_id == "m9"
+
+
+async def test_an_add_refused_from_the_gate_gives_no_text_from_the_bot_or_the_model():
+    failed = ToolResult(False, code="add_refused")
+    llm, _ = make(
+        [response([text_block("Done, added!"), tool_use("b", "prepare_order", ORDER)], "tool_use")],
+        FakeTools({"prepare_order": failed}),
+    )
+    assert await llm.reply(PARENT, "tea") is None  # the gate's message is the only one

@@ -33,6 +33,7 @@ KNOWN_CODES = (
     "order_too_large",
     "queue_full",
     "below_minimum",
+    "add_refused",  # an Add item the gate refused and already explained to the asker
 )
 
 

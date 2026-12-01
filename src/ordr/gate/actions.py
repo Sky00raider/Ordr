@@ -27,6 +27,11 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   the store's name and pack. A Pick press resolves the option from the stored prompt, so the
   model never supplies the chosen ID, and gets back one fixed sentence.
 
+- Add item (PRD v1.5 s. 5): the asker's own "Add item" tap on a PREPARED read-back opens a 10
+  minute add window for that mandate (an `add` prompt for the asker, `add_to` = the mandate_id)
+  and sends one fixed sentence. The window changes nothing else: `Gate.prepare_order` merges the
+  asker's next new items into the old lines itself and closes the window.
+
 - Item memory (PRD v1.5 s. 7): the asker's Confirm saves their items in the same transaction.
   "forget" only asks; the asker's own Forget tap deletes their rows. Removal deletes them too.
 
@@ -145,6 +150,7 @@ PACK_TEXT = 20  # characters of a pack size, as in search results for the model
 OK_CODES = frozenset(
     {
         "confirmed",
+        "add_open",
         "lang_set",
         "voice_set",
         "asked",
@@ -376,6 +382,7 @@ class Actions:
         self._handlers = {
             Action.CONFIRM: self._confirm,
             Action.STOP: self._stop,
+            Action.ADD_MORE: self._add_more,
             Action.APPROVE: self._approve,
             Action.REJECT: self._reject,
             Action.PAY: self._pay,
@@ -1001,6 +1008,24 @@ class Actions:
             # Item memory (PRD v1.5 s. 7): saved by the asker's own Confirm, same transaction.
             gdb.remember_items(conn, row, now)
         return "confirmed"
+
+    async def _add_more(self, mandate_id: str, by: str) -> str:
+        """Add item: only on this asker's own PREPARED mandate, before Confirm. Opens the add
+        window and says so, in one transaction. A second tap makes a newer window (the older
+        one is then not current). The tap adds nothing: the items come in the next message."""
+        now = self._now()
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row["asker_id"] != by or row["state"] != State.PREPARED.value:
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            gdb.create_prompt(conn, by, PromptKind.ADD, {"add_to": mandate_id}, now)
+            append_audit(
+                conn, row["household_id"], mandate_id, "add_window_opened", {"by": by}, now
+            )
+            gdb.enqueue_to(conn, by, "add_items", {})
+        return "add_open"
 
     def _one_tap(self, conn: sqlite3.Connection, row: sqlite3.Row, by: str) -> bool:
         """True if this PREPARED mandate is a self-order and `by` is its asker, the approver."""

@@ -259,6 +259,9 @@ class FakeReplier:
     def track(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
 
+    def adding(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
     def answered(self, number: str) -> None:
         self.picked.append(number)
 
@@ -285,6 +288,9 @@ class ForbiddenReplier:
         self.picked: list[str] = []
 
     def track(self, number: str, mandate_id: str) -> None:
+        self.tracked.append((number, mandate_id))
+
+    def adding(self, number: str, mandate_id: str) -> None:
         self.tracked.append((number, mandate_id))
 
     def answered(self, number: str) -> None:

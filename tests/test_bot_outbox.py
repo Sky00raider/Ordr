@@ -309,3 +309,37 @@ async def test_a_passing_send_failure_is_retried_not_dropped():
     assert await outbox.tick() is False and gate.acked == []
     assert await outbox.tick() is True
     assert channel.sent == [("web_app", KID, LINK_TEXT, None)]
+
+
+async def test_a_row_with_its_own_spoken_text_speaks_that_not_the_whole_message():
+    from bot_fakes import FakeSpeaker
+
+    gate, channel = FakeGate(), FakeChannel()
+    tts = FakeSpeaker()
+    outbox = Outbox(gate, channel, interval=0.01, tts=tts)
+    full = (
+        "Added: 2 x Milk (1 L). Now 4 items, total Rs 435.\n\n"
+        "1 x Atta, 5 kg: Rs 270\nDeliver to: home"
+    )
+    r1 = row(
+        1,
+        PARENT,
+        full,
+        buttons=[
+            {"action": "confirm", "ref": "m1", "label": "✅ Confirm"},
+            {"action": "add_more", "ref": "m1", "label": "➕ Add item"},
+            {"action": "stop", "ref": "m1", "label": "❌ Stop"},
+        ],
+        kind="readback",
+    )
+    r1["speak"] = True
+    r1["lang"] = "en"
+    r1["spoken"] = "Added: 2 x Milk (1 L). Now 4 items, total Rs 435."
+    gate.rows = [r1]
+    assert await outbox.tick() is True
+    await outbox.drain()
+    assert channel.sent[0][0] == "buttons"  # the full text goes out as text
+    [(spoken, _lang)] = [(c[0], c[1]) for c in tts.calls]
+    assert spoken.startswith("Added: 2 x Milk (1 L). Now 4 items, total Rs 435.")
+    assert "Atta" not in spoken and "Deliver" not in spoken  # not the whole list
+    assert "Tap the plus to add more items." in spoken
