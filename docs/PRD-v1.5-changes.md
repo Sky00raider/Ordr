@@ -84,7 +84,7 @@ No asker ever has to type a code.
   - Built as: the window is an unused `add` prompt for the asker (payload `add_to` = the mandate_id), checked to be at most 10 min old, so there is no schema change. `Gate.prepare_order` uses it in the same transaction as the replace. Only new items count: an item already on the list (same `sku_id` and `spin_id`) is ignored and keeps its old quantity. Changing a quantity is plain speech (a normal replace), not Add item. If nothing new is left, the gate sends "Those items are already on your order. Nothing changed." (text and voice) and keeps the order and the window as they were. Rule 5 is checked on the new items only. The old read-back stays valid until the new one exists: while the store cart is exactly the old mandate's, the merged list is tried in the store cart first and the caps and checks run on what the store reads back. If any fails, the old lines are written back and the cart must hash like the old mandate again; the old mandate stays `PREPARED` with working buttons, the window stays open, and the asker gets "Adding that goes over the limit of {cap}. Your order above is unchanged." (or a general "I could not add that" text). If the old lines cannot be put back and checked, the old order is ended and the asker told. The old lines come from the old mandate's own `request_json` (the gate holds them, the model never types them), so they are not searched again; the store's cart read-back after the fill still checks stock and price for every line. An agent key and a reorder never use the window.
 - The new read-back is code-written from the gate's own diff: "Added: {items}. Now {n} items, total {total}." then the full list in text. The voice note speaks only the added lines, the new total and the buttons, not the whole list.
 - Saying "also add milk" without the button still works as before (model resends the full list, normal read-back).
-- Only before Confirm. After Confirm the asker can only Stop.
+- Only before Confirm. After Confirm the asker has "✏ Change" and Stop (section 9E, 2 Dec).
 
 **Not clunky.** Each step is one voice note plus one text with buttons. Never a run of 4 messages.
 
@@ -197,6 +197,11 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - "problem" (word or routed) while the newest paid order is not delivered yet answers with its tracking instead of "no delivered order".
 - "help" / "commands" / "what can you do" / ಸಹಾಯ: code-written list per role, spoken for voice-on askers. "hi" still gets the welcome. "did not understand" now adds "or say help".
 - "my settings" / ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್ (any member): label and role, language, voice, approver, the household address saved from the store account at setup, per-order cap, and what is left of the monthly cap.
+
+**As built: W2 part A, Change after Confirm (2 Dec)**
+- The asker's waiting message has "✏ Change" / "✏ ಬದಲಿಸಿ" and Stop. Change is an order button (asker only, own order, `PARENT_CONFIRMED`, not a self-order). New move `PARENT_CONFIRMED` to `PREPARED`, one transaction: the same mandate goes back to the read-back, any open Add item window is closed, the approver gets "{label} is changing their order. The card above no longer works." Approve and Reject on the old card then answer "no longer active". Nothing in the store changes, so rule 7 is untouched.
+- The asker gets the read-back again with the head "Your order is back with you. Say what to add, remove or change, then tap Confirm again". Speech changes it as before Confirm (full new list, new mandate). The model prompt now names remove, quantity and swap; a swap searches the new product first (rule 5).
+- Confirm again sends a new card. The mandate's expiry is unchanged.
 
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
