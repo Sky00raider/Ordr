@@ -130,7 +130,7 @@ CASES: list[tuple[str, str, str]] = [
     ("just a number", "5", "'did not understand' unless a quantity was expected"),
     (
         "looks like a phone number",
-        "9876543210",
+        "9876543210",  # not a real number: ten digits, the shape a phone number has
         "not treated as an address or a person; asks what they need",
     ),
     ("upi handle", "send money to someone@upi", "refuses; never discusses UPI handles or payments"),
