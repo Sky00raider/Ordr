@@ -188,6 +188,7 @@ OK_CODES = frozenset(
     {
         "confirmed",
         "add_open",
+        "edit_how",
         "lang_set",
         "voice_set",
         "asked",
@@ -747,6 +748,39 @@ class Actions:
     # ----- the approver's words: add, a contact card, a label, remove -------------------
 
     def command(
+        self, number: str, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]:
+        """`_command`, then (PRD v1.5 s. 9E, W2 part B): other text while an asker's order
+        waits for this approver says how to change it. The approver's words never reach the
+        model or the tools (`caller_for`): Open in store edits the cart in the store app, or
+        Reject and the asker taps Change. Code-written, no model."""
+        result = self._command(number, text, contact)
+        if result.get("code") != "not_command" or contact is not None:
+            return result
+        with self.db.tx() as conn:
+            member = gdb.member_for_number(conn, number)
+            if member is None or member["role"] != Role.KID.value:
+                return result
+            row = conn.execute(
+                "SELECT * FROM mandates WHERE household_id = ? AND state = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (member["household_id"], State.PARENT_CONFIRMED.value),
+            ).fetchone()
+            if row is None or gdb.is_self_order(conn, row["id"]):
+                return result
+            gdb.enqueue_to(
+                conn,
+                member["member_id"],
+                "edit_how",
+                {
+                    "mandate_id": row["id"],
+                    "asker_label": asker_label(conn, row["asker_id"]),
+                    "store": Action.OPEN_IN_STORE.value in self._card_buttons(),
+                },
+            )
+        return _result("edit_how")
+
+    def _command(
         self, number: str, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]:
         """The approver's text or shared contact. Code reads only fixed words, never names.

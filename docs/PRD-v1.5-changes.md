@@ -181,7 +181,7 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - **Any wording works** for status, problems, help, settings, language and voice, typed or spoken. The exact phrases stay as the fast path. Otherwise the model may call `get_order_status` or a bot-side `report_problem` step (not a server tool, rule 4 holds). It takes no item or reason from the model: code runs the 9D buttons. Status answers cover every state, not only after payment.
 - **"help" and "my settings"** for both roles, text and voice. The address shown is the store account's saved address, never typed in chat. Address changes happen in the store app (the approver's account), as with Swiggy.
 - **Change after Confirm** (replaces "After Confirm the asker can only Stop" in section 5): "✏️ Change" ends the waiting mandate, stops the approver's card, and reads the same lines back for editing by speech. Approver Reject stays final.
-- **Approver edits** by speech or text while a card is open ("remove the chips"). New mandate and card for the approver, code-written diff to both. No asker Confirm needed: the payer decided.
+- **Approver edits** (changed 2 Dec, team call): the approver's words never reach the model or the tools (`caller_for`, unchanged). Typed text while an asker's card waits gets a code-written answer: tap "🛒 Open in store" and edit the cart in the store app, then pay there (as in Swiggy's own app), or tap "❌ Reject" and ask the asker to tap "✏ Change". Pitch line: "the approver's chat never drives the AI, only taps".
 - **No frozen asker** (changes section 6): after Reject, Don't pay or `NEEDS_REVIEW` the asker is told at once. During `NEEDS_REVIEW` new asker orders are held, never refused, and released after "I have checked it". The review message also gets "🛒 Open in store".
 - **Wider demo catalogue**, about 1,000 made-up products with English, Hindi and Kannada synonyms. "Not in this store" offers close real items as tap choices, never a silent swap.
 - **Urgent** flag: card marked urgent, earlier reminder. Never an automatic approval or payment.
@@ -207,6 +207,10 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - Reject and Don't pay already told the asker at once (`rejected`, `unpaid`, `needs_review` to both). The asker's review text now says "You can still tell me what you need: I will keep it until they have checked." instead of "do not order again".
 - During an unreviewed `NEEDS_REVIEW`, `prepare_order` holds the new order (`held` with `review: true`) instead of refusing. `account_busy` already stops releases until "I have checked it"; that tap's press releases the oldest held order.
 - The approver's review message links to the order in the store app (`{STORE_APP_URL site}/orders/{order_id}`, in the text and as a link button on Telegram), next to "I have checked it". Built by code from settings, never the store's answer. The approver's text says "New orders wait until you tap ...".
+
+**As built: W2 part B, approver asks for a change (2 Dec)**
+- `Actions.command`: any approver text that is not a command (add, remove, a contact, a pending label) while an asker's order is `PARENT_CONFIRMED` (not a self-order) sends `edit_how` and answers `edit_how`. Nothing about the order changes, no store call. Without a store app link the text names only Reject and Change.
+- Approver voice notes are still not transcribed (unchanged).
 
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.

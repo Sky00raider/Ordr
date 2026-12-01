@@ -602,6 +602,11 @@ T["en"].update(
         "problem_noted": "{approver} has seen your report.",
         "problem_none": "I could not find an order delivered in the last 2 days.",
         "report_store": "🛒 Report to store",
+        "edit_how": "To change {label}'s order, tap {open} on the card above and edit "
+        "the cart in the store app, then pay there. Or tap {reject} and ask {label} to tap "
+        "{change}. Ordr never changes an order from typed words.",
+        "edit_how_no_store": "To change {label}'s order, tap {reject} on the card above and "
+        "ask {label} to tap {change}. Ordr never changes an order from typed words.",
         "open_store_link": "🛒 Open in store",
         "review_link": "Open the order in the store app:",
         "why_missing": "missing",
@@ -638,6 +643,11 @@ T["kn"].update(
         "problem_noted": "{approver} ನಿಮ್ಮ ದೂರು ನೋಡಿದ್ದಾರೆ.",
         "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
         "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
+        "edit_how": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {open} ಒತ್ತಿ, ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ "
+        "ಕಾರ್ಟ್ ಬದಲಿಸಿ ಅಲ್ಲೇ ಪಾವತಿಸಿ. ಅಥವಾ {reject} ಒತ್ತಿ, {label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. "
+        "ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
+        "edit_how_no_store": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {reject} ಒತ್ತಿ, "
+        "{label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
         "open_store_link": "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
         "review_link": "ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಆರ್ಡರ್ ತೆರೆಯಿರಿ:",
         "why_missing": "ಬಂದಿಲ್ಲ",
@@ -876,6 +886,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "kid_card": frozenset({Role.KID}),
     "sent_to_kid": frozenset({Role.PARENT}),
     "asker_changing": frozenset({Role.KID}),
+    "edit_how": frozenset({Role.KID}),
     "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
@@ -1209,6 +1220,18 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
 
 def _asker_changing(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     return _plain(_t(lang, "asker_changing", label=_name(p, "asker_label"))), []
+
+
+def _edit_how(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The approver typed while an asker's card waits. How to change it, by taps only."""
+    values = {
+        "label": _name(p, "asker_label"),
+        "reject": label(Action.REJECT, lang),
+        "change": label(Action.CHANGE, lang),
+    }
+    if p.get("store") is False:
+        return _plain(_t(lang, "edit_how_no_store", **values)), []
+    return _plain(_t(lang, "edit_how", open=label(Action.OPEN_IN_STORE, lang), **values)), []
 
 
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1816,6 +1839,7 @@ BUILDERS = {
     "kid_card": _kid_card,
     "sent_to_kid": _sent_to_kid,
     "asker_changing": _asker_changing,
+    "edit_how": _edit_how,
     "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,
