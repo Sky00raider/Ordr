@@ -26,7 +26,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 **Flow:** voice note > item matching (ask if unclear) > cart built and read back > asker Confirm > approver's card (Approve and pay / Open in store / Reject) > re-check live cart at once > `checkout` > re-read order > UPI PIN (Pay / Don't pay) > receipt. No hold. Asker can Stop until the approver approves.
 
 ## Decisions (do not reopen)
-- WhatsApp is Ordr's only channel for people. No Ordr web pages. The demo store app is the store's UI, not Ordr's, so it is allowed.
+- WhatsApp is Ordr's only channel for people. Telegram is for testing and backup (Meta appeal pending, Vonage sandbox hoped for the final demo). Ordr web pages may only explain and link into the chat (home page) or show the demo (local judge screen, read-only, 127.0.0.1). No sign-in, forms, setup, approvals or payments on the web. The demo store app is the store's UI, not Ordr's, so it is allowed.
 - Phase 1: the WhatsApp bot is the only MCP client. Phase 2: outside MCP agents (Claude Code, Claude Desktop) connect with per-asker keys on a separate endpoint. They still cannot Confirm, Approve or pay.
 - Generic roles: asker and approver, no hard-coded types. Each member has a label, language (`en`, `kn`) and voice on or off. One approver per household, up to 5 askers. One open order per approver; others wait in Ordr's queue, never in the store cart.
 - Store account is the approver's, who pays. Delivery to the household's fixed saved address.
