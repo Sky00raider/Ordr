@@ -142,6 +142,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
         except Exception as exc:
             log.error("after-delivery sweep failed: %s", type(exc).__name__)
         try:
+            actions.nudge.sweep()
+        except Exception as exc:
+            log.error("daily nudge sweep failed: %s", type(exc).__name__)
+        try:
             await actions.gate.sweep_queue()
         except Exception as exc:
             log.error("queue sweep failed: %s", type(exc).__name__)
@@ -572,6 +576,21 @@ async def internal_event(
             now=actions.gate.clock(),
         )
     return {"ok": True}
+
+
+class NudgeIn(BaseModel):
+    """Trigger the daily nudge now (console or demo, PRD v1.5 s. 9E)."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    number: Annotated[str, Field(min_length=1, max_length=20)] | None = None
+
+
+@router.post("/nudge")
+async def internal_nudge(request: Request, body: NudgeIn | None = None) -> Any:
+    """Send the daily nudge now to one asker (if `number` is set) or all active askers."""
+    actions: Actions = request.app.state.actions
+    return actions.nudge.nudge_now(number=body.number if body is not None else None)
 
 
 @router.get("/member")

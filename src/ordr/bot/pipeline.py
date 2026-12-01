@@ -230,6 +230,10 @@ class Pipeline:
                         )
             elif inc.action is Action.DECLINE_JOIN and code == "declined":
                 await self._say(number, texts.JOIN_DECLINED)
+            elif inc.action is Action.NUDGE_YES:
+                mandate_id = result.get("mandate_id")
+                if isinstance(mandate_id, str) and mandate_id:
+                    self.llm.track(number, mandate_id)
             return  # otherwise the gate writes what comes next into its outbox
         if inc.action in (Action.PICK, Action.SAY_AGAIN) and code in (
             "expired",

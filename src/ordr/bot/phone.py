@@ -11,6 +11,7 @@ Typing:
     /say <text>        send the text as it is, even a bare number
     /voice <file>      send a local audio file as a voice note (.ogg, .opus, .mp3, .wav, .m4a)
     /contact <number>  share a contact card
+    /nudge [all]       trigger the daily nudge now (also: nudge now)
     /quit              leave
     anything else      send as text
 """
@@ -119,7 +120,23 @@ class Phone:
             return self._voice(rest)
         if command == "/contact":
             return self.send("contact", contact=rest) if rest else "(/contact <number>)"
+        if command == "/nudge" or line.lower() == "nudge now":
+            target = None if rest.lower() == "all" else self.number
+            return self._nudge(target)
         return self.send("text", text=line)
+
+    def _nudge(self, number: str | None) -> str:
+        payload: dict[str, Any] = {"number": number} if number is not None else {}
+        try:
+            response = self._post("/console/nudge", payload, 15.0)
+        except httpx.HTTPError as exc:
+            return f"(nudge failed: {type(exc).__name__}. Is the bot running?)"
+        if response.status_code != 200:
+            return f"(nudge failed: bot answered {response.status_code})"
+        data = response.json()
+        if data.get("ok"):
+            return f"(nudge sent: {data.get('count', 1)})"
+        return f"(no nudge sent: {data.get('code', 'unknown')})"
 
     def _voice(self, name: str) -> str:
         path = Path(name)

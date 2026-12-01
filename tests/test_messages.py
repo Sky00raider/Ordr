@@ -133,6 +133,11 @@ def payload(kind: str, **more) -> dict:
             "url": STORE_URL,
         },
         "problem_noted": {"approver_label": "Ravi"},
+        "nudge_ask": {
+            "prompt_id": "p1",
+            "items": ["Nandini Toned Milk", "Farm Fresh Eggs"],
+            "more": 0,
+        },
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
