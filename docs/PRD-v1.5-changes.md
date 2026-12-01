@@ -136,6 +136,8 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
 ## 12. Open
+- **Channel for the demo (1 Dec).** Meta WhatsApp blocked, appeal pending (about 24 h). Telegram for testing and backup, and we say so if we demo on it. Vonage sandbox hoped for the final demo once voice notes work on it (inbound audio is a media URL; outbound audio must be a public URL; 100 messages a month). If Meta approves, Meta.
+- **Approver setup is a terminal command** (`python -m ordr.setup`). Real families cannot run it. Setup inside the chat is future work; for the demo we run setup ourselves.
 - Store app name (team). Working name "Demo Mart".
 - ElevenLabs on real Kannada notes: test Scribe and the Kannada voice on Farzin's voice notes, compare with Sarvam, keep the better one per direction (Arya). Which ElevenLabs text-to-speech model supports Kannada: confirm in their API docs.
 - ElevenLabs challenge at the event: rules not yet read. Check what it judges before shaping the demo around it.
