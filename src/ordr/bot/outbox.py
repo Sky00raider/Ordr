@@ -13,6 +13,7 @@ from typing import Any
 from ordr.bot import texts
 from ordr.bot.channel import ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
+from ordr.bot.timing import OrderClock, Trace, clock_for, timed, tracing
 from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Action, Button, Channel
 
@@ -55,12 +56,14 @@ class Outbox:
         interval: float = INTERVAL,
         tts: Speaker | None = None,
         store_app_url: str = "",
+        clock: OrderClock | None = None,
     ) -> None:
         self.gate = gate
         self.channel = channel
         self.interval = interval
         self.tts = tts
         self.store_app_url = web_app_url(store_app_url.strip())
+        self.clock = clock or clock_for(channel)
         self._failures = 0
 
     async def _send_with_store_button(self, number: str, text: str, lang: str) -> bool:
@@ -86,10 +89,18 @@ class Outbox:
         if self.tts is not None and bool(row.get("speak")):
             lang = str(row.get("lang") or "en")
             try:
-                audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
-                await self.channel.send_voice(number, audio, mime)
+                with timed("tts"):
+                    audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
+                with timed("send.voice", mark=True):
+                    await self.channel.send_voice(number, audio, mime)
             except (TtsError, ChannelError) as exc:
                 log.warning("voice note skipped: %s", type(exc).__name__)
+        with timed("send.text", mark=True):
+            await self._send_text(row, number, text, buttons)
+
+    async def _send_text(
+        self, row: dict[str, Any], number: str, text: str, buttons: list[Button]
+    ) -> None:
         if needs_list(buttons):
             lang = str(row.get("lang") or "en")
             await self.channel.send_list(
@@ -117,19 +128,25 @@ class Outbox:
             if number in blocked:
                 clean = False
                 continue
-            try:
-                await self.send_row(row)
-            except (ChannelError, ValueError, KeyError, TypeError) as exc:
-                log.error("outbox row %s (%s) not sent: %s", row.get("id"), row.get("kind"), exc)
-                blocked.add(number)
-                clean = False
-                continue
-            try:
-                await self.gate.ack([int(row["id"])])
-            except GateUnavailable as exc:
-                # It may be sent again next round. Buttons are single use, so that is safe.
-                log.warning("outbox row %s not acknowledged: %s", row.get("id"), exc)
-                return False
+            trace = Trace("out", str(row.get("kind")))
+            if row.get("kind") == "readback":
+                trace.on_done.append(self.clock.readback(number))
+            with tracing(trace):
+                try:
+                    await self.send_row(row)
+                except (ChannelError, ValueError, KeyError, TypeError) as exc:
+                    log.error(
+                        "outbox row %s (%s) not sent: %s", row.get("id"), row.get("kind"), exc
+                    )
+                    blocked.add(number)
+                    clean = False
+                    continue
+                try:
+                    await self.gate.ack([int(row["id"])])
+                except GateUnavailable as exc:
+                    # It may be sent again next round. Buttons are single use, so that is safe.
+                    log.warning("outbox row %s not acknowledged: %s", row.get("id"), exc)
+                    return False
         return clean
 
     async def run(self) -> None:

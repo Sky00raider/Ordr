@@ -42,6 +42,15 @@ from ordr.bot.speech import (
     Transcriber,
     ogg_opus_duration,
 )
+from ordr.bot.timing import (
+    OrderClock,
+    Trace,
+    clock_for,
+    count_model_rounds,
+    current,
+    timed,
+    tracing,
+)
 from ordr.bot.tts import Speaker, TtsError, spoken_text
 from ordr.contracts import Action, Button, Channel, Incoming
 
@@ -73,6 +82,7 @@ class Pipeline:
         llm: Replier,
         stt: Transcriber | None = None,
         tts: Speaker | None = None,
+        clock: OrderClock | None = None,
     ) -> None:
         self.seen = seen
         self.gate = gate
@@ -80,14 +90,17 @@ class Pipeline:
         self.llm = llm
         self.stt = stt
         self.tts = tts
+        self.clock = clock or clock_for(channel)
         self._locks: dict[str, asyncio.Lock] = {}
+        count_model_rounds(llm)
 
     # ----- entry ------------------------------------------------------------------------
 
     async def handle(self, incoming: Incoming) -> None:
-        """Handle one verified message. Never raises."""
+        """Handle one verified message. Never raises. Logs one timing line (no text)."""
         try:
-            await self._handle(incoming)
+            with tracing(Trace("in", _in_kind(incoming))):
+                await self._handle(incoming)
         except Exception as exc:  # one bad message must not stop the bot. No details: PII
             log.error("message handling failed: %s", type(exc).__name__)
 
@@ -250,6 +263,9 @@ class Pipeline:
         if texts.is_greeting(text):
             await self._say(number, texts.pick(texts.WELCOME_ASKER, lang), lang=lang, speak=speak)
             return
+        trace = current()
+        if trace is not None:  # the order's clock starts when the message came in
+            self.clock.start(number, "voice" if inc.audio_id or inc.audio else "text", trace.start)
         how = texts.reorder_kind(text)
         if how is not None:
             await self._reorder(number, text, lang, exact=how == "exact", speak=speak)
@@ -260,7 +276,8 @@ class Pipeline:
         self, number: str, text: str, lang: str, note: str | None = None, speak: bool = False
     ) -> None:
         try:
-            answer = await self.llm.reply(number, text, lang, note)
+            with timed("model"):
+                answer = await self.llm.reply(number, text, lang, note)
         except Exception as exc:  # the model side should not raise. If it does: fixed text
             log.error("model step failed: %s", type(exc).__name__)
             answer = texts.pick(texts.TRY_AGAIN, lang)
@@ -304,7 +321,8 @@ class Pipeline:
             audio_bytes = inc.audio
         elif inc.audio_id:
             try:
-                audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
+                with timed("download"):
+                    audio_bytes, dl_type = await self.channel.download_audio(inc.audio_id)
                 audio_type = dl_type or audio_type
             except AudioTooLarge:
                 await self._say(
@@ -328,7 +346,8 @@ class Pipeline:
             return None
 
         try:
-            transcript = await self.stt.transcribe(audio_bytes, audio_type, lang)
+            with timed("stt"):
+                transcript = await self.stt.transcribe(audio_bytes, audio_type, lang)
         except SpeechError as exc:
             log.warning("speech-to-text failed: %s", type(exc).__name__)
             await self._say(number, texts.pick(texts.TRY_AGAIN, lang), lang=lang, speak=speak)
@@ -361,21 +380,38 @@ class Pipeline:
     ) -> None:
         if speak and self.tts is not None:
             try:
-                audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
-                await self.channel.send_voice(number, audio, mime)
+                with timed("tts"):
+                    audio, mime = await self.tts.synthesize(spoken_text(text, buttons, lang), lang)
+                with timed("send.voice", mark=True):
+                    await self.channel.send_voice(number, audio, mime)
             except (TtsError, ChannelError) as exc:
                 log.warning("voice note skipped: %s", type(exc).__name__)
         try:
-            if buttons and needs_list(buttons):
-                await self.channel.send_list(
-                    number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
-                )
-            elif buttons:
-                await self.channel.send_buttons(number, text, buttons)
-            else:
-                await self.channel.send_text(number, text)
+            with timed("send.text", mark=True):
+                await self._send(number, text, buttons, lang)
         except ChannelError as exc:
             log.error("reply not sent: %s", exc)
+
+    async def _send(self, number: str, text: str, buttons: list[Button] | None, lang: str) -> None:
+        if buttons and needs_list(buttons):
+            await self.channel.send_list(
+                number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
+            )
+        elif buttons:
+            await self.channel.send_buttons(number, text, buttons)
+        else:
+            await self.channel.send_text(number, text)
+
+
+def _in_kind(inc: Incoming) -> str:
+    """What came in, for the timing line. A fixed word, never content."""
+    if inc.action is not None:
+        return "press"
+    if inc.audio_id or inc.audio is not None:
+        return "voice"
+    if inc.contact is not None:
+        return "contact"
+    return "text"
 
 
 def _lang(member: dict) -> str:
