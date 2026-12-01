@@ -612,3 +612,78 @@ async def test_the_order_survives_an_idle_reset_and_comes_back_in_the_note():
     assert only["role"] == "user"
     assert only["content"][0]["text"].startswith(llm_module.NOTE_HEAD)
     assert only["content"][1]["text"] == "change the milk"
+
+
+# ----- test sheet 1 Dec: never ask and guess in one turn; a tap is an answer -------------------
+
+
+def choice_llm(script, results):
+    """An Llm with ask_choice. `results` is what the gate answers to each choice, in turn."""
+    answers = list(results)
+
+    async def create_choice(number, question, options):
+        return answers.pop(0)
+
+    client = FakeAnthropic(script)
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        create_choice=create_choice,
+    )
+    return llm, client, tools
+
+
+ASK = {"question": "Which milk?", "options": [{"sku_id": "s1", "spin_id": "p1"}]}
+
+
+async def test_after_a_choice_in_this_turn_prepare_order_is_refused_to_the_model():
+    llm, client, tools = choice_llm(
+        [
+            response([tool_use("c1", "ask_choice", ASK)], "tool_use"),
+            response([tool_use("p1", "prepare_order", ORDER)], "tool_use"),
+            response([text_block("Which milk do you want?")], "end_turn"),
+        ],
+        [{"ok": False, "code": "out_of_stock"}],
+    )
+    assert await llm.reply(PARENT, "milk") == "Which milk do you want?"
+    assert [name for name, _ in tools.calls] == []  # prepare_order never reached the gate
+    refused = client.requests[2]["messages"][-1]["content"][0]
+    assert refused["is_error"] is True and "Wait for their answer" in refused["content"]
+
+
+async def test_a_prepare_order_beside_a_shown_choice_is_not_run():
+    llm, _, tools = choice_llm(
+        [
+            response(
+                [tool_use("c1", "ask_choice", ASK), tool_use("p1", "prepare_order", ORDER)],
+                "tool_use",
+            )
+        ],
+        [{"ok": True, "code": "asked", "prompt_id": "p" * 32}],
+    )
+    assert await llm.reply(PARENT, "milk") is None
+    assert tools.calls == []
+
+
+async def test_a_tapped_answer_does_not_count_as_an_unclear_round():
+    llm, _, _ = choice_llm(
+        [
+            response([text_block("Which atta, 1 kg or 5 kg?")], "end_turn"),
+            response([tool_use("c1", "ask_choice", ASK)], "tool_use"),
+            response([text_block("Shall I add 5 kg atta too?")], "end_turn"),
+        ],
+        [{"ok": True, "code": "asked", "prompt_id": "p" * 32}],
+    )
+    assert await llm.reply(PARENT, "atta and milk") == "Which atta, 1 kg or 5 kg?"
+    assert await llm.reply(PARENT, "500ml") is None  # the choice: two rounds used
+    llm.answered(PARENT)  # the asker tapped an option
+    reply = await llm.reply(PARENT, "The asker chose: Milk, 500 ml.")
+    assert reply == "Shall I add 5 kg atta too?"
+
+
+def test_the_prompt_keeps_the_usual_product_but_not_its_quantity():
+    assert "use the number they said, or 1 if they said none" in " ".join(SYSTEM.split())
+    assert "never call prepare_order in the same turn as a question" in " ".join(SYSTEM.split())

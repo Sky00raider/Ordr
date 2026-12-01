@@ -1256,7 +1256,7 @@ def transition(
         payload = {**msg.payload, "mandate_id": mandate_id}
         enqueue(conn, household_id, OutboxMsg(msg.to_role, msg.kind, payload))
     if new is State.NEEDS_REVIEW:
-        payload = {"mandate_id": mandate_id, "order_id": row["order_id"]}
+        payload = {"mandate_id": mandate_id, "order_id": row["order_id"], "reason": row["reason"]}
         for role in (Role.KID, Role.PARENT):
             enqueue(conn, household_id, OutboxMsg(role, "needs_review", payload))
     return True

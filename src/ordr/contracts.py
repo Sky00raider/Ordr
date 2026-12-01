@@ -266,6 +266,7 @@ class CartLine:
     name: str
     pack: str
     unit_price_paise: int
+    in_stock: bool = True  # from the store's read-back; not in the cart hash
 
 
 @dataclass(frozen=True)
@@ -279,6 +280,8 @@ class Cart:
     fees_paise: dict[str, int] = field(default_factory=dict)
     all_in_stock: bool = False
     serviceable: bool = False
+    # The store says the items are below its minimum order value. Not in the cart hash.
+    below_minimum: bool = False
 
 
 @dataclass(frozen=True)

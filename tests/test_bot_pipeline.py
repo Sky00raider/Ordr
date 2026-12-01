@@ -487,6 +487,7 @@ async def test_pick_press_passes_gate_sentence_and_say_again_keeps_conversation(
         Incoming(message_id="pk1", number=PARENT, action=Action.PICK, ref="c" * 32, option=0)
     )
     assert llm.calls == [(PARENT, sentence)]
+    assert llm.picked == [PARENT]  # a tap answers the question: not an unclear round
 
     gate.act_result = {"ok": True, "code": "say_again"}
     await pipeline.handle(

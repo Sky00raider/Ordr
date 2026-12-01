@@ -142,6 +142,7 @@ def parse_cart(data: dict) -> Cart:
     in_stock = True
     for raw in items:
         item = _dict(raw, "cart item")
+        stocked = _flag(item.get("isInStockAndAvailable"), "stock flag")
         lines.append(
             CartLine(
                 sku_id=_text(item.get("skuId"), "skuId"),
@@ -150,9 +151,10 @@ def parse_cart(data: dict) -> Cart:
                 name=_text(item.get("itemName"), "itemName"),
                 pack=_text(item.get("itemVariant"), "itemVariant"),
                 unit_price_paise=paise(item.get("discountedFinalPrice"), "line price"),
+                in_stock=stocked,
             )
         )
-        in_stock = in_stock and _flag(item.get("isInStockAndAvailable"), "stock flag")
+        in_stock = in_stock and stocked
     bill = _dict(data.get("billBreakdown"), "bill")
     fees: dict[str, int] = {}
     for raw in _list(bill.get("lineItems"), "bill lines"):
@@ -169,6 +171,20 @@ def parse_cart(data: dict) -> Cart:
         all_in_stock=in_stock,
         # No unserviceable items and no cart warning (such as the minimum order value).
         serviceable=not data.get("unserviceableItems") and not data.get("cartWarning"),
+        below_minimum=_below_minimum(data.get("cartWarning")),
+    )
+
+
+MIN_ORDER_WARNING = 1001  # the store's cartWarning statusCode for "Minimum order value is Rs 99"
+
+
+def _below_minimum(warning: Any) -> bool:
+    """True only for the store's minimum-order warning. Any other warning stays unserviceable."""
+    if not isinstance(warning, dict):
+        return False
+    message = warning.get("message")
+    return warning.get("statusCode") == MIN_ORDER_WARNING or (
+        isinstance(message, str) and "minimum order" in message.lower()
     )
 
 
@@ -318,6 +334,10 @@ class StoreClient:
         body = [{"skuId": sku, "spinId": spin, "quantity": qty} for sku, spin, qty in items]
         data = await self._call("update_cart", {"selectedAddressId": address_id, "items": body})
         parse_cart(data)
+
+    async def clear_cart(self) -> None:
+        """Empties the whole store cart. Only for a cart that is exactly what Ordr wrote."""
+        await self._call("clear_cart", {})
 
     async def checkout(self, address_id: str) -> Placed:
         """Buys the server-side cart. UPI is always explicit and confirmDuplicate is never sent.

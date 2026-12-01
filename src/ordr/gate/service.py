@@ -83,6 +83,12 @@ DUPLICATE_STATES = (
     State.NEEDS_REVIEW,
     State.HANDED_OFF,
 )
+# Ends where Ordr wrote to the store cart and the order did not go ahead. A cart still exactly
+# as Ordr wrote it is emptied (`_tidy_cart`). Not emptied: HANDED_OFF (the approver's now),
+# BLOCKED (left for the approver to look at), and ends after checkout (the store emptied it).
+NO_ORDER_ENDS = frozenset({State.ABORTED, State.REJECTED, State.EXPIRED})
+# Audit events for the store cart: Ordr wrote it, then emptied it or left it to the approver.
+CART_FILLED, CART_CLEARED, CART_KEPT = "store_cart_filled", "store_cart_cleared", "store_cart_kept"
 
 
 class GateError(Exception):
@@ -410,20 +416,26 @@ class Gate:
                 raise GateError("not_found", "not waiting for a cart")
             household = gdb.get_household(conn, row["household_id"])
         request = json.loads(row["request_json"])["items"]
+        with self.db.tx() as conn:  # from here the store cart may hold this order's items
+            append_audit(conn, row["household_id"], mandate_id, CART_FILLED, {}, self.clock())
         try:
             await self.store.update_cart(
                 household["address_id"], [(i["sku_id"], i["spin_id"], i["qty"]) for i in request]
             )
             cart = await self.store.get_cart()
             problem = compare_cart(request, cart, household)
+            if problem == "below_minimum":  # its own words: adding items fixes it
+                raise GateError("below_minimum", problem)
             if problem:
                 raise GateError("not_available", problem)
             self._prepare(row, household, request, cart)
         except GateError as exc:
             self._abort(mandate_id, exc.code, exc.reason, notify)
+            await self._tidy_safely(row["store_account"])
             raise
         except StoreUnavailable as exc:
             self._abort(mandate_id, "store_error", str(exc), notify)
+            await self._tidy_safely(row["store_account"])
             raise GateError("store_error", str(exc)) from exc
         except BaseException:
             self._abort(mandate_id, "internal", "unexpected error")
@@ -636,6 +648,8 @@ class Gate:
         if the cart is not ours (rule 7), else fill and the read-back.
         """
         async with self.account_lock(store_account):
+            gdb.expire_due(self.db, self.clock())
+            await self._tidy_safely(store_account)
             while True:
                 gdb.expire_due(self.db, self.clock())
                 taken = self._take_next(store_account)
@@ -748,9 +762,86 @@ class Gate:
             with self.db.tx() as conn:
                 gdb.end_pause(conn, household["id"], account, self.clock())
 
+    # ----- leftover carts (test sheet 1 Dec, bug 1) ----------------------------------------
+
+    def _untidy(self, store_account: str) -> sqlite3.Row | None:
+        """The newest mandate whose items Ordr wrote to this account's store cart, if it ended
+        without an order and its cart has not been looked at since. Else None."""
+        conn = self.db.conn()
+        if gdb.account_busy(conn, store_account):
+            return None
+        row = conn.execute(
+            "SELECT m.* FROM mandates m JOIN audit_log a ON a.mandate_id = m.id "
+            "WHERE m.store_account = ? AND a.event = ? ORDER BY a.seq DESC LIMIT 1",
+            (store_account, CART_FILLED),
+        ).fetchone()
+        if row is None or State(row["state"]) not in NO_ORDER_ENDS:
+            return None
+        done = conn.execute(
+            "SELECT 1 FROM audit_log WHERE mandate_id = ? AND event IN (?, ?) LIMIT 1",
+            (row["id"], CART_CLEARED, CART_KEPT),
+        ).fetchone()
+        return None if done else row
+
+    def _untidy_accounts(self) -> list[sqlite3.Row]:
+        """Accounts whose newest Ordr cart belongs to an unlooked-at order that did not go
+        through. Database only, no store call."""
+        ends = _values(sorted(NO_ORDER_ENDS))
+        return (
+            self.db.conn()
+            .execute(
+                "SELECT m.store_account, m.household_id FROM mandates m "  # noqa: S608
+                "JOIN audit_log a ON a.mandate_id = m.id WHERE a.event = ? "
+                "AND a.seq = (SELECT MAX(b.seq) FROM audit_log b JOIN mandates n "
+                "ON n.id = b.mandate_id WHERE b.event = ? AND n.store_account = m.store_account) "
+                f"AND m.state IN ({_marks(sorted(NO_ORDER_ENDS))}) AND NOT EXISTS (SELECT 1 "
+                "FROM audit_log c WHERE c.mandate_id = m.id AND c.event IN (?, ?))",
+                (CART_FILLED, CART_FILLED, *ends, CART_CLEARED, CART_KEPT),
+            )
+            .fetchall()
+        )
+
+    async def _tidy_cart(self, store_account: str) -> None:
+        """Empty the store cart Ordr filled for an order that did not go ahead (Stop, Reject,
+        a cap, a failed read-back, expiry), so it does not sit in the
+        approver's cart or trip the next order's Replace prompt. Only if the cart is still
+        exactly the items Ordr wrote: anything the approver added or changed is theirs, and
+        then nothing is touched (rule 7). Each ended order is looked at once. Caller holds the
+        account lock."""
+        row = self._untidy(store_account)
+        if row is None:
+            return
+        live = await self.store.get_cart()
+        wrote: Counter[tuple[str, str]] = Counter()
+        for i in json.loads(row["request_json"])["items"]:
+            wrote[(i["sku_id"], i["spin_id"])] += i["qty"]
+        seen: Counter[tuple[str, str]] = Counter()
+        for line in live.lines:
+            seen[(line.sku_id, line.spin_id)] += line.qty
+        ours = bool(seen) and seen == wrote
+        if ours:
+            await self.store.clear_cart()
+        with self.db.tx() as conn:
+            append_audit(
+                conn,
+                row["household_id"],
+                row["id"],
+                CART_CLEARED if ours else CART_KEPT,
+                {"lines": len(live.lines)},
+                self.clock(),
+            )
+
+    async def _tidy_safely(self, store_account: str) -> None:
+        """`_tidy_cart` that never raises: a leftover cart is untidy, not unsafe."""
+        try:
+            await self._tidy_cart(store_account)
+        except Exception as exc:
+            log.warning("could not tidy the store cart: %s", type(exc).__name__)
+
     async def sweep_queue(self) -> None:
         """For the timer: expire held orders, end pauses on an empty cart, release. Each
-        account on its own, so one failure does not stop the rest."""
+        account on its own, so one failure does not stop the rest. An account whose last
+        Ordr cart was left behind by an order that ended (say, by expiry) is tidied too."""
         gdb.expire_due(self.db, self.clock())
         rows = (
             self.db.conn()
@@ -760,6 +851,7 @@ class Gate:
             )
             .fetchall()
         )
+        rows += self._untidy_accounts()
         done: set[str] = set()
         for entry in rows:
             account = entry["store_account"]
@@ -1056,6 +1148,8 @@ def compare_cart(request: list[dict], cart: Cart, household: sqlite3.Row) -> str
         return "extra_item"
     if not cart.all_in_stock:
         return "out_of_stock"
+    if cart.below_minimum:
+        return "below_minimum"
     if not cart.serviceable:
         return "not_serviceable"
     return None

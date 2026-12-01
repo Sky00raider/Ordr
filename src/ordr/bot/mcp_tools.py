@@ -32,6 +32,7 @@ KNOWN_CODES = (
     "not_available",
     "order_too_large",
     "queue_full",
+    "below_minimum",
 )
 
 

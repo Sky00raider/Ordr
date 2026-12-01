@@ -169,6 +169,7 @@ async def test_approve_moves_through_both_states_in_one_step_then_pays(w):
     events = [e for e, _ in audit]
     assert events[: events.index("committing") + 1] == [
         "mandate_created",
+        "store_cart_filled",
         "prepared",
         "parent_confirmed",
         "items_remembered",
@@ -234,7 +235,7 @@ async def test_reject_ends_it_without_a_confirm(w):
     assert await w.code("reject", mandate_id) == "rejected"
     assert w.state(mandate_id) is State.ABORTED
     events = [e for e, _ in w.audit(mandate_id)]
-    assert events[-1] == "rejected" and "parent_confirmed" not in events
+    assert events[-2:] == ["rejected", "store_cart_cleared"] and "parent_confirmed" not in events
     assert w.to_parent() == [] and w.attempts == 0
 
 

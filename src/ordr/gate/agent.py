@@ -106,6 +106,8 @@ ERRORS: dict[str, str] = {
     "over_cap": "The total is over the family's spending limit. Make the list smaller. Nothing "
     "was bought.",
     "order_too_large": "The list is too long to show on WhatsApp. Make it shorter.",
+    "below_minimum": "The items are below the store's minimum order value. Add more items. "
+    "Nothing was bought.",
 }
 OTHER_ERROR = "Refused. Nothing was bought."
 

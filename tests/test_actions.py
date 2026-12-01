@@ -192,6 +192,7 @@ async def test_happy_path_to_paid(w):
         "member_added",
         "member_added",
         "mandate_created",
+        "store_cart_filled",
         "prepared",
         "parent_confirmed",
         "items_remembered",
@@ -235,14 +236,16 @@ async def test_address_text_edited_is_blocked(w, monkeypatch):
     mandate_id = await w.confirmed()
     monkeypatch.setitem(ADDRESSES[0], "addressLine", "12, 3rd Cross, Jayanagar, Bengaluru 560011")
     assert await w.code("approve", mandate_id) == "blocked"
-    w.blocked(mandate_id, "cart_changed")
+    w.blocked(mandate_id, "address_changed")
 
 
 async def test_address_changed_is_blocked(w):
     mandate_id = await w.confirmed()
     STORE.switch_change_address()
     assert await w.code("approve", mandate_id) == "blocked"
-    w.blocked(mandate_id, "cart_changed")
+    w.blocked(mandate_id, "address_changed")
+    [told] = [m for m in w.outbox("blocked") if m["to"] == "kid"]
+    assert told["reason"] == "address_changed"
 
 
 async def test_an_emptied_cart_is_blocked(w):
@@ -256,7 +259,10 @@ async def test_rs_18_fee_passes_at_rs_363(w):
     mandate_id = await w.confirmed()
     STORE.switch_extra_fee(18)
     assert await w.code("approve", mandate_id) == "placed"
-    assert w.outbox("payment")[0]["total_paise"] == 36300
+    [payment] = w.outbox("payment")
+    assert (payment["total_paise"], payment["approved_total_paise"]) == (36300, 34500)
+    shown = messages.render("payment", Role.KID, payment, lang="en", phrase="blue door").text
+    assert "To pay: Rs 363, was Rs 345." in shown  # the fee rise is called out
     assert await w.code("pay", mandate_id) == "paid"
     assert w.outbox("receipt")[0]["total_paise"] == 36300
 
@@ -299,6 +305,10 @@ async def test_out_of_stock_is_blocked(w):
     STORE.switch_out_of_stock(MILK[0])
     assert await w.code("approve", mandate_id) == "blocked"
     w.blocked(mandate_id, "out_of_stock")
+    [told] = [m for m in w.outbox("blocked") if m["to"] == "kid"]
+    assert len(told["items"]) == 1 and "Milk" in told["items"][0]
+    shown = messages.render("blocked", Role.KID, told, lang="en", phrase="blue door").text
+    assert f"Out of stock: {told['items'][0]}." in shown
 
 
 async def test_not_serviceable_is_blocked(w):
@@ -339,7 +349,9 @@ async def test_expired_card(w):
     assert w.state(mandate_id) is State.EXPIRED
     assert w.told("expired") == {"kid", "parent"}
     assert w.row(mandate_id)["approval_sig"] is None
-    assert w.attempts == 0 and w.calls == before
+    # No order call. The only store calls empty the cart Ordr filled for it.
+    assert w.attempts == 0 and w.calls[len(before) :] == ["get_cart", "clear_cart"]
+    assert STORE.cart == {}
 
 
 async def test_expired_confirm_and_replace(w):
@@ -988,6 +1000,12 @@ async def test_dont_pay_while_the_store_says_pending_is_needs_review(w):
     assert await w.code("dont_pay", mandate_id) == "needs_review"
     w.in_review(mandate_id, "kid_did_not_pay", "IM-100001")
     assert w.pay_calls == 0
+    # It says what Ordr knows: nobody paid, the store order may still be open.
+    for msg in w.outbox("needs_review"):
+        assert msg["reason"] == "kid_did_not_pay"
+        role = Role.KID if msg["to"] == "kid" else Role.PARENT
+        shown = messages.render("needs_review", role, msg, lang="en", phrase="blue door").text
+        assert "not sure" not in shown and "pay" in shown
 
 
 async def test_dont_pay_after_the_store_failed_it_is_unpaid(w):

@@ -88,10 +88,11 @@ The approver has one store cart. Only one order can be in it.
 - When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now. An item that is gone or out of stock ends that held order ("not available"), never a swap, and the next one gets its turn.
 - One open or held order per asker: an asker with an order past the read-back, or already held, is refused (`order_already_open`). At most 3 held per approver (`queue_full`). The asker can Stop a held order. A held order expires `mandate_ttl_minutes` after it was held. Removing an asker stops their held order.
 - Rule 7 is unchanged: the approver's own items in the cart still need their tap before Ordr replaces them.
+- **Leftover carts (1 Dec, after test sheet checkpoint 2).** When an order that Ordr put in the store cart ends without going ahead (Stop, Reject, a cap, a failed read-back such as below the store minimum, expiry), Ordr empties the store cart with `clear_cart`, but only if the cart is still exactly the items Ordr wrote. Anything the approver added or changed is theirs and is left alone (rule 7). Each ended order is looked at once (audit `store_cart_cleared` or `store_cart_kept`). Not emptied: `BLOCKED` (left for the approver to look at), `HANDED_OFF` (theirs now), and ends after checkout.
 - **After "Not now"**, releases for that store account pause for 30 minutes, or until the sweep sees the store cart empty, whichever comes first. At most one Replace prompt per 30 minutes. New orders in the pause are held too. The held askers hear nothing new; their orders still expire normally.
 
 ## 7. Item memory and reorder
-**Memory (P2).** Defaults are kept **per asker**, not per household (the cook's "the usual" is not Amma's). Same rules as v1.4.2 section 6A: saved after Confirm, used only if found in a fresh search and in stock, always shown in the read-back, cleared with "forget".
+**Memory (P2).** Defaults are kept **per asker**, not per household (the cook's "the usual" is not Amma's). Same rules as v1.4.2 section 6A: saved after Confirm, used only if found in a fresh search and in stock, always shown in the read-back, cleared with "forget". A default is the **product** (brand and pack), not the quantity (1 Dec): "milk" means the usual milk, 1 packet unless the asker says a number. The saved quantity is used only for "the usual" or "same as before".
 
 **Reorder (P3).** "Same as last time" or "ಹಿಂದಿನ ಸಲದ ಹಾಗೆ": take this asker's last `PAID` order, search each item again, normal read-back. Missing or changed items are asked about, never swapped.
 
@@ -130,7 +131,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | 4. Five assistant tools | Unchanged on the Ordr MCP server. `ask_choice` is a bot-side step, not a server tool |
 | 5. IDs from a search in the last 15 min | Unchanged. Queue, memory and reorder all search again |
 | 6. Presses from the right number, current ID | Extended to prompts (`join`, `lang`, `voice`, `choice`, `add`, `remove`): the prompt's own member (invited for join, else active), unused, unexpired, newest, right kind, checked in one place. Checks use `member_id` and role |
-| 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart |
+| 7. Never replace the approver's cart without a tap | Unchanged. The queue never touches the store cart. Ordr empties only a cart that is still exactly what it wrote for an order that did not go ahead (section 6) |
 | 8. Re-read and check after approval | Unchanged |
 | 9. Re-read the order, no blind retry | Unchanged |
 | 10. Ceiling = quote + Rs 30 | Lowered to the per-order cap and to what is left of the monthly cap. Only a total over a cap is refused (a Rs 1,480 order under a Rs 1,500 cap gets a Rs 1,500 ceiling) |

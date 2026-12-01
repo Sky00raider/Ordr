@@ -685,11 +685,11 @@ async def test_a_dropped_out_of_stock_item_aborts(w):
     assert w.open_count() == 0
 
 
-async def test_a_cart_under_the_store_minimum_is_not_available(w):
+async def test_a_cart_under_the_store_minimum_says_so(w):
     await w.search("milk")
     with pytest.raises(GateError) as err:
         await w.prepare(item(MILK))  # Rs 55 plus fees, store minimum is Rs 99
-    assert err.value.code == "not_available"
+    assert err.value.code == "below_minimum"
     assert w.open_count() == 0
 
 
@@ -762,10 +762,9 @@ async def test_a_store_failure_leaves_no_open_mandate(w, failing):
     assert w.open_count() == 0
     assert w.db.conn().execute("SELECT state FROM mandates").fetchone()[0] == "ABORTED"
     w.store.get_cart, w.store.update_cart = real_get, real_update  # type: ignore[method-assign]
-    # The account is free again. A cart that Ordr filled but never got to hash is not known to
-    # be ours, so the next prepare asks the kid instead of replacing it.
-    expected = "waiting_for_kid" if failing == "get_cart_after" else "prepared"
-    assert (await w.prepare(item(ATTA)))["status"] == expected
+    # The account is free again. A cart Ordr filled is emptied once the store answers again,
+    # so the next prepare fills it without asking the kid.
+    assert (await w.prepare(item(ATTA)))["status"] == "prepared"
 
 
 async def test_an_odd_store_response_is_a_store_error(w):
@@ -958,7 +957,7 @@ async def test_audit_log_is_this_households_only_newest_first_and_limited(w):
         gdb.append_audit(conn, other, None, "theirs")
     log = await w.gate.get_audit_log(w.parent, 100)
     events = [e["event"] for e in log["entries"]]
-    assert events == ["prepared", "mandate_created"]
+    assert events == ["prepared", "store_cart_filled", "mandate_created"]
     assert all(e["mandate_id"] == first["mandate_id"] for e in log["entries"])
     assert set(log["entries"][0]) == {"ts", "event", "mandate_id"}
     assert len((await w.gate.get_audit_log(w.parent, 1))["entries"]) == 1
@@ -1029,3 +1028,75 @@ async def test_the_readback_goes_to_the_asker_who_ordered(w):
         .fetchone()
     )
     assert row["member_id"] == other.member_id == w.row(out["mandate_id"])["asker_id"]
+
+
+# ----- a cart left by an order that did not go ahead is emptied (test sheet 1 Dec, bug 1) -----
+
+
+def cart_events(w) -> list[str]:
+    rows = w.db.conn().execute(
+        "SELECT event FROM audit_log WHERE event LIKE 'store_cart_%' ORDER BY seq"
+    )
+    return [r[0] for r in rows]
+
+
+async def test_a_cap_refusal_empties_the_cart_it_filled(w):
+    await w.search("atta", "oil")
+    with pytest.raises(GateError):
+        await w.prepare(item(ATTA, 4), item(OIL5))
+    assert STORE.cart == {}
+    assert cart_events(w) == ["store_cart_filled", "store_cart_cleared"]
+
+
+async def test_an_order_under_the_store_minimum_empties_the_cart(w):
+    await w.search("milk")
+    with pytest.raises(GateError):
+        await w.prepare(item(MILK))
+    assert STORE.cart == {}
+
+
+async def test_abort_empties_the_cart_and_the_next_order_is_not_asked_to_replace(w):
+    await w.search("atta", "milk")
+    first = await w.prepare(item(ATTA))
+    await w.gate.abort_order(w.parent, first["mandate_id"])
+    assert STORE.cart == {}
+    assert (await w.prepare(item(MILK, 2)))["status"] == "prepared"
+
+
+async def test_a_cart_the_kid_changed_is_left_alone(w):
+    await w.search("atta")
+    first = await w.prepare(item(ATTA))
+    STORE.cart[MILK[1]] = 1  # the kid adds a line in the store app
+    await w.gate.abort_order(w.parent, first["mandate_id"])
+    assert STORE.cart == {ATTA[1]: 1, MILK[1]: 1}
+    assert cart_events(w) == ["store_cart_filled", "store_cart_kept"]
+    await w.gate.sweep_queue()  # looked at once only
+    assert "clear_cart" not in w.calls and cart_events(w)[-1] == "store_cart_kept"
+
+
+async def test_an_expired_order_is_emptied_by_the_sweep(w):
+    await w.search("atta")
+    first = await w.prepare(item(ATTA))
+    w.now[0] += timedelta(minutes=61)
+    await w.gate.sweep_queue()
+    assert w.state(first["mandate_id"]) is State.EXPIRED
+    assert STORE.cart == {}
+    calls = len(w.calls)
+    await w.gate.sweep_queue()
+    assert len(w.calls) == calls  # nothing left to look at, no store call
+
+
+async def test_a_store_error_while_tidying_is_retried_by_the_sweep(w):
+    await w.search("atta")
+    first = await w.prepare(item(ATTA))
+    real = w.store.clear_cart
+
+    async def down():
+        raise StoreUnavailable("down")
+
+    w.store.clear_cart = down  # type: ignore[method-assign]
+    await w.gate.abort_order(w.parent, first["mandate_id"])
+    assert STORE.cart == {ATTA[1]: 1}
+    w.store.clear_cart = real  # type: ignore[method-assign]
+    await w.gate.sweep_queue()
+    assert STORE.cart == {}

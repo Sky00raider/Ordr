@@ -125,6 +125,7 @@ PAYMENT_WINDOW = timedelta(minutes=5, seconds=30)
 
 # A tap-choice question, as for the model's text questions (bot `clip_question`).
 MAX_QUESTION = 300
+MAX_GONE_NAMES = 5  # out-of-stock names saved and shown on a block
 PACK_TEXT = 20  # characters of a pack size, as in search results for the model
 
 # The press did what its button says. Every other code is a refusal or a bad ending.
@@ -1295,12 +1296,16 @@ class Actions:
             "live_items": [[ln.sku_id, ln.spin_id, ln.qty] for ln in live.lines],
             "live_fees_paise": live.fees_paise,
         }
+        moved = (live.address_id, live.address_text) != (approved.address_id, approved.address_text)
+        if live.lines and moved:  # its own words: "cart changed" hid the real reason
+            raise _Blocked("address_changed", seen)
         if not live.lines or cart_hash(live, store=self.store.store_id) != row["cart_hash"]:
             raise _Blocked("cart_changed", seen)
         if not 0 < live.total_paise <= row["max_total_paise"]:
             raise _Blocked("over_ceiling", seen)
         if not live.all_in_stock:
-            raise _Blocked("out_of_stock", seen)
+            gone = [ln.name for ln in live.lines if not ln.in_stock][:MAX_GONE_NAMES]
+            raise _Blocked("out_of_stock", {**seen, "items": gone})
         if not live.serviceable:
             raise _Blocked("not_serviceable", seen)
         with self.db.tx() as conn:
@@ -1340,7 +1345,7 @@ class Actions:
 
     def _block(self, mandate_id: str, reason: str, data: Mapping[str, Any]) -> str:
         told = {"reason": reason} | {
-            k: data[k] for k in ("total_paise", "max_total_paise") if k in data
+            k: data[k] for k in ("total_paise", "max_total_paise", "items") if k in data
         }
         return self._move(
             mandate_id,
@@ -1436,8 +1441,10 @@ class Actions:
                     now=now,
                 )
             else:
+                card = _card(row)
                 payment = {
-                    **_card(row),
+                    **card,
+                    "approved_total_paise": card["total_paise"],  # the payment says if it moved
                     "order_id": placed.order_id,
                     "total_paise": placed.total_paise,
                     "buttons": [Action.PAY.value, Action.DONT_PAY.value],
