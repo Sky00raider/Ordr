@@ -203,6 +203,21 @@ Most important first.
 | 2, 3 | 5.3 / 6.10 | **Fail (regression)** | Voice note "ondu kg atta mattu eradu packet haalu", transcript perfect. Bot: "I did not understand. Please tell me the items again." Log 17:31:08: 3 rounds, 4 search_products, last model round 14.8 s with no tool call, then the fallback. Same note at 16:16 got a proper question in Kannada. Likely the bug 2 guard (refuse prepare_order after a choice) leaves the model with nothing to send. 6.10 could not be reached |
 | 7 | 3.3, 2.4, 2.5, 2.6 | Not run yet | |
 
+### Re-test after #71 (1 Dec, 18:10 to 18:35, branch `fix-item-matching`)
+The two regressions above are fixed by #71 (search again for a new order in an old conversation; one more try before "I did not understand").
+
+| Bug | Rows | Result | Notes |
+|---|---|---|---|
+| 2 | 6.1 | Pass | After forget, "milk" got a 4-option tap question, no read-back. Then, with history in the conversation, "2 litres milk": log `rounds=2`, `search_products` then `prepare_order`, 6.5 s. It kept the Kaveri 1 L A had tapped a minute before |
+| 2 | 5.3 | Pass | The 17:31 voice note now gets a question (3 rounds, 12.5 s), no "did not understand". Retry not needed this time |
+| 3 | 6.10 | Pass | Two questions in romanized Kannada, then "5 kg atta, Kaveri 1 L, 2 packets" gave the read-back (Rs 400). No "Please say the order again" |
+| 7 | 2.4 | Pass | "The delivery address in the store cart is not the one on the card, so nothing was ordered." |
+| 7 | 2.5 | Pass | "Out of stock: Kaveri Toned Milk." |
+| 7 | 2.6 | Pass | "To pay: Rs 363, was Rs 345. You approved up to Rs 375." |
+| 7 | 3.3 | Pass | "You tapped Don't pay, so Ordr did not pay. The store still shows the order as waiting for payment, and Ordr cannot cancel it..." then "I have checked it" |
+
+All 8 bugs from checkpoint 2 now pass on Telegram. Still open: Gemini speed (rounds 2 to 15 s, turns 6 to 41 s), 7.8 Kannada wording (Farzin).
+
 New Kannada lines for 7.8 (Farzin): `below_minimum`, `review_dnp_*`, `review_stop_*`, `address_changed`, `blocked_gone`, `pay_changed`.
 
 Not bugs, for the demo: the laptop lost internet 16:04 to 16:07 and the outbox delivered late but once (keep a hotspot ready). Order IDs restart at IM-100001 after a store reset.
