@@ -21,7 +21,9 @@ def _resolve_hooks_dir(repo_root: Path) -> Path:
 
 
 def _render_shim(hook_name: str, python_exe: str) -> str:
-    posix_python = Path(python_exe).as_posix()
+    # Git for Windows runs hooks in sh, which wants forward slashes. Path.as_posix() only does
+    # this on Windows, so replace them directly (same result on every OS).
+    posix_python = python_exe.replace("\\", "/")
     return f'#!/bin/sh\n{_MANAGED_MARKER}\n"{posix_python}" -m strata.cli hook {hook_name} "$@"\n'
 
 

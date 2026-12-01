@@ -57,6 +57,10 @@ def test_end_to_end_installed_git_hooks_block_secrets_and_prefill(
     env["PYTHONPATH"] = src_dir
     env["GIT_TERMINAL_PROMPT"] = "0"
     env.pop("GEMINI_API_KEY", None)
+    # GitHub Actions sets CI=true, which Strata treats as "nobody at the editor" and so writes
+    # the suggestion commented out. This test drives a real editor, so it is interactive.
+    env.pop("CI", None)
+    env.pop("STRATA_NON_INTERACTIVE", None)
 
     # Confirm non-interactive GIT_EDITOR=true aborts rather than silently committing AI draft
     res_abort = subprocess.run(
