@@ -59,7 +59,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Niranjan | One-command start and reset: `python -m ordr.start [--reset]` | In progress |
 | Niranjan | Home page (8008, may be tunnelled) and judge screen (8007, local only). PRD section 9A | In progress |
 | Niranjan | One tap when asker = approver (Phase 2), team Anthropic key with a spending limit, all merges | To do |
-| Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | To do |
+| Joel | Vonage voice notes both ways (inbound media download, outbound audio from a short-lived URL on 8003) | Merged (#45). Live test next |
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
 | Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku vs current model | To do |
 | Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |
