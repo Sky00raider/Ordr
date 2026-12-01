@@ -157,6 +157,25 @@ PAY_LINK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # Delivery tracking stops this long after payment, even if the store never says DELIVERED.
 TRACK_WINDOW = timedelta(hours=3)
 TRACK_NAMES = 2  # item names in a tracking message; the rest are counted
+# "Where is my order" before payment, or after an order ended without one (PRD v1.5 s. 9E).
+# The state is the gate's own; the message key says it in words.
+STATE_TRACK: dict[str, str] = {
+    State.HELD.value: "held",
+    State.WAITING_FOR_CART.value: "cart_wait",
+    State.PREPARED.value: "confirm",
+    State.PARENT_CONFIRMED.value: "approve_wait",
+    State.HANDOFF_WARNED.value: "approve_wait",
+    State.APPROVED.value: "pay_wait",
+    State.COMMITTING.value: "pay_wait",
+    State.PLACED_PENDING_PAYMENT.value: "pay_wait",
+    State.REJECTED.value: "rejected",
+    State.UNPAID.value: "unpaid",
+    State.EXPIRED.value: "expired",
+    State.ABORTED.value: "stopped",
+    State.NEEDS_REVIEW.value: "review",
+    State.BLOCKED.value: "review",
+    State.HANDED_OFF.value: "handed",
+}
 
 # A tap-choice question, as for the model's text questions (bot `clip_question`).
 MAX_QUESTION = 300
@@ -470,6 +489,8 @@ class Actions:
             return self._ask_agent(number, AGENT_ASKS[kind])
         if kind == "problem":
             return self._guard("problem word", lambda: self.after.ask_problem(number))
+        if kind == "settings":
+            return self._guard("settings word", lambda: self._settings(number))
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -492,6 +513,37 @@ class Actions:
                 }
             prompt_id = gdb.create_prompt(conn, member["member_id"], wanted, now=self._now())
             gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id, **payload})
+        return _result("asked")
+
+    def _settings(self, number: str) -> dict[str, Any]:
+        """ "my settings" from any active member (PRD v1.5 s. 9E). Read only. The address is the
+        household's, saved from the store account at setup, never typed in chat."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member):
+            return _result("not_found")
+        policy = self.gate.policy
+        with self.db.tx() as conn:
+            household = gdb.get_household(conn, member["household_id"])
+            approver = gdb.approver_of(conn, member["household_id"])
+            if household is None or approver is None:
+                return _result("not_found")
+            spent = self.gate.spent_this_month(
+                conn, {"store_account": household["store_account"], "id": ""}, self._now()
+            )
+            gdb.enqueue_to(
+                conn,
+                member["member_id"],
+                "settings_show",
+                {
+                    "label": member["label"],
+                    "lang": member["lang"],
+                    "voice": bool(member["voice"]),
+                    "approver": approver["label"],
+                    "address": household["address_text"],
+                    "order_cap": policy.per_order_cap_paise,
+                    "month_left": max(0, policy.monthly_cap_paise - spent),
+                },
+            )
         return _result("asked")
 
     def _guard(self, what: str, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -1868,19 +1920,40 @@ class Actions:
             if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
                 return _result("not_found")
             me = member["member_id"]
-            row = gdb.latest_paid(self.db.conn(), me, self._now(), TRACK_WINDOW)
-            kind, body, code = "track_none", {}, "none"
+            now = self._now()
+            row = gdb.latest_paid(self.db.conn(), me, now, TRACK_WINDOW)
+            sends: list[tuple[str, dict[str, Any]]] = []
+            code = "none"
             if row is not None:
                 try:
                     delivery = await self._delivery(row)
-                    kind, body, code = "delivery_status", _track_body(row, delivery), "status"
+                    sends.append(("delivery_status", _track_body(row, delivery)))
+                    code = "status"
                 except StoreUnavailable as exc:
                     log.warning("delivery status unclear: %s", exc)
-                    kind, body, code = "track_unknown", {}, "unknown"
+                    sends.append(("track_unknown", {}))
+                    code = "unknown"
+            # A newer order that is not paid (or none paid at all): say where it stands, from
+            # the gate's own state. Never the model.
             with self.db.tx() as conn:
                 if not gdb.is_active(gdb.get_member(conn, me)):  # removed meanwhile
                     return _result("not_found")
-                gdb.enqueue_to(conn, me, kind, body)
+                last = gdb.latest_order(conn, me, now - TRACK_WINDOW)
+                if (
+                    last is not None
+                    and (row is None or last["id"] != row["id"])
+                    and last["state"] in STATE_TRACK
+                ):
+                    approver = gdb.approver_of(conn, member["household_id"])
+                    label = approver["label"] if approver is not None else ""
+                    sends.append(
+                        ("track_state", {"state": STATE_TRACK[last["state"]], "approver": label})
+                    )
+                    code = "state" if code == "none" else code
+                if not sends:
+                    sends.append(("track_none", {}))
+                for kind, body in sends:
+                    gdb.enqueue_to(conn, me, kind, body)
             return {"ok": True, "code": code}
         except Exception as exc:  # no details: they could hold a number
             log.error("where is my order failed: %s", type(exc).__name__)

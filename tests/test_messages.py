@@ -89,6 +89,16 @@ def payload(kind: str, **more) -> dict:
         "handoff_cancelled": {"mandate_id": "m1"},
         "handoff_failed": {"mandate_id": "m1"},
         "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
+        "track_state": {"state": "approve_wait", "approver": "Ravi"},
+        "settings_show": {
+            "label": "Amma",
+            "lang": "en",
+            "voice": True,
+            "approver": "Ravi",
+            "address": "12 MG Road, Bengaluru 560001",
+            "order_cap": 150000,
+            "month_left": 600000,
+        },
         "delivery_status": {
             "mandate_id": "m1",
             "stage": "OUT_FOR_DELIVERY",

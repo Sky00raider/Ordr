@@ -1555,6 +1555,16 @@ def latest_paid(
     ).fetchone()
 
 
+def latest_order(conn: sqlite3.Connection, asker_id: str, since: datetime) -> sqlite3.Row | None:
+    """This asker's newest order of any state, made after `since` (PRD v1.5 s. 9E: "where is
+    my order" before payment too). Read only."""
+    return conn.execute(
+        "SELECT * FROM mandates WHERE asker_id = ? AND created_at > ? "
+        "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (asker_id, iso(since)),
+    ).fetchone()
+
+
 def last_delivery_stage(conn: sqlite3.Connection, mandate_id: str) -> str | None:
     """The last stage already sent for this order, or None."""
     row = conn.execute(

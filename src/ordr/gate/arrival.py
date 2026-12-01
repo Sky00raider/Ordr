@@ -43,6 +43,8 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 PROBLEM_WINDOW = timedelta(hours=48)  # "problem" finds an order delivered this recently
+# A newer paid order not delivered yet: "problem" answers with its tracking instead.
+ON_THE_WAY = timedelta(hours=3)
 CHECK_WINDOW = timedelta(hours=48)  # an older delivery never gets a check (after a restart)
 MEMORY_AFTER = timedelta(hours=24)  # no All OK this long after the check: memory is saved
 SEND_LATE = timedelta(hours=24)  # an unsent report older than this is dropped, not sent
@@ -203,6 +205,11 @@ class AfterDelivery:
         now = self._now()
         with self.db.tx() as conn:
             row = gdb.latest_delivered(conn, me, now - PROBLEM_WINDOW)
+            paid = gdb.latest_paid(conn, me, now, ON_THE_WAY)
+            if paid is not None and (row is None or paid["id"] != row["id"]):
+                # Paid but not delivered yet: the bot answers with "where is my order" instead
+                # (PRD v1.5 s. 9E). Nothing is sent here.
+                return {"ok": True, "code": "on_the_way"}
             if row is None:
                 gdb.enqueue_to(conn, me, "problem_none", {})
             else:
