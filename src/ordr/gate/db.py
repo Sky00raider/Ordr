@@ -66,6 +66,7 @@ from pathlib import Path
 from typing import Any
 
 from ordr.contracts import (
+    NOTE_KINDS,
     PROMPT_ACTIONS,
     TEXT_KINDS,
     TRANSITIONS,
@@ -85,6 +86,13 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.REMOVE: timedelta(minutes=15),
     PromptKind.FORGET: timedelta(minutes=15),
     PromptKind.AGENT: timedelta(minutes=15),
+    # After delivery (PRD v1.5 s. 9D). The send prompt is the 5 minute window for a voice note
+    # or photo; after it the sweep sends the report as it is.
+    PromptKind.ARRIVAL: timedelta(hours=24),
+    PromptKind.PROBLEM_ITEM: timedelta(hours=24),
+    PromptKind.PROBLEM_REASON: timedelta(hours=24),
+    PromptKind.PROBLEM_SEND: timedelta(minutes=5),
+    PromptKind.PROBLEM_NOTED: timedelta(hours=48),
 }
 MAX_ASKERS = 5
 MAX_PHRASE = 100  # characters of a remembered phrase
@@ -876,10 +884,11 @@ def use_prompt(
 def use_text_prompt(
     conn: sqlite3.Connection, member_id: str, kind: PromptKind, now: datetime | None = None
 ) -> sqlite3.Row | None:
-    """The same check for a prompt answered by text (an add prompt: the label). The member's
-    newest prompt of this kind is used, if it is unused and unexpired. Returns it or None."""
+    """The same check for a prompt answered by text (an add prompt: the label), or by a voice
+    note or photo (a problem report's send prompt). The member's newest prompt of this kind is
+    used, if it is unused and unexpired. Returns it or None."""
     assert conn.in_transaction, "a prompt is used inside the transaction of its change"
-    if kind not in TEXT_KINDS or not isinstance(member_id, str):
+    if kind not in TEXT_KINDS | NOTE_KINDS or not isinstance(member_id, str):
         return None
     return _use(conn, member_id, kind, "text", now)
 
@@ -1028,15 +1037,21 @@ def memory_phrase(heard_as: Any) -> str:
 
 
 def remember_items(
-    conn: sqlite3.Connection, mandate: sqlite3.Row, now: datetime | None = None
+    conn: sqlite3.Connection,
+    mandate: sqlite3.Row,
+    now: datetime | None = None,
+    skip: frozenset[tuple[str, str]] = frozenset(),
 ) -> int:
-    """Save the asker's items from a mandate they just confirmed. Returns rows written.
+    """Save the asker's items from a delivered order. Returns rows written.
 
-    Items and phrases come from `request_json` (fixed for life), name and pack from
-    `quote_json` (read from the store at PREPARED). A line heard as "haalu; milk" is saved under
-    both phrases. A newer Confirm of the same phrase replaces the old choice.
+    Called once per order (PRD v1.5 s. 9D): on the asker's All OK, or 24 h after the check with
+    no answer, or at delivery for a self-order. Never for a (sku_id, spin_id) in `skip`: an item
+    reported as a problem. Items and phrases come from `request_json` (fixed for life), name and
+    pack from `quote_json` (read from the store at PREPARED). A line heard as "haalu; milk" is
+    saved under both phrases. A newer order of the same phrase replaces the old choice. The
+    `items_remembered` audit row is written even for 0 rows: it marks the order as done.
     """
-    assert conn.in_transaction, "memory is written in the transaction of the Confirm"
+    assert conn.in_transaction, "memory is written inside a transaction"
     now = now or utc_now()
     request = json.loads(mandate["request_json"])["items"]
     quoted = {
@@ -1045,7 +1060,7 @@ def remember_items(
     written = 0
     for item in request:
         line = quoted.get((item["sku_id"], item["spin_id"]))
-        if line is None:
+        if line is None or (item["sku_id"], item["spin_id"]) in skip:
             continue
         for part in str(item.get("heard_as", "")).split(";"):
             phrase = memory_phrase(part)
@@ -1070,16 +1085,37 @@ def remember_items(
                 ),
             )
             written += 1
-    if written:
+    append_audit(
+        conn,
+        mandate["household_id"],
+        mandate["id"],
+        "items_remembered",
+        {"member_id": mandate["asker_id"], "rows": written},
+        now,
+    )
+    return written
+
+
+def forget_product(
+    conn: sqlite3.Connection, member_id: str, sku_id: str, spin_id: str, now: datetime | None = None
+) -> int:
+    """Delete this asker's memory of one product: it was reported as a problem. Returns rows."""
+    assert conn.in_transaction, "memory is cleared inside a transaction"
+    gone = conn.execute(
+        "DELETE FROM item_memory WHERE member_id = ? AND sku_id = ? AND spin_id = ?",
+        (member_id, sku_id, spin_id),
+    ).rowcount
+    if gone:
+        member = get_member(conn, member_id)
         append_audit(
             conn,
-            mandate["household_id"],
-            mandate["id"],
-            "items_remembered",
-            {"member_id": mandate["asker_id"], "rows": written},
+            member["household_id"],
+            None,
+            "items_forgotten",
+            {"member_id": member_id, "sku_id": sku_id, "rows": gone},
             now,
         )
-    return written
+    return gone
 
 
 def usuals_for(conn: sqlite3.Connection, member_id: str) -> dict[tuple[str, str], int]:
@@ -1527,3 +1563,88 @@ def last_delivery_stage(conn: sqlite3.Connection, mandate_id: str) -> str | None
         (mandate_id, DELIVERY_EVENT),
     ).fetchone()
     return row["stage"] if row is not None else None
+
+
+# ----- after delivery (PRD v1.5 s. 9D) -----------------------------------------------------
+# No new table, as for tracking: what happened to a delivered order is in its audit rows.
+# `arrival_asked` (the check was sent), `arrival_ok`, `problem_reported` (item and reason only),
+# `items_remembered` (memory saved, once). Delivered time is the DELIVERED `delivery_stage` row.
+
+_DELIVERED_AT = (
+    "SELECT mandate_id, MIN(ts) AS ts FROM audit_log WHERE event = 'delivery_stage' "
+    "AND json_extract(data_json, '$.stage') = 'DELIVERED' GROUP BY mandate_id"
+)
+
+
+def delivered_orders(conn: sqlite3.Connection, since: datetime) -> list[sqlite3.Row]:
+    """PAID orders the store said were DELIVERED after `since`, oldest first, with
+    `delivered_at`, `asked_at` (the check, or None) and `remembered` (0 or 1)."""
+    return conn.execute(
+        f"SELECT m.*, d.ts AS delivered_at, "  # noqa: S608
+        "(SELECT MIN(a.ts) FROM audit_log a WHERE a.mandate_id = m.id "
+        "AND a.event = 'arrival_asked') AS asked_at, "
+        "EXISTS (SELECT 1 FROM audit_log a WHERE a.mandate_id = m.id "
+        "AND a.event = 'items_remembered') AS remembered "
+        f"FROM mandates m JOIN ({_DELIVERED_AT}) d ON d.mandate_id = m.id "
+        "WHERE m.state = ? AND d.ts > ? ORDER BY d.ts, m.rowid",
+        (State.PAID.value, iso(since)),
+    ).fetchall()
+
+
+def latest_delivered(
+    conn: sqlite3.Connection, asker_id: str, since: datetime
+) -> sqlite3.Row | None:
+    """This asker's most recently delivered PAID order, if delivered after `since`."""
+    return conn.execute(
+        f"SELECT m.*, d.ts AS delivered_at FROM mandates m JOIN ({_DELIVERED_AT}) d "  # noqa: S608
+        "ON d.mandate_id = m.id WHERE m.asker_id = ? AND m.state = ? AND d.ts > ? "
+        "ORDER BY d.ts DESC, m.rowid DESC LIMIT 1",
+        (asker_id, State.PAID.value, iso(since)),
+    ).fetchone()
+
+
+def has_event(conn: sqlite3.Connection, mandate_id: str, event: str) -> bool:
+    return (
+        conn.execute(
+            "SELECT 1 FROM audit_log WHERE mandate_id = ? AND event = ? LIMIT 1",
+            (mandate_id, event),
+        ).fetchone()
+        is not None
+    )
+
+
+def problem_items(conn: sqlite3.Connection, mandate_id: str) -> frozenset[tuple[str, str]]:
+    """(sku_id, spin_id) of every item reported as a problem on this order."""
+    rows = conn.execute(
+        "SELECT json_extract(data_json, '$.sku_id') AS sku, "
+        "json_extract(data_json, '$.spin_id') AS spin FROM audit_log "
+        "WHERE mandate_id = ? AND event = 'problem_reported'",
+        (mandate_id,),
+    ).fetchall()
+    return frozenset((r["sku"], r["spin"]) for r in rows)
+
+
+def prompt_open(conn: sqlite3.Connection, member_id: str, kind: PromptKind, now: datetime) -> bool:
+    """True if this member has an unused, unexpired prompt of this kind. A hint only: a press
+    or text answer is still checked by `use_prompt` / `use_text_prompt`."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM prompts WHERE member_id = ? AND kind = ? AND used_at IS NULL "
+            "AND expires_at > ? LIMIT 1",
+            (member_id, kind.value, iso(now)),
+        ).fetchone()
+        is not None
+    )
+
+
+def close_prompt(conn: sqlite3.Connection, prompt_id: str, now: datetime) -> bool:
+    """Mark an expired, unused prompt used, for a sweep that acts on it (a problem report whose
+    5 minutes passed). False if it was used meanwhile."""
+    assert conn.in_transaction, "a prompt is closed inside the transaction of its change"
+    return (
+        conn.execute(
+            "UPDATE prompts SET used_at = ? WHERE prompt_id = ? AND used_at IS NULL",
+            (iso(now), prompt_id),
+        ).rowcount
+        == 1
+    )

@@ -231,7 +231,10 @@ async def test_telegram_gets_pay_as_a_mini_app_next_to_dont_pay():
 
 
 async def test_other_channels_send_the_link_in_text_and_dont_pay_as_a_button():
-    gate, channel = FakeGate(), FakeChannel()
+    # Meta, Vonage and console have no send_buttons_with_link.
+    channel = FakeChannel()
+    channel.send_buttons_with_link = None  # type: ignore[assignment]
+    gate = FakeGate()
     gate.rows = [pay_row()]
     assert await Outbox(gate, channel, interval=0.01).tick() is True
     [(how, _, text, buttons)] = channel.sent
@@ -242,13 +245,12 @@ async def test_other_channels_send_the_link_in_text_and_dont_pay_as_a_button():
 @pytest.mark.parametrize(
     "extra",
     [
-        {"kind": "receipt"},
         {"link": {"label": "Pay", "url": "http://store.example.test/pay/x"}},
         {"link": {"label": "", "url": PAY_URL}},
         {"link": "nope"},
     ],
 )
-async def test_only_a_payment_row_with_an_https_link_gets_the_mini_app(extra):
+async def test_only_an_https_link_gets_the_mini_app(extra):
     gate, channel = FakeGate(), LinkChannel()
     gate.rows = [pay_row(**extra)]
     await Outbox(gate, channel, interval=0.01).tick()
@@ -275,7 +277,7 @@ async def test_telegram_keyboard_has_a_web_app_pay_and_a_callback_dont_pay():
     channel = tg_client(handler)
     button = Button(Action.DONT_PAY, "m" * 32, "❌ Don't pay")
     await channel.send_buttons_with_link(BOT_KID, "text", [button], "💳 Pay ₹345", PAY_URL)
-    [[pay, dont]] = seen["body"]["reply_markup"]["inline_keyboard"]
+    [[dont], [pay]] = seen["body"]["reply_markup"]["inline_keyboard"]  # Pay under Don't pay
     assert pay == {"text": "💳 Pay ₹345", "web_app": {"url": PAY_URL}}
     assert "callback_data" not in pay  # the Pay link can never come back as a press
     assert dont["text"] == "❌ Don't pay" and dont["callback_data"].startswith("dont_pay:")

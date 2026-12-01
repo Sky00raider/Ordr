@@ -198,7 +198,8 @@ def _add_vonage_routes(app: FastAPI, vonage: Vonage) -> None:
 
     @app.get("/vonage/media/{name}")
     async def vonage_media(name: str) -> Response:
-        """A voice note for Vonage to fetch. The random token is the only key; it expires."""
+        """A voice note (or problem report photo) for Vonage to fetch. The random token is
+        the only key; it expires."""
         found = vonage.media(name)
         if found is None:
             return JSONResponse({"detail": "not found"}, status_code=404)

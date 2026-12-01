@@ -679,8 +679,8 @@ async def test_member_lookup_is_by_header_only_and_says_who_it_is(live):
     asker = await live.call("GET", "/internal/member", number=PARENT)
     assert asker.status_code == 200
     found = asker.json()
-    assert set(found) == {"member_id", "role", "lang", "voice", "label", "status"}
-    assert found["status"] == "active"
+    assert set(found) == {"member_id", "role", "lang", "voice", "label", "status", "problem_open"}
+    assert found["status"] == "active" and found["problem_open"] is False
     assert (found["role"], found["lang"], found["voice"], found["label"]) == (
         "parent",
         "en",

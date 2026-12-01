@@ -21,6 +21,7 @@ from ordr.bot import texts
 from ordr.bot.channel import ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.lanes import Lanes, lanes_for
+from ordr.bot.photos import PhotoShelf
 from ordr.bot.timing import OrderClock, Trace, clock_for, tracing
 from ordr.bot.tts import Speaker, spoken_text
 from ordr.contracts import Action, Button, Channel
@@ -36,9 +37,6 @@ RECENT_ACK_SECONDS = 300.0
 # "Open in store" messages. On a channel with Mini Apps (Telegram) they also get a button that
 # opens STORE_APP_URL. That button is a link: it has no callback, so it can never be a press.
 WEB_APP_KINDS = frozenset({"handoff_ready", "handoff_differs"})
-# Rows whose gate-written `link` (the store's payment page, PRD v1.5 s. 9B) becomes a Mini App
-# button next to their buttons. Elsewhere the link stays in the text and the buttons go as usual.
-LINK_KINDS = frozenset({"payment"})
 
 
 def web_app_url(url: str) -> str | None:
@@ -74,8 +72,11 @@ class Outbox:
         clock: OrderClock | None = None,
         lanes: Lanes | None = None,
         clock_fn: Callable[[], float] = time.monotonic,
+        photos: PhotoShelf | None = None,
     ) -> None:
         self.gate = gate
+        # Problem report photos, shared with the pipeline (PRD v1.5 s. 9D). Memory only.
+        self.photos = photos if photos is not None else PhotoShelf()
         self.channel = channel
         self.interval = interval
         self.tts = tts
@@ -104,28 +105,6 @@ class Outbox:
             return False
         return True
 
-    async def _send_with_link(
-        self, row: dict[str, Any], number: str, text: str, buttons: list[Button]
-    ) -> bool:
-        """Telegram only: the payment message with its Pay link as a Mini App button next to
-        Don't pay. False if not sent this way (then the link is only in the text)."""
-        link = row.get("link")
-        send = getattr(self.channel, "send_buttons_with_link", None)
-        if row.get("kind") not in LINK_KINDS or not isinstance(link, dict) or send is None:
-            return False
-        url = web_app_url(str(link.get("url") or "").strip())
-        label = link.get("label")
-        if url is None or not isinstance(label, str) or not label:
-            return False
-        try:
-            await send(number, text, buttons, label, url)
-        except ChannelError as exc:
-            if not exc.permanent:
-                raise
-            log.warning("pay button refused, sending the link as text: %s", exc)
-            return False
-        return True
-
     async def send_row(self, row: dict[str, Any]) -> None:
         """Send one row's text in its person's lane and wait for it. Its voice note (if any)
         follows in the background. Raises ChannelError (or ValueError/KeyError/TypeError for
@@ -146,17 +125,56 @@ class Outbox:
             lang=lang,
         )
 
+    async def _forward_photo(self, row: dict[str, Any], number: str) -> None:
+        """A problem report's photo, just before its text. Taken from memory once: a retry of
+        the text never sends it twice. Lost (restart) or refused: the text goes without it."""
+        photo_id = self.photos.take(row.get("photo"))
+        forward = getattr(self.channel, "forward_photo", None)
+        if photo_id is None or forward is None:
+            if row.get("photo") is not None:
+                log.warning("outbox row %s: photo not forwarded", row.get("id"))
+            return
+        try:
+            await forward(number, photo_id)
+        except ChannelError as exc:  # no details: the message never holds the reference
+            log.warning("outbox row %s: photo not forwarded (%s)", row.get("id"), exc)
+
+    async def _send_with_link(
+        self, number: str, text: str, buttons: list[Button], link: Any
+    ) -> bool:
+        """Telegram only: the text, its buttons and a Mini App link button (a problem report's
+        Report to store). The link has no callback: never a press. False if not sent this way."""
+        send = getattr(self.channel, "send_buttons_with_link", None)
+        if send is None or not isinstance(link, dict):
+            return False
+        url = web_app_url(str(link.get("url") or ""))
+        label = link.get("label")
+        if url is None or not isinstance(label, str) or not label:
+            return False
+        try:
+            await send(number, text, buttons, label, url)
+        except ChannelError as exc:
+            if not exc.permanent:
+                raise
+            log.warning("link button refused, sending the link as text: %s", exc)
+            return False
+        return True
+
     async def _send_text(
         self, row: dict[str, Any], number: str, text: str, buttons: list[Button]
     ) -> None:
+        if row.get("photo") is not None:
+            await self._forward_photo(row, number)
+        if row.get("link") and not needs_list(buttons):
+            if await self._send_with_link(number, text, buttons, row["link"]):
+                return
         if needs_list(buttons):
             lang = str(row.get("lang") or "en")
             await self.channel.send_list(
                 number, text, buttons, list_button=texts.pick(texts.LIST_BUTTON, lang)
             )
         elif buttons:
-            if not await self._send_with_link(row, number, text, buttons):
-                await self.channel.send_buttons(number, text, buttons)
+            await self.channel.send_buttons(number, text, buttons)
         elif not (
             row.get("kind") in WEB_APP_KINDS
             and await self._send_with_store_button(number, text, str(row.get("lang") or "en"))

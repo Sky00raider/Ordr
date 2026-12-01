@@ -28,6 +28,7 @@ from ordr.contracts import (
     ACTION_ROLES,
     MAX_LABEL_UNITS,
     MAX_OPTIONS,
+    PROBLEM_REASONS,
     PROMPT_ACTIONS,
     Action,
     PromptKind,
@@ -84,8 +85,8 @@ class Rendered:
     options: tuple[int | None, ...] = ()  # per button: the option an option button carries
     # What the voice note says, when it is not the whole text (an "Added" read-back). Else None.
     spoken: str | None = None
-    # A link button (label, https url) next to the buttons: the payment page's Pay (PRD v1.5
-    # s. 9B). Never a press. The url is in the text too, for channels without link buttons.
+    # A link button (label, url) next to the text, for channels that have one (Telegram's Mini
+    # App). Never a press: it has no callback. The url is in the text too.
     link: tuple[str, str] | None = None
 
 
@@ -503,6 +504,79 @@ T["kn"].update(
     }
 )
 
+# After delivery (PRD v1.5 s. 9D). Item names and packs come from the saved quote (store data),
+# the reason is a fixed code, and "{label} said" is the asker's own voice note, filtered.
+T["en"].update(
+    {
+        "arrival_ask": "Your order has arrived. Items: {items}.\nDid everything arrive?",
+        "arrival_ok": "✅ {label} says everything arrived.",
+        "arrival_thanks": "Thank you. I told {approver}.",
+        "problem_which": "Which item has a problem?",
+        "problem_why": "What is wrong with {item}?",
+        "problem_extra": "Send a voice note or photo if you want, or tap {send}.",
+        "problem_sent": "I sent this to {approver}: {item}, {reason}. "
+        "{approver} will take it up with the store.",
+        "problem_note_blocked": "Your voice note was not passed on: it had a number, link or "
+        "PIN word.",
+        "problem_report": "⚠ Problem from {label}: {item}, {reason}.",
+        "problem_said": '{label} said: "{said}"',
+        "problem_said_blocked": "{label} sent a voice note. It is not shown: it had a number, "
+        "link or PIN word.",
+        "problem_photo": "📷 {label} sent the photo above.",
+        "problem_link": "Report it to the store here:",
+        "problem_no_link": "Please report it in the store app.",
+        "problem_not_ordr": "Ordr does not contact the store or move money. You paid, so any "
+        "refund comes back to you.",
+        "problem_noted": "{approver} has seen your report.",
+        "problem_none": "I could not find an order delivered in the last 2 days.",
+        "report_store": "🛒 Report to store",
+        "why_missing": "missing",
+        "why_wrong_item": "wrong item",
+        "why_damaged": "damaged or expired",
+        "why_other": "other problem",
+        "rbtn_missing": "❌ Missing",
+        "rbtn_wrong_item": "🔄 Wrong item",
+        "rbtn_damaged": "🥀 Damaged/expired",
+        "rbtn_other": "💬 Other",
+    }
+)
+# TODO(Farzin): check every Kannada after-delivery string below, and the four button labels.
+T["kn"].update(
+    {
+        "arrival_ask": "ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ. ವಸ್ತುಗಳು: {items}.\nಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತೇ?",
+        "arrival_ok": "✅ ಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತು ಎಂದು {label} ಹೇಳಿದ್ದಾರೆ.",
+        "arrival_thanks": "ಧನ್ಯವಾದ. {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
+        "problem_which": "ಯಾವ ವಸ್ತುವಿನಲ್ಲಿ ಸಮಸ್ಯೆ ಇದೆ?",
+        "problem_why": "{item}: ಏನು ಸಮಸ್ಯೆ?",
+        "problem_extra": "ಬೇಕಿದ್ದರೆ ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಫೋಟೋ ಕಳುಹಿಸಿ, ಅಥವಾ {send} ಒತ್ತಿ.",
+        "problem_sent": "ಇದನ್ನು {approver} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದೇನೆ: {item}, {reason}. "
+        "{approver} ಅಂಗಡಿಯೊಂದಿಗೆ ಮಾತನಾಡುತ್ತಾರೆ.",
+        "problem_note_blocked": "ನಿಮ್ಮ ಧ್ವನಿ ಸಂದೇಶದಲ್ಲಿ ಸಂಖ್ಯೆ, ಲಿಂಕ್ ಅಥವಾ ಪಿನ್ ಪದ ಇದ್ದುದರಿಂದ ಅದನ್ನು ಕಳುಹಿಸಿಲ್ಲ.",
+        "problem_report": "⚠ {label} ಅವರಿಂದ ಸಮಸ್ಯೆ: {item}, {reason}.",
+        "problem_said": '{label} ಹೇಳಿದ್ದು: "{said}"',
+        "problem_said_blocked": "{label} ಧ್ವನಿ ಸಂದೇಶ ಕಳುಹಿಸಿದ್ದರು. ಅದರಲ್ಲಿ ಸಂಖ್ಯೆ, ಲಿಂಕ್ ಅಥವಾ "
+        "ಪಿನ್ ಪದ ಇದ್ದುದರಿಂದ ತೋರಿಸಿಲ್ಲ.",
+        "problem_photo": "📷 {label} ಮೇಲಿನ ಫೋಟೋ ಕಳುಹಿಸಿದ್ದಾರೆ.",
+        "problem_link": "ಅಂಗಡಿಗೆ ಇಲ್ಲಿ ತಿಳಿಸಿ:",
+        "problem_no_link": "ದಯವಿಟ್ಟು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ತಿಳಿಸಿ.",
+        "problem_not_ordr": "Ordr ಅಂಗಡಿಯನ್ನು ಸಂಪರ್ಕಿಸುವುದಿಲ್ಲ, ಹಣವನ್ನೂ ಮುಟ್ಟುವುದಿಲ್ಲ. ನೀವು "
+        "ಪಾವತಿಸಿದ್ದರಿಂದ ಹಣ ವಾಪಸ್ ಬಂದರೆ ನಿಮಗೇ ಬರುತ್ತದೆ.",
+        "problem_noted": "{approver} ನಿಮ್ಮ ದೂರು ನೋಡಿದ್ದಾರೆ.",
+        "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
+        "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
+        "why_missing": "ಬಂದಿಲ್ಲ",
+        "why_wrong_item": "ಬೇರೆ ವಸ್ತು ಬಂದಿದೆ",
+        "why_damaged": "ಹಾಳಾಗಿದೆ ಅಥವಾ ಅವಧಿ ಮೀರಿದೆ",
+        "why_other": "ಬೇರೆ ಸಮಸ್ಯೆ",
+        "rbtn_missing": "❌ ಬಂದಿಲ್ಲ",
+        "rbtn_wrong_item": "🔄 ಬೇರೆ ವಸ್ತು",
+        "rbtn_damaged": "🥀 ಹಾಳು/ಅವಧಿ ಮೀರಿದೆ",
+        "rbtn_other": "💬 ಬೇರೆ",
+    }
+)
+MAX_NOTE = 300  # characters of the asker's words in "{label} said", as for a model question
+ARRIVAL_NAMES = 3  # item names in "Did everything arrive?"; the rest are counted
+
 # order_failed: code -> {lang: (parent text, kid text)}
 FAILED: dict[str, dict[str, tuple[str, str]]] = {
     "not_available": {
@@ -763,6 +837,18 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "delivery_line": frozenset({Role.KID}),
     "track_none": frozenset({Role.PARENT}),
     "track_unknown": frozenset({Role.PARENT}),
+    # After delivery (PRD v1.5 s. 9D): the asker's check and problem steps, the approver's
+    # report and All OK line.
+    "arrival_ask": frozenset({Role.PARENT}),
+    "arrival_ok": frozenset({Role.KID}),
+    "arrival_thanks": frozenset({Role.PARENT}),
+    "problem_which": frozenset({Role.PARENT}),
+    "problem_why": frozenset({Role.PARENT}),
+    "problem_extra": frozenset({Role.PARENT}),
+    "problem_sent": frozenset({Role.PARENT}),
+    "problem_report": frozenset({Role.KID}),
+    "problem_noted": frozenset({Role.PARENT}),
+    "problem_none": frozenset({Role.PARENT}),
     "choice_ask": frozenset({Role.PARENT}),
     "choice_expired": frozenset({Role.PARENT}),
     **{
@@ -799,11 +885,18 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "forget_ask": PromptKind.FORGET,
     "agent_ask": PromptKind.AGENT,
     "choice_ask": PromptKind.CHOICE,
+    "arrival_ask": PromptKind.ARRIVAL,
+    "problem_which": PromptKind.PROBLEM_ITEM,
+    "problem_why": PromptKind.PROBLEM_REASON,
+    "problem_extra": PromptKind.PROBLEM_SEND,
+    "problem_report": PromptKind.PROBLEM_NOTED,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
-OPTION_KINDS = frozenset({"remove_choose", "choice_ask"})
+OPTION_KINDS = frozenset({"remove_choose", "choice_ask", "problem_which", "problem_why"})
 # Kinds that become a list message when they have more than 3 buttons.
-LIST_KINDS = frozenset({"choice_ask"})
+LIST_KINDS = frozenset({"choice_ask", "problem_which", "problem_why"})
+# Kinds with a link button where the channel has one: kind -> its label's template key.
+LINK_KINDS = {"problem_report": "report_store"}
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -1469,6 +1562,112 @@ def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(question, listed, _t(lang, "choice_tap", again=again)), buttons
 
 
+# ----- after delivery (PRD v1.5 s. 9D) -----------------------------------------------------
+
+
+def _item_text(raw: Any) -> str:
+    """ "Nandini Toned Milk, 1 L" from a stored line (store data), one line."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("item must be a mapping")
+    name = _clean(raw["name"], "name", CHOICE_NAME)
+    pack = " ".join(str(raw.get("pack") or "").split())
+    return f"{name}, {pack}" if pack else name
+
+
+def _reason(p: Mapping[str, Any], lang: str) -> str:
+    reason = p["reason"]
+    if reason not in PROBLEM_REASONS:
+        raise MissingTemplate(f"reason {reason}")
+    return _t(lang, f"why_{reason}")
+
+
+def _arrival_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    names = p["items"]
+    if not isinstance(names, Sequence) or isinstance(names, str) or not names:
+        raise ValueError("items must be a list")
+    items = ", ".join(_clean(name, "item", CHOICE_NAME) for name in names[:ARRIVAL_NAMES])
+    more = _whole(p.get("more", 0), "more")
+    if more:
+        items = _t(lang, "track_more", items=items, n=more)
+    return _plain(_t(lang, "arrival_ask", items=items)), [Action.ALL_OK, Action.PROBLEM]
+
+
+def _problem_which(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """One button or list row per order line, written from the stored quote (rule 3)."""
+    options = p["options"]
+    if not isinstance(options, list) or not 2 <= len(options) <= MAX_OPTIONS:
+        raise ValueError("options must be a list of 2 to 10")
+    shown = []
+    for raw in options:
+        name = _clean(raw["name"], "name")
+        shown.append((name, " ".join(str(raw.get("pack") or "").split())))
+    listed = "\n".join(f"{i + 1}. {_item_text(raw)}" for i, raw in enumerate(options))
+    buttons = [  # within 20 even as list rows (PRD v1.5 s. 9D: every new label)
+        (Action.PROBLEM_ITEM, _choice_label(i, name, pack, MAX_LABEL), i)
+        for i, (name, pack) in enumerate(shown)
+    ]
+    return _plain(_t(lang, "problem_which"), listed), buttons
+
+
+def _problem_why(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The four fixed reasons, as a list (more than 3 buttons)."""
+    buttons = [
+        (Action.PROBLEM_REASON, _t(lang, f"rbtn_{reason}"), i)
+        for i, reason in enumerate(PROBLEM_REASONS)
+    ]
+    return _plain(_t(lang, "problem_why", item=_item_text(p["item"]))), buttons
+
+
+def _problem_extra(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    send = label(Action.PROBLEM_SEND, lang)
+    return _plain(_t(lang, "problem_extra", send=send)), [Action.PROBLEM_SEND]
+
+
+def _problem_sent(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "problem_sent",
+        approver=_name(p, "approver_label"),
+        item=_item_text(p["item"]),
+        reason=_reason(p, lang),
+    )
+    extra = [_t(lang, "problem_note_blocked")] if p.get("note_blocked") is True else []
+    return _plain(text, *extra), []
+
+
+def _problem_report(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """To the approver: what is wrong, the asker's own words if any, the photo line, and where
+    to report it. Ordr carries the complaint only; it never files one (PRD v1.5 s. 9D)."""
+    who = _name(p)
+    item = _item_text(p["item"])
+    head = _t(lang, "problem_report", label=who, item=item, reason=_reason(p, lang))
+    lines: list[str] = []
+    said = p.get("said")
+    if said is not None:
+        lines.append(_t(lang, "problem_said", label=who, said=_clean(said, "said", MAX_NOTE)))
+    elif p.get("note_blocked") is True:
+        lines.append(_t(lang, "problem_said_blocked", label=who))
+    if p.get("photo") is True:
+        lines.append(_t(lang, "problem_photo", label=who))
+    if p.get("url"):
+        mid = [_t(lang, "problem_link"), _store_url(p)]
+    else:
+        mid = [_t(lang, "problem_no_link")]
+    draft = _Draft(
+        head=head, items=lines, mid=mid, address=None, end=[_t(lang, "problem_not_ordr")]
+    )
+    return draft, [Action.NOTED]
+
+
+def _approver_fixed(key: str):
+    """A fixed sentence with the approver's label."""
+
+    def build(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+        return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
+
+    return build
+
+
 BUILDERS = {
     "held": _held,
     "readback": _readback,
@@ -1516,6 +1715,16 @@ BUILDERS = {
     "track_unknown": _fixed("track_unknown"),
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
+    "arrival_ask": _arrival_ask,
+    "arrival_ok": _fixed("arrival_ok"),
+    "arrival_thanks": _approver_fixed("arrival_thanks"),
+    "problem_which": _problem_which,
+    "problem_why": _problem_why,
+    "problem_extra": _problem_extra,
+    "problem_sent": _problem_sent,
+    "problem_report": _problem_report,
+    "problem_noted": _approver_fixed("problem_noted"),
+    "problem_none": _fixed("problem_none"),
     **{
         kind: _fixed(kind)
         for kind in (
@@ -1583,13 +1792,16 @@ def render(
     for action, _ in buttons:
         if PROMPT_ACTIONS.get(action) is not PROMPT_KINDS.get(kind, PROMPT_ACTIONS.get(action)):
             raise ValueError(f"{action} does not fit {kind}")
+    link = draft.link  # the payment page link (s. 9B), else the kind's own below
+    if kind in LINK_KINDS and payload.get("url"):
+        link = (_t(lang, LINK_KINDS[kind]), _store_url(payload))
     return Rendered(
         _assemble(draft, lang, footer),
         buttons,
         speak=role is Role.PARENT,
         options=options,
         spoken=draft.spoken,
-        link=draft.link,
+        link=link,
     )
 
 

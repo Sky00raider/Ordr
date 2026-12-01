@@ -88,41 +88,6 @@ class Telegram:
             SEND_TIMEOUT,
         )
 
-    async def send_buttons_with_link(
-        self, number: str, text: str, buttons: list[Button], label: str, url: str
-    ) -> None:
-        """The text with a Mini App button that opens `url` (the store's payment page, PRD v1.5
-        s. 9B) first, then the usual callback buttons, in one row.
-
-        The Mini App button has no callback_data, so it can never be a press (rule 2). Only the
-        other buttons come back, through the usual checks. Telegram needs https.
-        """
-        if not text or len(text) > MAX_TEXT:
-            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
-        if not url.lower().startswith("https://") or any(c.isspace() for c in url):
-            raise ChannelError("a Mini App link must be https", permanent=True)
-        if not label:
-            raise ChannelError("a Mini App button needs a label", permanent=True)
-        check_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES)
-        keyboard = [
-            [
-                {"text": label, "web_app": {"url": url}},
-                *(
-                    {"text": button.label, "callback_data": encode_button(button)}
-                    for button in buttons
-                ),
-            ]
-        ]
-        await self._call(
-            "sendMessage",
-            {
-                "chat_id": _chat_id(number),
-                "text": text,
-                "reply_markup": {"inline_keyboard": keyboard},
-            },
-            SEND_TIMEOUT,
-        )
-
     async def send_web_app_link(self, number: str, text: str, label: str, url: str) -> None:
         """The text with one Mini App button that opens `url` inside Telegram.
 
@@ -144,6 +109,42 @@ class Telegram:
                 "reply_markup": {"inline_keyboard": keyboard},
             },
             SEND_TIMEOUT,
+        )
+
+    async def send_buttons_with_link(
+        self, number: str, text: str, buttons: list[Button], label: str, url: str
+    ) -> None:
+        """The text, its buttons, and one Mini App button under them that opens `url` (a
+        problem report's Report to store, PRD v1.5 s. 9D). The link button has no
+        callback_data: pressing it sends us nothing, so it can never be a press (rule 2)."""
+        if not text or len(text) > MAX_TEXT:
+            raise ChannelError("telegram text is empty or over 4096 characters", permanent=True)
+        check_buttons(buttons, id_bytes=TELEGRAM_DATA_BYTES)
+        if not url.lower().startswith("https://") or any(c.isspace() for c in url):
+            raise ChannelError("a Mini App link must be https", permanent=True)
+        if not label:
+            raise ChannelError("a Mini App button needs a label", permanent=True)
+        keyboard = [
+            [{"text": button.label, "callback_data": encode_button(button)} for button in buttons],
+            [{"text": label, "web_app": {"url": url}}],
+        ]
+        await self._call(
+            "sendMessage",
+            {
+                "chat_id": _chat_id(number),
+                "text": text,
+                "reply_markup": {"inline_keyboard": keyboard},
+            },
+            SEND_TIMEOUT,
+        )
+
+    async def forward_photo(self, number: str, photo_id: str) -> None:
+        """A problem report's photo, by the file_id Telegram gave us (PRD v1.5 s. 9D). Telegram
+        sends the same file again: we never download or keep it."""
+        if not photo_id or len(photo_id) > 256 or not photo_id.isascii():
+            raise ChannelError("invalid photo id", permanent=True)
+        await self._call(
+            "sendPhoto", {"chat_id": _chat_id(number), "photo": photo_id}, SEND_TIMEOUT
         )
 
     async def send_chat_action(self, number: str, action: str) -> None:
@@ -348,6 +349,14 @@ def _message(message: dict[str, Any]) -> list[Incoming]:
         user_id = contact.get("user_id")
         found = str(user_id) if isinstance(user_id, int) and not isinstance(user_id, bool) else ""
         return [Incoming(message_id=message_id, number=number, contact=found)]
+    photo = message.get("photo")
+    if isinstance(photo, list) and photo:
+        # Telegram sends each photo in several sizes, smallest first. The largest is forwarded.
+        largest = photo[-1]
+        file_id = largest.get("file_id") if isinstance(largest, dict) else None
+        if isinstance(file_id, str) and file_id:
+            return [Incoming(message_id=message_id, number=number, photo_id=file_id)]
+        return []
     voice = message.get("voice") or message.get("audio")
     if isinstance(voice, dict):
         kind = voice.get("mime_type") if isinstance(voice.get("mime_type"), str) else "audio/ogg"
