@@ -40,6 +40,7 @@ import httpx
 from ordr.bot.channel import (
     MAX_BUTTON_BODY,
     AudioTooLarge,
+    BadMessage,
     ChannelError,
     check_buttons,
     check_list_buttons,
@@ -269,14 +270,12 @@ class Vonage:
 
     async def send_text(self, number: str, text: str) -> None:
         if not text or len(text) > MAX_TEXT:
-            raise ChannelError("whatsapp text is empty or over 4096 characters", permanent=True)
+            raise BadMessage("whatsapp text is empty or over 4096 characters")
         await self._send({"to": number, "message_type": "text", "text": text})
 
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a button message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a button message body is empty or over 1024 characters")
         check_buttons(buttons, id_bytes=BUTTON_ID_BYTES)
         interactive = {
             "type": "button",
@@ -303,12 +302,12 @@ class Vonage:
 
     async def send_voice(self, number: str, audio: bytes, audio_type: str) -> None:
         if not self.public_url:
-            raise ChannelError("BOT_PUBLIC_URL is not set", permanent=True)
+            raise BadMessage("BOT_PUBLIC_URL is not set")
         if not audio or len(audio) > MAX_VOICE_BYTES:
-            raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
+            raise BadMessage("voice audio is empty or over 5 MB")
         mime = (audio_type or "").split(";", 1)[0].strip().lower()
         if mime not in ("audio/ogg", "audio/opus") or not audio.startswith(b"OggS"):
-            raise ChannelError("vonage voice needs OGG Opus audio", permanent=True)
+            raise BadMessage("vonage voice needs OGG Opus audio")
         token = self.put_media(audio)
         url = f"{self.public_url}{MEDIA_PATH}{token}{MEDIA_SUFFIX}"
         await self._send({"to": number, "message_type": "audio", "audio": {"url": url}})
@@ -318,7 +317,7 @@ class Vonage:
         for voice out: fetched from the inbound URL into memory and served under a random token
         for MEDIA_TTL seconds. Never written to disk, never logged."""
         if not self.public_url:
-            raise ChannelError("BOT_PUBLIC_URL is not set", permanent=True)
+            raise BadMessage("BOT_PUBLIC_URL is not set")
         data, mime = await self._download(photo_id, MAX_PHOTO_BYTES, "image")
         mime = mime if mime in PHOTO_TYPES else "image/jpeg"
         suffix = PHOTO_TYPES[mime]
@@ -358,9 +357,7 @@ class Vonage:
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
     ) -> None:
         if not text or len(text) > MAX_BUTTON_BODY:
-            raise ChannelError(
-                "a list message body is empty or over 1024 characters", permanent=True
-            )
+            raise BadMessage("a list message body is empty or over 1024 characters")
         check_list_buttons(buttons, id_bytes=200, list_button=list_button)
         interactive = {
             "type": "list",
@@ -401,7 +398,7 @@ class Vonage:
     async def _download(self, media_id: str, max_bytes: int, want: str) -> tuple[bytes, str]:
         """Inbound media (`want` "audio" or "image") into memory, capped at `max_bytes`."""
         if not _media_url_ok(media_id):
-            raise ChannelError("invalid vonage media url", permanent=True)
+            raise BadMessage("invalid vonage media url")
         url = media_id
         auth: httpx.Auth | None = (
             httpx.BasicAuth(self._api_key, self._api_secret)
@@ -416,7 +413,7 @@ class Vonage:
                     if resp.is_redirect:
                         target = urljoin(url, resp.headers.get("location", ""))
                         if not _media_url_ok(target):
-                            raise ChannelError("vonage media redirect is not https", permanent=True)
+                            raise BadMessage("vonage media redirect is not https")
                         url, auth = target, None  # never send our key to another host
                         continue
                     if resp.status_code != 200:
@@ -445,7 +442,7 @@ class Vonage:
                     return b"".join(chunks), mime
             except httpx.HTTPError as exc:
                 raise ChannelError(f"vonage media download failed: {type(exc).__name__}") from None
-        raise ChannelError("vonage media redirected more than once", permanent=True)
+        raise BadMessage("vonage media redirected more than once")
 
     async def close(self) -> None:
         await self._client.aclose()

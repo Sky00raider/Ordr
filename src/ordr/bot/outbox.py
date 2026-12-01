@@ -5,6 +5,10 @@ acknowledged only after the channel accepted its text. If a send fails, the rest
 rows wait, so their order is kept, and the row is tried again on the next round. Another person's
 rows go on. One failure never stops the loop.
 
+A row that can never be sent as it is (BadMessage: too long, a bad button; or a malformed row) is
+logged, acked and skipped, so it cannot hold up everything after it for that person. A person who
+cannot be reached right now (closed 24 h window, blocked bot) is still held: their rows wait.
+
 Text first (PRD v1.5 s. 11D): a row's text with buttons goes out, then its voice note is made and
 sent in the background, in that person's lane (`lanes.py`). A failed voice note is logged and
 skipped; the row stays acked, since its text was sent.
@@ -18,7 +22,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ordr.bot import texts
-from ordr.bot.channel import ChannelError, needs_list
+from ordr.bot.channel import BadMessage, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
 from ordr.bot.lanes import Lanes, lanes_for
 from ordr.bot.photos import PhotoShelf
@@ -241,7 +245,15 @@ class Outbox:
             with tracing(trace):
                 try:
                     await self.send_row(row)
-                except (ChannelError, ValueError, KeyError, TypeError) as exc:
+                except (BadMessage, ValueError, KeyError, TypeError) as exc:
+                    # This row can never go out as it is. Skip it so the rest are not stuck
+                    log.error(
+                        "outbox row %s (%s) skipped, cannot be sent: %s",
+                        row.get("id"),
+                        row.get("kind"),
+                        exc,
+                    )
+                except ChannelError as exc:
                     log.error(
                         "outbox row %s (%s) not sent: %s", row.get("id"), row.get("kind"), exc
                     )

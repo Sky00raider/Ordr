@@ -5,7 +5,7 @@ import asyncio
 import pytest
 from bot_fakes import KID, PARENT, FakeChannel, FakeGate, row
 
-from ordr.bot.channel import ChannelError
+from ordr.bot.channel import BadMessage, ChannelError
 from ordr.bot.outbox import Outbox
 from ordr.contracts import Action
 
@@ -68,12 +68,28 @@ async def test_a_permanent_failure_is_still_never_acked():
     assert gate.acked == []
 
 
-async def test_a_malformed_row_blocks_only_its_own_number_and_is_not_acked():
+async def test_a_malformed_row_is_skipped_and_never_holds_up_the_rows_after_it():
     outbox, gate, channel = make()
     bad = row(1, PARENT, "x", [{"action": "not-an-action", "ref": "m", "label": "Hi"}])
-    gate.rows = [bad, row(2, KID, "fine")]
-    assert await outbox.tick() is False
-    assert gate.acked == [2]
+    gate.rows = [bad, row(2, PARENT, "next"), row(3, KID, "fine")]
+    await outbox.tick()
+    assert sorted(gate.acked) == [1, 2, 3]
+    assert channel.texts(PARENT) == ["next"]
+
+
+async def test_a_bad_message_is_skipped_and_the_next_row_still_goes():
+    outbox, gate, channel = make()
+    sent: list[str] = []
+
+    async def refuse_long(number, text):
+        if text == "too long":
+            raise BadMessage("text over the limit")
+        sent.append(text)
+
+    channel.send_text = refuse_long
+    gate.rows = [row(1, PARENT, "too long"), row(2, PARENT, "after")]
+    assert await outbox.tick() is True
+    assert gate.acked == [1, 2] and sent == ["after"]
 
 
 async def test_when_the_ack_fails_the_row_is_sent_again_next_round():
