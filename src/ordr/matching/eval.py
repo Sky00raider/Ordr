@@ -14,7 +14,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import os
 import re
 import sys
 import time
@@ -27,7 +26,8 @@ import anthropic
 from ordr.bot import texts
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import ToolResult
-from ordr.bot.settings import BotSettings
+from ordr.bot.runtime import make_stt
+from ordr.bot.settings import SPEECH_PROVIDERS, BotSettings, StartupError
 from ordr.store.catalogue import load_catalogue
 
 EVAL_TOOL_DEFS: list[dict[str, Any]] = [
@@ -573,7 +573,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default=None, help="Override LLM model")
     parser.add_argument("--catalogue", type=Path, default=None, help="Optional catalogue JSON")
     parser.add_argument("--audio-dir", type=Path, default=None, help="Directory with audio files")
-    parser.add_argument("--use-stt", action="store_true", help="Transcribe audio files via Sarvam")
+    parser.add_argument(
+        "--use-stt",
+        action="store_true",
+        help="Transcribe audio files with STT_PROVIDER (falls back to the other if no key)",
+    )
+    parser.add_argument(
+        "--stt-provider",
+        choices=SPEECH_PROVIDERS,
+        default=None,
+        help="Transcribe audio files with this provider only, never the other (implies --use-stt)",
+    )
     parser.add_argument("--limit", type=int, default=None, help="Run only the first N cases")
     parser.add_argument("--json-out", type=Path, default=None, help="Write JSON results to file")
     args = parser.parse_args(argv)
@@ -583,6 +593,21 @@ def main(argv: list[str] | None = None) -> int:
         print("ANTHROPIC_API_KEY is empty in .env", file=sys.stderr)
         return 2
 
+    stt: Any = None
+    stt_name = ""
+    if args.use_stt or args.stt_provider:
+        try:
+            stt = make_stt(settings, args.stt_provider, fallback=args.stt_provider is None)
+        except StartupError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        if stt is None:
+            which = args.stt_provider or "any provider"
+            print(f"no speech-to-text key in .env for {which}", file=sys.stderr)
+            return 2
+        stt_name = f"{stt.name} ({stt.model})"
+        print(f"speech-to-text: {stt_name}", file=sys.stderr)
+
     cases = load_dataset(args.dataset)
     if args.limit is not None:
         cases = cases[: max(0, args.limit)]
@@ -590,24 +615,7 @@ def main(argv: list[str] | None = None) -> int:
     model = args.model or settings.llm_model
     audio_dir = args.audio_dir or args.dataset.parent
 
-    if args.use_stt:
-        stt_key = (
-            getattr(settings, "stt_api_key", "") or os.environ.get("STT_API_KEY", "")
-        ).strip()
-        if not stt_key:
-            print("STT_API_KEY is empty in .env", file=sys.stderr)
-            return 2
-        try:
-            from ordr.bot.speech import SarvamStt
-        except ImportError:
-            print("STT support (ordr.bot.speech) is not available on this branch", file=sys.stderr)
-            return 2
-    else:
-        stt_key = ""
-        SarvamStt = None
-
     async def _run() -> list[CaseResult]:
-        stt = SarvamStt(api_key=stt_key) if SarvamStt is not None else None
         client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
         try:
             return await evaluate_dataset(
@@ -628,6 +636,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json_out is not None:
         payload = {
             "summary": summarize(results),
+            "stt": stt_name or None,
             "results": [asdict(r) for r in results],
         }
         args.json_out.write_text(json.dumps(payload, indent=2), encoding="utf-8")

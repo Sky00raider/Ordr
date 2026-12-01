@@ -134,7 +134,7 @@ Two terminals act as the asker's and the approver's phones. Same pipeline, outbo
    python -m ordr.bot.phone --number 91XXXXXXXXXX    # asker
    python -m ordr.bot.phone --number 91YYYYYYYYYY    # approver
    ```
-4. Type a message to send it. Buttons show as `[1] Confirm   [2] Stop`. Typing a number taps a button on the latest button message. `/say 2` sends "2" as text. `/voice note.ogg` sends a local audio file as a voice note (needs `STT_API_KEY`). `/contact <number>` shares a contact. Voice notes from the bot show as `[voice note, 14 KB, audio/ogg]`.
+4. Type a message to send it. Buttons show as `[1] Confirm   [2] Stop`. Typing a number taps a button on the latest button message. `/say 2` sends "2" as text. `/voice note.ogg` sends a local audio file as a voice note (needs `ELEVENLABS_API_KEY` or `STT_API_KEY`). `/contact <number>` shares a contact. Voice notes from the bot show as `[voice note, 14 KB, audio/ogg]`.
 
 Safety: it refuses to start unless bound to `127.0.0.1`. Every request must be signed with the key (HMAC-SHA256 of the body, there is no unsigned path), come from loopback, carry a `127.0.0.1:8006` or `localhost:8006` Host, and carry no proxy or tunnel headers (`X-Forwarded-For`, `CF-Connecting-IP` and the like). Anything else gets 403. Meta's `/webhook` is not mounted in this mode. **Never tunnel 8006.** Keep voice files for `/voice` out of the repo.
 
