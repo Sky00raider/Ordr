@@ -46,6 +46,7 @@ class StoreProduct:
     price_paise: int
     in_stock: bool
     max_qty: int
+    sponsored: bool = False
 
 
 @dataclass(frozen=True)
@@ -222,6 +223,8 @@ def parse_products(data: dict) -> list[StoreProduct]:
     for raw in _list(data.get("products"), "products"):
         product = _dict(raw, "product")
         brand = _text(product.get("brand"), "brand")
+        raw_sponsored = product.get("sponsored")
+        sponsored = False if raw_sponsored is None else _flag(raw_sponsored, "sponsored")
         for raw_variation in _list(product.get("variations"), "variations"):
             v = _dict(raw_variation, "variation")
             price = _dict(v.get("price"), "price")
@@ -235,6 +238,7 @@ def parse_products(data: dict) -> list[StoreProduct]:
                     price_paise=paise(price.get("offerPrice"), "offer price"),
                     in_stock=_flag(v.get("isInStockAndAvailable"), "stock flag"),
                     max_qty=_whole(v.get("maxQuantity"), "maxQuantity"),
+                    sponsored=sponsored,
                 )
             )
     return out

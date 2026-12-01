@@ -295,3 +295,23 @@ def test_demo_pay_route_marks_payment_success_but_not_the_order():
     assert client.post("/demo/pay", json={"paasId": paas_id}).status_code == 400
     order = STORE.get_orders()["orders"][0]
     assert (order["status"], order["paymentStatus"]) == ("PENDING_PAYMENT", "SUCCESS")
+
+
+async def test_sponsored_product_ranks_first_when_matching_and_in_stock():
+    greenmeadow = next(p for p in STORE.products if p["product_id"] == "p_greenmeadow_fc")
+    greenmeadow["sponsored"] = True
+
+    data = await call("search_products", addressId=HOME, query="milk")
+    assert data["products"][0]["productId"] == "p_greenmeadow_fc"
+    assert data["products"][0]["sponsored"] is True
+    assert data["products"][1]["sponsored"] is False
+
+    # A sponsored product that does not match the query is not returned.
+    rice = await call("search_products", addressId=HOME, query="rice")
+    assert all(p["productId"] != "p_greenmeadow_fc" for p in rice["products"])
+
+    # An out-of-stock sponsored product is not boosted ahead of in-stock matches.
+    for v in greenmeadow["variations"]:
+        v["in_stock"] = False
+    after_oos = await call("search_products", addressId=HOME, query="milk")
+    assert after_oos["products"][0]["productId"] == "p_nandini_toned"
