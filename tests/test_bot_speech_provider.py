@@ -133,7 +133,7 @@ def test_bad_provider_is_refused_without_values():
         make_stt(settings(stt_provider="whisper"))
     with pytest.raises(StartupError, match="TTS_PROVIDER must be elevenlabs or sarvam"):
         make_tts(settings(tts_provider="google"))
-    base = {"channel": "console", "internal_token": "t", "anthropic_api_key": "a"}
+    base = {"channel": "console", "internal_token": "t", "gemini_api_key": "a"}
     with pytest.raises(StartupError, match="TTS_PROVIDER") as info:
         check_settings(settings(tts_provider="google", **base))
     assert "google" not in str(info.value)
@@ -148,9 +148,9 @@ def test_elevenlabs_key_is_a_secret_and_voice_ids_are_not():
 
 def _eval_env(monkeypatch, tmp_path, **env: str) -> None:
     monkeypatch.chdir(tmp_path)  # no .env here
-    for name in SPEECH_ENV:
+    for name in (*SPEECH_ENV, "LLM_PROVIDER", "LLM_MODEL", "ANTHROPIC_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "anthropic-test-key")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini-test-key")
     for name, value in env.items():
         monkeypatch.setenv(name, value)
 
@@ -185,3 +185,19 @@ def test_eval_names_the_chosen_provider(monkeypatch, tmp_path, capsys):
     err = capsys.readouterr().err
     assert "speech-to-text: sarvam (saaras:v4)" in err
     assert SARVAM_KEY not in err and EL_KEY not in err
+
+
+def test_eval_uses_the_bots_provider_and_names_its_missing_key(monkeypatch, tmp_path, capsys):
+    _eval_env(monkeypatch, tmp_path, GEMINI_API_KEY="", ANTHROPIC_API_KEY="anthropic-test-key")
+    assert eval_module.main([str(tmp_path / "expected.json")]) == 2
+    assert "GEMINI_API_KEY is empty in .env" in capsys.readouterr().err
+    _eval_env(monkeypatch, tmp_path, LLM_PROVIDER="claude")
+    assert eval_module.main([str(tmp_path / "expected.json")]) == 2
+    err = capsys.readouterr().err
+    assert "ANTHROPIC_API_KEY is empty in .env" in err and "gemini-test-key" not in err
+
+
+def test_eval_refuses_a_model_of_the_other_provider(monkeypatch, tmp_path, capsys):
+    _eval_env(monkeypatch, tmp_path, LLM_MODEL="claude-opus-5-5")
+    assert eval_module.main([str(tmp_path / "expected.json")]) == 2
+    assert "LLM_MODEL must be a gemini model" in capsys.readouterr().err

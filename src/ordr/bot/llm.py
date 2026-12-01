@@ -14,7 +14,8 @@ by code:
   with no phone number, link, UPI handle, OTP or PIN in it (`ordr.untrusted`). Anything else is
   replaced by a fixed "please tell me the items again". A blocked question is reported to the
   gate's audit log as `question_blocked`, with the kind of problem and never the text.
-- API error, refusal, timeout, too many rounds: fixed "please try again". Nothing is ordered.
+- API error (Claude or Gemini), refusal, timeout, too many rounds: fixed "please try again".
+  Nothing is ordered. There is no backup model.
 - "Same as last time" (PRD v1.5 s. 7): the gate searches the asker's last paid order again. If
   the model is needed (an item is missing, or the asker said more), it gets the gate's answer
   as a second note (`reorder_note`). An order the gate made itself is followed by `track`.
@@ -35,6 +36,7 @@ from typing import Any
 import anthropic
 
 from ordr.bot import texts
+from ordr.bot.gemini import GeminiError
 from ordr.bot.mcp_tools import ToolResult, Tools
 from ordr.contracts import TRANSITIONS, State
 from ordr.untrusted import question_problem
@@ -241,6 +243,9 @@ class Llm:
             return texts.pick(texts.TRY_AGAIN, lang)
         except anthropic.APIError as exc:
             log.warning("model call failed: %s", type(exc).__name__)
+            return texts.pick(texts.TRY_AGAIN, lang)
+        except GeminiError as exc:  # the message is a status or error type only
+            log.warning("model call failed: gemini %s", exc)
             return texts.pick(texts.TRY_AGAIN, lang)
         except Exception as exc:  # no details: they could hold the parent's words
             log.error("model turn failed: %s", type(exc).__name__)

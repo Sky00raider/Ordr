@@ -21,13 +21,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-import anthropic
-
 from ordr.bot import texts
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import ToolResult
-from ordr.bot.runtime import make_stt
-from ordr.bot.settings import SPEECH_PROVIDERS, BotSettings, StartupError
+from ordr.bot.runtime import make_llm_client, make_stt
+from ordr.bot.settings import SPEECH_PROVIDERS, BotSettings, StartupError, chosen_llm, needed_keys
 from ordr.store.catalogue import load_catalogue
 
 EVAL_TOOL_DEFS: list[dict[str, Any]] = [
@@ -589,8 +587,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     settings = BotSettings()
-    if not settings.anthropic_api_key.strip():
-        print("ANTHROPIC_API_KEY is empty in .env", file=sys.stderr)
+    try:
+        _, default_model = chosen_llm(settings)  # LLM_PROVIDER and LLM_MODEL, as the bot uses
+    except StartupError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    keys = needed_keys(settings)
+    empty = [name for name in keys if name.endswith("_API_KEY") and not keys[name].strip()]
+    if empty:
+        print(f"{empty[0]} is empty in .env", file=sys.stderr)
         return 2
 
     stt: Any = None
@@ -612,11 +617,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.limit is not None:
         cases = cases[: max(0, args.limit)]
     catalogue = load_catalogue(args.catalogue)
-    model = args.model or settings.llm_model
+    model = args.model or default_model
     audio_dir = args.audio_dir or args.dataset.parent
 
     async def _run() -> list[CaseResult]:
-        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
+        client, _ = make_llm_client(settings)
         try:
             return await evaluate_dataset(
                 cases,

@@ -8,18 +8,18 @@ import contextlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import Any, TypeVar
 
 import anthropic
 
 from ordr.bot.gate_client import HttpGate
-from ordr.bot.gemini import FallbackClient, Gemini
+from ordr.bot.gemini import Gemini
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import CallLog, McpTools, Tools
 from ordr.bot.outbox import Outbox
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
-from ordr.bot.settings import BotSettings, speech_provider
+from ordr.bot.settings import BotSettings, chosen_llm, speech_provider
 from ordr.bot.speech import ElevenLabsStt, SarvamStt, Transcriber
 from ordr.bot.tts import ElevenLabsTts, SarvamTts, Speaker
 from ordr.contracts import Channel
@@ -37,7 +37,7 @@ class Runtime:
     seen: SeenStore
     stt: Transcriber | None = None
     tts: Speaker | None = None
-    backup_llm: FallbackClient | None = None
+    llm_client: Any = None
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -50,8 +50,8 @@ class Runtime:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self.gate.close()
-        if self.backup_llm is not None:
-            await self.backup_llm.close()
+        if self.llm_client is not None:
+            await self.llm_client.close()
         if self.stt is not None:
             await self.stt.close()
         if self.tts is not None:
@@ -66,11 +66,10 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     def tools_for(number: str) -> Tools:
         return McpTools(settings.gate_url, settings.internal_token, number, calls)
 
-    claude = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
-    backup = make_backup_llm(settings, claude)
+    client, model = make_llm_client(settings)
     llm = Llm(
-        client=backup or claude,
-        model=settings.llm_model,
+        client=client,
+        model=model,
         tools_for=tools_for,
         lang="en",  # only a fallback: each asker's language comes from the gate per message
         create_choice=gate.create_choice,
@@ -94,20 +93,16 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         seen=seen,
         stt=stt,
         tts=tts,
-        backup_llm=backup,
+        llm_client=client,
     )
 
 
-def make_backup_llm(
-    settings: BotSettings, claude: anthropic.AsyncAnthropic
-) -> FallbackClient | None:
-    """Claude with Gemini behind it, or None if there is no Gemini key."""
-    key = settings.gemini_api_key.strip()
-    if not key:
-        return None
-    return FallbackClient(
-        primary=claude, backup=Gemini(api_key=key), backup_model=settings.gemini_model.strip()
-    )
+def make_llm_client(settings: BotSettings) -> tuple[Any, str]:
+    """The client for LLM_PROVIDER and its model. Gemini (default) or Claude, never both."""
+    provider, model = chosen_llm(settings)
+    if provider == "gemini":
+        return Gemini(api_key=settings.gemini_api_key), model
+    return anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1), model
 
 
 def _pick(

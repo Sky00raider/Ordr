@@ -70,7 +70,7 @@ Until N7 is ready, Arya works against a fake gate that returns fixed responses i
 | Database | SQLite, WAL mode | No setup, real transactions | None | Built in |
 | Validation | Pydantic 2 | Strict inputs | None | Run |
 | WhatsApp | Meta Cloud API test number | Real WhatsApp buttons | Twilio sandbox, then Telegram | To verify. 90 min limit |
-| LLM | Claude Opus 5.5 (`claude-opus-5-5`), official `anthropic` SDK | Strong tool use and language handling | Set by `LLM_MODEL` | **Needs API credit.** Not covered by Claude Pro |
+| LLM | Gemini 4 Hydrogen (`gemini-4-hydrogen`), `generateContent` REST through `httpx`, thinking level MEDIUM | Team decision (1 Dec). Tool calls checked on our key | None. `LLM_PROVIDER=claude` switches to Claude Opus 5.5 (official `anthropic` SDK) instead | **Needs API credit.** Not measured on Farzin's notes yet |
 | Speech-to-text | ElevenLabs Scribe (default); Sarvam `saaras:v4`, `kn-IN` and `en-IN` (fallback) | Both list Kannada | The other provider | Quality not tested on our notes |
 | Text-to-speech | ElevenLabs, a Kannada-capable model (default); Sarvam `bulbul:v4-flash`, `kn-IN` (fallback) | Both list Kannada | The other provider, then text only | Quality not tested on our notes |
 | Audio convert | `imageio-ffmpeg` | WhatsApp voice messages need OGG with Opus | Send as plain audio | To verify |
@@ -88,9 +88,9 @@ Rough estimate, not measured: one order is about 4 model calls, 12k tokens in an
 | `claude-opus-5-5` (default) | $4 / $20 | About $0.08 |
 | `claude-haiku-5-5` | $0.10 / $0.50 (prompts up to 100k tokens) | About $0.002 |
 
-Start with Opus. Switching to Haiku is a team decision, after both are run on Farzin's test set. Gemini's free tier is not recommended: users report about 20 requests a day on Flash, which is about 5 orders (an old report, not rechecked).
+**Model (1 Dec):** the bot runs Gemini 4 Hydrogen (`LLM_PROVIDER=gemini`, the default), with no backup. The Claude prices above apply only with `LLM_PROVIDER=claude`. Check Google's pricing page for Hydrogen; we have not measured its cost per order. Gemini's free tier is not recommended for demos with real families (sent text is used to improve Google's products).
 
-**Backup model:** with `GEMINI_API_KEY` set, a failed Claude call goes to Gemini (`GEMINI_MODEL`) through `generateContent` (`src/ordr/bot/gemini.py`). The loop, tools and checks are the same. Gemini has no strict tool mode, so only the bot's and the gate's own input checks apply. Not yet run on Farzin's test set.
+**Gemini client** (`src/ordr/bot/gemini.py`): looks like the Anthropic client to the loop, so the loop, tools and checks are the same for both providers. Each request has a 20 s limit and thinking level MEDIUM (Gemini 4 refuses MINIMAL and `thinkingBudget`). The model's own parts are kept exactly as Google sent them and sent back in later requests, because Google requires each thought signature to come back in its original part. Gemini has no strict tool mode, so only the bot's and the gate's own input checks apply.
 
 Sarvam gives Rs 100 of free credits per verified user, enough for a demo. Simple speech-to-text calls take up to 30 s of audio.
 
@@ -132,8 +132,8 @@ flowchart LR
 - We run the loop ourselves on the Messages API, because the bot is our MCP client and the gate is on localhost.
 - Tools come from the gate's `list_tools`. Maximum 8 tool rounds per message, 60 s in total.
 - One conversation per order, kept until that order ends, so "make the milk 500 ml" changes it. Each turn, code adds the order's state and items from `get_order_status` as a note on the asker's message (never in the system prompt). Keep the model's `response.content` unchanged in history.
-- `max_tokens` 16000, effort `low` first. Thinking is always on for this model, and forced `tool_choice` is rejected.
-- Opt in to server-side refusal fallback. If the final answer is still a refusal, or the API fails, send a fixed "please try again".
+- `max_tokens` 16000. Gemini: thinking level MEDIUM, 20 s per request. Claude (`LLM_PROVIDER=claude`): effort `low`, forced `tool_choice` is rejected.
+- Claude only: opt in to Anthropic's server-side refusal fallback (Claude to Claude). There is no fallback to another provider. A refusal, API error or timeout sends a fixed "please try again".
 - **If `prepare_order` succeeded, throw away the model's text.** The gate sends the read-back. Otherwise the text is sent as a question, 300 characters at most.
 - Product names are untrusted text. They go into tool results only, never into the system prompt.
 - The installed SDK is on major version 2, so check current SDK docs before writing the client.
@@ -239,7 +239,7 @@ All in `.env`. N7 and A1 add the missing names to `.env.example`.
 | Process | Variables |
 |---|---|
 | gate | `SERVER_KEY`, `INTERNAL_TOKEN`, `DB_PATH`, `POLICY_PATH`, `STORE_MCP_URL`, `SAFE_PHRASE`. People come from `python -m ordr.setup`, not `.env` |
-| webhook | `INTERNAL_TOKEN`, `GATE_URL`, `CHANNEL`, `META_TOKEN`, `META_APP_SECRET`, `META_PHONE_ID`, `META_VERIFY_TOKEN`, or the Twilio or Telegram equivalents, `ANTHROPIC_API_KEY`, `LLM_MODEL`, `SARVAM_API_KEY` |
+| webhook | `INTERNAL_TOKEN`, `GATE_URL`, `CHANNEL`, `META_TOKEN`, `META_APP_SECRET`, `META_PHONE_ID`, `META_VERIFY_TOKEN`, or the Twilio or Telegram equivalents, `LLM_PROVIDER`, `LLM_MODEL`, `GEMINI_API_KEY` (or `ANTHROPIC_API_KEY` for claude), speech keys |
 
 - A process refuses to start if a key it needs is empty. No default secrets. The gate also refuses a `SAFE_PHRASE` over 40 characters, and an order ID from `checkout` over 40 characters (treated as an unclear checkout). `python -m ordr.setup` refuses numbers that are not digits only, a number already in a household, a second approver, a sixth asker, and a second run against an existing `ordr.db` (delete it to start again).
 - `SERVER_KEY` and `INTERNAL_TOKEN`: at least 32 random bytes.

@@ -37,7 +37,7 @@ python -m ordr.start            # check .env and ports, then start all three
 python -m ordr.start --reset    # fresh database, store and household first
 ```
 
-- It checks `.env` first, one line per key: `OK` or `MISSING` and the name, never the value. A missing key that `CHANNEL` needs (or `SERVER_KEY`, `INTERNAL_TOKEN`, `SAFE_PHRASE`, `ANTHROPIC_API_KEY`) means nothing starts. Missing speech keys only turn voice off. Empty `CATALOGUE_PATH` uses the small built-in list, empty `STORE_APP_URL` turns Open in store off.
+- It checks `.env` first, one line per key: `OK` or `MISSING` and the name, never the value. A missing key that `CHANNEL` needs (or `SERVER_KEY`, `INTERNAL_TOKEN`, `SAFE_PHRASE`, the model key) means nothing starts. An `LLM_PROVIDER` line shows the provider and model; an unknown provider, or a model of the other provider, also stops the start. Missing speech keys only turn voice off. Empty `CATALOGUE_PATH` uses the small built-in list, empty `STORE_APP_URL` turns Open in store off.
 - It refuses to start if a port it needs is busy, and names the port.
 - `--reset` needs `household.local.json`. Copy `household.local.example.json` and put in the real numbers. The real file is gitignored and never printed. Reset refuses while any of 8001 to 8006 is busy, deletes `ordr.db` (and `-wal`, `-shm`), resets the store and makes the household. `bot.db` is kept, so old updates are not replayed.
 - Log lines start with `[store]`, `[gate]` or `[bot]`. Ctrl+C stops all three. If one stops on its own, the others are stopped and it says which one died.
@@ -116,9 +116,9 @@ python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Niranjan" \
 
 ## Bot setup
 
-The bot needs `INTERNAL_TOKEN` (same value as the gate), `ANTHROPIC_API_KEY` (costs money: set a spending limit on the key) and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working. `CHANNEL=console` is for development on one laptop, with no provider.
+The bot needs `INTERNAL_TOKEN` (same value as the gate), the model key and the keys of its channel. `CHANNEL=telegram` is for testing and backup. `CHANNEL=meta` is the WhatsApp demo. `CHANNEL=vonage` is WhatsApp through Vonage's sandbox, a fallback if Meta's test number is not working. `CHANNEL=console` is for development on one laptop, with no provider.
 
-`GEMINI_API_KEY` is optional. With it, a Claude call that fails (API error, no credit, no answer in 20 s) goes to Gemini (`GEMINI_MODEL`, default `gemini-3.8-flash`), and the bot skips Claude for the next 60 s. The bot log says `claude failed (...); using gemini`. A Claude refusal does not go to Gemini. `ANTHROPIC_API_KEY` is still required. On Google's free tier, what is sent (the asker's words, item names) is used to improve Google's products.
+**Model.** `LLM_PROVIDER=gemini` (default) uses Gemini 4 Hydrogen and needs `GEMINI_API_KEY`. `LLM_PROVIDER=claude` uses Claude Opus 5.5 and needs `ANTHROPIC_API_KEY`. `LLM_MODEL` overrides the model and must belong to the chosen provider; empty uses the default. There is no backup model: an API error, refusal or no answer in 20 s gives the asker a fixed "please try again". Keys cost money: set a spending limit. The asker's words and search results go to the chosen provider; on Google's free tier they are used to improve Google's products. `python -m ordr.matching.eval` uses the same settings, so it measures the model the bot runs.
 
 ### Telegram (no public URL)
 
@@ -176,7 +176,7 @@ Voice notes (shapes from Vonage's OpenAPI spec, not yet tested on a phone):
 
 Two terminals act as the asker's and the approver's phones. Same pipeline, outbox and gate as WhatsApp, same limits (3 buttons, 20 characters). Use it to rehearse flows without Meta, tunnels or phones. Not for the demo.
 
-1. Set `CHANNEL=console`. It needs `INTERNAL_TOKEN` and `ANTHROPIC_API_KEY`, no provider keys.
+1. Set `CHANNEL=console`. It needs `INTERNAL_TOKEN` and the model key (`GEMINI_API_KEY` by default), no channel keys.
 2. Start store, gate, then `python -m ordr.bot`. It listens on `127.0.0.1:8006` and writes a fresh random key to `console.key` (gitignored, removed on exit).
 3. In two more terminals, using the numbers from `python -m ordr.setup`:
    ```

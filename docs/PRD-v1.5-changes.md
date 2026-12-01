@@ -138,9 +138,12 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Later: claude.ai connector with OAuth.
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
-## 11B. Model backup (1 Dec, Arya)
-- The bot's model is Claude. With `GEMINI_API_KEY` set, a Claude call that fails (API error or no answer in 20 s) goes to Gemini, and Claude is skipped for 60 s. A refusal does not fall back. Tools, checks and rules 1 to 11 are unchanged: the model still supplies no checked fact.
-- Privacy: when the backup is used, the asker's transcript and the search results also go to Google. Say so if asked.
+## 11B. Model (1 Dec, team decision)
+- The bot's model is Gemini 4 Hydrogen (`gemini-4-hydrogen`), through Google's `generateContent` API, thinking level MEDIUM (Google's suggestion for latency-sensitive tool turns). There is no backup model. `LLM_PROVIDER=claude` switches the whole bot to Claude Opus 5.5 instead; the two are never mixed.
+- A Gemini API error, refusal or no answer in 20 s gives the asker the fixed "please try again". Nothing is ordered.
+- Tools, checks and rules 1 to 11 are unchanged: the model still supplies no checked fact, its questions still pass the unsafe-question filter, and the read-back is still written by code.
+- Privacy: the asker's transcript and the search results go to Google. Say so if asked.
+- Not yet measured on Farzin's test set (`ordr.matching.eval` uses the same setting).
 
 ## 11A. Parked ideas (not in this build)
 - **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
