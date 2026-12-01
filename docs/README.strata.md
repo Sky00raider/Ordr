@@ -3,20 +3,16 @@
 <!-- strata:section:overview:start -->
 ## Overview
 
-**Ordr** is a second-person approval and payment authorization layer built on the Model Context Protocol (MCP) for assisted commerce. Designed to protect older adults and empty nesters from unauthorized push payments, cart drift, and cyber fraud, Ordr sits between conversational AI interfaces and merchant store checkout systems.
+**Name:** Ordr
 
-### Core Value Proposition
+- **Archetype:** fintech (python, javascript, css, html)
 
-- **The Second-Person Gate**: When an elder parent issues an order via WhatsApp voice note or text, Ordr structures the cart and enforces a second-person verification boundary. An authorized family member ("kid") receives an immutable order card, inspects exact items and totals, and executes authorization via UPI (`src/ordr/gate/upi.py`).
-- **Cart-to-Checkout Binding**: In standard quick-commerce MCP flows, checkout endpoints operate against server-side carts that can drift from conversational intent. Ordr binds parent-confirmed line items directly to the final transaction (`src/ordr/gate/binding.py`), refusing execution if store inventory or totals diverge from what was explicitly approved.
-- **Architectural Boundary**: The conversational interface (`src/ordr/bot/app.py`) acts strictly as an MCP client consuming five gated assistant tools (`search_products`, `prepare_order`, `get_order_status`, `abort_order`, and `get_audit_log` via `src/ordr/gate/server.py`). The gate alone holds authority to communicate downstream with merchant store MCP interfaces (`src/ordr/store/server.py` via `STORE_MCP_URL`).
-- **Policy and Audit Enforcement**: Every action, status transition, and payment authorization is immutably logged into audit databases (`DB_PATH`, `BOT_DB_PATH`) under strict declarative policy rules defined in `policy.json`.
-
-### Recent Developments
-
-- **Demo Harness & Validation Flows**: Introduced interactive demo steps and feature test harnesses (`demo/feature.py`, `demo/notes.md`, `src/ordr/demo.py`) to simulate end-to-end parent voice orders, approver gate cards, and rejection paths (`aada071`, `58f85ef`, `4139721`).
-- **Automated Verification Engine**: Embedded the unified `strata` auditing, rule classification, and commit-integrity toolchain (`334c6fd`, `5243d94`, `e91bf26`).
-- **Configurable Artifact Generation**: Added customizable target paths and dynamic documentation rendering across workflows via `.strata.toml` (`5d05b5c`).
+**Recent verified changes:**
+- `whack`: add demo_step_230306 function (`2ef10f7`, 2026-12-01)
+- `scribble`: update README from repo facts & commits (`8ba19c1`, 2026-12-01)
+- `scribble`: add demo notes file (`4139721`, 2026-12-01)
+- `whack`: add demo_step_223931 function (`aada071`, 2026-12-01)
+- `scribble`: add demo change comment to demo script (`58f85ef`, 2026-12-01)
 <!-- strata:section:overview:end -->
 
 <!-- strata:section:quickstart:start -->
@@ -32,11 +28,19 @@ pytest
 <!-- strata:section:use-case:start -->
 ## Use Case
 
-- `.claude/launch.json`
-- `.env.example`
-- `.github/workflows/strata-readme.yml`
-- `.github/workflows/strata.yml`
-- `.github/workflows/test.yml`
+### Guarded Conversational Commerce & Second-Person Payment Authorization
+
+Autonomous and conversational commerce tools frequently decouple user intent from payment execution. In standard quick-commerce MCP flows, checkout endpoints process whatever items currently reside in a server-side session without verifying against the user's explicit approval payload. This leaves seniors and non-technical users exposed to cart drift, unexpected price variations, and authorized push payment vulnerabilities.
+
+Ordr operates as a fintech approval gate and mediator between conversational AI frontends and store backends, enforcing dual-party sign-off and deterministic cart-binding before executing transactions.
+
+#### Core Financial & Operational Workflow
+
+1. **Assisted Intent Capture**: A dependent user submits an order via conversational voice or text. The client agent translates conversational intent into concrete items using MCP assistant tools defined in `src/ordr/contracts.py` (`search_products`, `prepare_order`).
+2. **Deterministic Cart Binding**: Instead of allowing an LLM direct checkout authority, `src/ordr/gate/binding.py` freezes the exact cart snapshot, quantities, and price totals against `policy.json` rules configured via `POLICY_PATH`.
+3. **Second-Person Review & UPI Execution**: The primary payer ("kid" or designated approver) receives an exact purchase breakdown. Verification requires confirming the transaction bounds and matching safety parameters (such as `SAFE_PHRASE`), after which payment is settled via UPI rails implemented in `src/ordr/gate/upi.py`.
+4. **Guarded Store Dispatch**: Only upon verified payment authorization and binding verification does `src/ordr/gate/service.py` dispatch the checkout call to the upstream vendor server at `STORE_MCP_URL`.
+5. **Immutable Auditability**: All state transitions, approvals, and order aborts (`abort_order`) are logged to SQLite via `src/ordr/gate/db.py` (`DB_PATH`) and exposed for inspection through `get_audit_log`.
 <!-- strata:section:use-case:end -->
 
 <!-- strata:section:transaction-flow:start -->
@@ -66,114 +70,76 @@ Ports: `8003`, `8006`, `8002`, `8001`, `8080`
 <!-- strata:section:security:start -->
 ## Safety & Verification
 
-Ordr operates as an enforcement boundary between LLM-driven conversational ordering and retail checkouts, designed specifically to address cart drift and unauthorized automated purchases in fintech workflows.
+Ordr operates as an enforcement boundary between LLM-driven conversational ordering and retail checkout backends, designed to eliminate cart drift, prompt injection risks, and unauthorized automated transactions.
 
-### Two-Person Authorization & Policy Gates
+### Two-Person Authorization & Cart Binding
 
-1. **Second-Person Verification Gate**:
-   - The WhatsApp assistant acts strictly as an MCP client interacting through five gate tools (`search_products`, `prepare_order`, `get_order_status`, `abort_order`, `get_audit_log`).
-   - Store checkout is never triggered by the conversational model alone. As enforced in `src/ordr/gate/binding.py` and `src/ordr/gate/actions.py`, orders require explicit approval on WhatsApp by a designated approver ("kid") before any UPI payment flow is initiated via `src/ordr/gate/upi.py`.
+1. **Second-Person Authorization Gate**:
+   - Conversational agents are restricted to client-side read and drafting operations via five MCP tools (`search_products`, `prepare_order`, `get_order_status`, `abort_order`, and `get_audit_log`).
+   - Store checkout cannot be triggered directly by the language model. As implemented in `src/ordr/gate/binding.py` and executed via `src/ordr/gate/actions.py`, checkout occurs only after a designated family approver explicitly validates the order read-back and initiates the flow through UPI payment primitives in `src/ordr/gate/upi.py`.
+   - Immutable binding binds the approved item snapshot to the final checkout payload, preventing downstream order tampering or price manipulation.
 
-2. **Policy Configuration**:
-   - Dynamic guardrails and catalog limits are loaded from `policy.json` (configured via `POLICY_PATH`).
-   - Shared secret verification between services relies on `INTERNAL_TOKEN` and `SERVER_KEY`.
-   - Read-back cards sent to approvers embed an anti-spoofing phrase via `SAFE_PHRASE` to prevent imitation and prompt injection attacks.
+2. **Anti-Spoofing & Service Authentication**:
+   - Approver card read-backs embed a pre-shared anti-spoofing verification token set via `SAFE_PHRASE` to protect users against phishing and simulated confirmations.
+   - Internal inter-service communication between the gateway and internal agents is authenticated using `INTERNAL_TOKEN` and `SERVER_KEY`.
+   - Inbound webhook authentication validates provider cryptographic signatures using `META_APP_SECRET`, `META_VERIFY_TOKEN`, and `VONAGE_SIGNATURE_SECRET`.
 
 3. **Untrusted Input Sanitization**:
-   - All voice transcriptions, inbound payloads, and messaging interactions pass through sanitizers in `src/ordr/untrusted.py` (tested in `tests/test_untrusted.py`) before tools or downstream store clients execute requests.
-   - Webhook authentication is verified against channel secrets including `META_APP_SECRET`, `META_VERIFY_TOKEN`, and `VONAGE_SIGNATURE_SECRET`.
+   - Transcriptions from voice notes and inbound message bodies are treated as untrusted data and parsed through sanitizers in `src/ordr/untrusted.py` (validated in `tests/test_untrusted.py`) before reaching tool arguments or database layers.
+   - Transaction limits, item rules, and store constraints are declared in `policy.json` (set via `POLICY_PATH`) and logged for auditability in `src/ordr/gate/db.py` via `DB_PATH`.
 
-### Automated Verification & Integrity Tooling
+### Automated Verification & Compliance Tooling
 
-Verification and drift analysis are managed with the `strata` CLI and automated test suites:
-
-- **Secret Scanning & Hook Integrity**:
-  Pre-commit and commit-message hooks in `strata/src/strata/hooks.py` scan git diffs for committed secrets before resolving configuration, ensuring zero leakage of API keys (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `META_TOKEN`, `VONAGE_API_KEY`, `VONAGE_API_SECRET`). Enhanced in commit `eb1788d`, the commit-msg hook executes resilient secret scanning without blocking on hook runtime crashes.
-- **Audit & Claims Verification**:
-  Strata's claim verification (`strata/src/strata/verify.py`, `strata/src/strata/claims.py`) audits repository facts, modules, and drift against tracked claims. Commit `5e31a4f` calibrated `strata audit` scoring across Python module paths and commit history tracking under `.strata.toml`.
-- **Cross-Platform Hook Shims**:
-  Hook installation routines in `strata/src/strata/install.py` use portable path formatting across operating systems (commit `4abad9f`).
-
-### Running Verification Suites
-
-Run unit and integration verification suites covering policy enforcement, actions, and bindings:
-
-```bash
-pytest
-```
-
-Run repository audit and compliance verification using Strata:
-
-```bash
-strata
-```
+- **Repository Secret Scanning & Hook Integrity**: Pre-commit and commit-message hooks in `strata/src/strata/hooks.py` and `strata/src/strata/secrets.py` prevent credential leaks prior to commit acceptance (`eb1788d`), ensuring secret scans execute before configuration loading.
+- **Audit Verification & Drift Tracking**: Project assertions and claim drift are verified against codebase artifacts using `strata/src/strata/audit.py` and `strata/src/strata/verify.py` via the `strata` CLI tool (`5e31a4f`), guaranteeing contract compliance across Python module implementations and test targets.
 <!-- strata:section:security:end -->
 
 <!-- strata:section:configuration:start -->
-```markdown
 ## Configuration
 
-Ordr loads settings from the environment or `.env` files via `pydantic-settings` across `src/ordr/config.py` and `src/ordr/bot/settings.py`. A documented template is provided in `.env.example`.
-
-### Gate and Store Settings
-
-| Variable | Description | Default / Source |
-|---|---|---|
-| `SERVER_KEY` | Secret key used for cryptographic signatures and session integrity | `.env.example` / `src/ordr/config.py` |
-| `INTERNAL_TOKEN` | Bearer token for inter-service communication between the bot and gate | `.env.example` / `src/ordr/config.py` |
-| `DB_PATH` | Path to the SQLite database file for gate state | `.env.example` / `src/ordr/config.py` |
-| `POLICY_PATH` | Path to spending policy JSON file | `policy.json` |
-| `CATALOGUE_PATH` | Path to store inventory items | `catalogue.json` |
-| `SAFE_PHRASE` | Shared verification phrase displayed on approvals | `.env.example` / `src/ordr/config.py` |
-| `STORE_MCP_URL` | FastMCP upstream URL for the simulated store | `src/ordr/config.py` |
-| `STORE_APP_URL` | Public-facing store interface URL | `src/ordr/config.py` |
-| `STORE_APP_NAME` | Display name of the upstream store service | `src/ordr/config.py` |
-| `STORE_APP_PORT` | Port for the mock store application service | `src/ordr/config.py` |
-| `DELIVERY_STAGE_SECONDS` | Mock timer progression for simulated order delivery stages | `src/ordr/config.py` |
-
-### Web and Gate Ports
-
-| Variable | Description |
+| Variable | Source |
 |---|---|
-| `AGENT_PORT` | Port binding for the Ordr MCP gate server (`src/ordr/gate/server.py`) |
-| `AGENT_PUBLIC_URL` | Exposed base URL for the gate server |
-| `HOME_PORT` | Port binding for the customer landing web UI (`src/ordr/web/home.py`) |
-| `JUDGE_PORT` | Port binding for the live audit judge UI (`src/ordr/web/judge.py`) |
-| `BOT_LINK` | Deep link URL to initiate the WhatsApp/Telegram bot conversation |
-| `GATE_URL` | HTTP endpoint used by the bot to communicate with the gate service |
-
-### Bot and Channel Providers
-
-Configured through `src/ordr/bot/settings.py` for WhatsApp, Telegram, and console runtimes:
-
-- **Channels:**
-  - `CHANNEL`: Active messaging platform selection (e.g. `meta`, `telegram`, `vonage`, `console`).
-  - `BOT_DB_PATH`: SQLite database path for bot runtime session state.
-  - `MCP_LOG_PATH`: Destination path for MCP tool call execution logs.
-  - `BOT_PUBLIC_URL`: Webhook destination URL for incoming WhatsApp or Vonage callbacks.
-- **Telegram:**
-  - `TELEGRAM_BOT_TOKEN`: API authentication token from BotFather.
-- **Meta (WhatsApp Cloud API):**
-  - `META_TOKEN`: System user access token for WhatsApp Cloud API.
-  - `META_APP_SECRET`: App secret used to verify webhook payloads.
-  - `META_PHONE_ID`: Meta phone number ID sending and receiving messages.
-  - `META_VERIFY_TOKEN`: Webhook verification challenge token.
-- **Vonage:**
-  - `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_SIGNATURE_SECRET`, `VONAGE_FROM`: Credentials for Vonage SMS/voice routing.
-
-### AI and Speech Providers
-
-- **LLM Engine:**
-  - `LLM_PROVIDER`: Selected backend (`anthropic` or `gemini`).
-  - `LLM_MODEL`: Target model identifier for order interpretation and parsing.
-  - `ANTHROPIC_API_KEY`: API token for Anthropic Claude models.
-  - `GEMINI_API_KEY`: API token for Google Gemini models.
-- **Speech-to-Text & Text-to-Speech:**
-  - `STT_PROVIDER`: Transcription engine for inbound voice notes.
-  - `TTS_PROVIDER`: Synthesis engine for outbound audio confirmations.
-  - `ELEVENLABS_API_KEY`: Authentication key for ElevenLabs synthesis.
-  - `ELEVENLABS_VOICE_EN`: Default voice profile identifier for English speech synthesis.
-```
+| `SERVER_KEY` | `.env.example:5` |
+| `INTERNAL_TOKEN` | `.env.example:7` |
+| `DB_PATH` | `.env.example:8` |
+| `POLICY_PATH` | `.env.example:9` |
+| `STORE_MCP_URL` | `.env.example:10` |
+| `STORE_APP_NAME` | `.env.example:14` |
+| `STORE_APP_PORT` | `.env.example:15` |
+| `DELIVERY_STAGE_SECONDS` | `.env.example:18` |
+| `CATALOGUE_PATH` | `.env.example:20` |
+| `SAFE_PHRASE` | `.env.example:25` |
+| `STORE_APP_URL` | `.env.example:32` |
+| `AGENT_PORT` | `.env.example:36` |
+| `AGENT_PUBLIC_URL` | `.env.example:39` |
+| `HOME_PORT` | `.env.example:43` |
+| `JUDGE_PORT` | `.env.example:44` |
+| `BOT_LINK` | `.env.example:47` |
+| `GATE_URL` | `.env.example:51` |
+| `CHANNEL` | `.env.example:54` |
+| `BOT_DB_PATH` | `.env.example:55` |
+| `MCP_LOG_PATH` | `.env.example:57` |
+| `TELEGRAM_BOT_TOKEN` | `.env.example:61` |
+| `META_TOKEN` | `.env.example:64` |
+| `META_APP_SECRET` | `.env.example:65` |
+| `META_PHONE_ID` | `.env.example:66` |
+| `META_VERIFY_TOKEN` | `.env.example:68` |
+| `VONAGE_API_KEY` | `.env.example:72` |
+| `VONAGE_API_SECRET` | `.env.example:73` |
+| `VONAGE_SIGNATURE_SECRET` | `.env.example:75` |
+| `VONAGE_FROM` | `.env.example:77` |
+| `BOT_PUBLIC_URL` | `.env.example:80` |
+| `LLM_PROVIDER` | `.env.example:87` |
+| `LLM_MODEL` | `.env.example:88` |
+| `GEMINI_API_KEY` | `.env.example:89` |
+| `ANTHROPIC_API_KEY` | `.env.example:90` |
+| `STT_PROVIDER` | `.env.example:94` |
+| `TTS_PROVIDER` | `.env.example:95` |
+| `ELEVENLABS_API_KEY` | `.env.example:99` |
+| `ELEVENLABS_VOICE_EN` | `.env.example:100` |
+| `ELEVENLABS_VOICE_KN` | `.env.example:101` |
+| `STT_API_KEY` | `.env.example:103` |
+| `TTS_API_KEY` | `.env.example:104` |
 <!-- strata:section:configuration:end -->
 
 
