@@ -1,5 +1,6 @@
 """The public agent endpoint (Phase 2, PRD v1.5 s. 11): the same five tools for outside MCP
-agents (Claude Code, Claude Desktop), with a per-asker key.
+agents (Claude Code, Claude Desktop), with a per-member key. An asker's key sends the list to
+that asker for Confirm; the approver's own key sends it straight to their one card (one tap).
 
 It runs in the gate process, on its own port (AGENT_PORT, default 8005, always 127.0.0.1), so
 it shares the one Gate and its locks. This is the port you tunnel. 8002 never is.
@@ -33,7 +34,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from ordr.gate import db as gdb
 from ordr.gate.server import add_tools, get_gate
-from ordr.gate.service import AccessDenied, Caller, Gate, GateError, caller_for
+from ordr.gate.service import VIA_AGENT, AccessDenied, Caller, Gate, GateError, caller_for
 
 KEY_CALLS_PER_MINUTE = 60  # HTTP requests per key: MCP sends a few per tool call
 FAILED_PER_MINUTE = 50  # failed keys, all callers together, before the lockout
@@ -53,6 +54,9 @@ made in the last 15 minutes. Never guess or invent an ID.
 WhatsApp, and only their own Confirm tap sends it on. Then their family member (the approver) \
 approves and pays by UPI. You cannot confirm, approve or pay, and there is no checkout tool.
 4. Call get_order_status to follow it. abort_order stops it while that is still possible.
+
+If your key belongs to the approver themself, step 3 is one card to them instead: they still \
+approve and pay with their own taps, never you.
 
 Groceries and household essentials only. Demo store modelled on Swiggy Instamart's published \
 MCP tools. Not affiliated with Swiggy. No real orders."""
@@ -77,6 +81,9 @@ AGENT_DOCS: dict[str, str] = {
 NEXT: dict[str, str] = {
     "prepared": "Nothing is bought. The list was sent to the asker on WhatsApp. They must tap "
     "Confirm, then the approver approves and pays. Follow it with get_order_status.",
+    "one_tap": "Nothing is bought. Your key belongs to the approver, so the list was sent to "
+    "them on WhatsApp as one card. Only their own Approve tap places the order; then they pay "
+    "by UPI. Follow it with get_order_status.",
     "held": "Nothing is bought. Another order in this family is in progress, so this one waits "
     "in Ordr's queue. The asker is told on WhatsApp when it is their turn.",
     "waiting_for_kid": "Nothing is bought. The family's store cart has other items in it, so "
@@ -109,7 +116,7 @@ def _refuse(exc: GateError) -> ToolError:
 
 def _shape(name: str, result: dict) -> dict:
     if name == "prepare_order" and isinstance(result, dict):
-        status = result.get("status")
+        status = "one_tap" if result.get("one_tap") is True else result.get("status")
         return {**result, "bought": False, "next": NEXT.get(str(status), NEXT["prepared"])}
     return result
 
@@ -194,7 +201,7 @@ class BearerAuth:
 
     def _member_ok(self, key: str | None) -> bool:
         try:
-            caller_for(gdb.member_for_key(self.gate.db.conn(), key))
+            caller_for(gdb.member_for_key(self.gate.db.conn(), key), via=VIA_AGENT)
         except AccessDenied:
             return False
         return True

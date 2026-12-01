@@ -27,7 +27,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 
 ## Decisions (do not reopen)
 - WhatsApp is Ordr's only channel for people. Telegram is for testing and backup (Meta appeal pending, Vonage sandbox hoped for the final demo). Ordr web pages may only explain and link into the chat (home page) or show the demo (local judge screen, read-only, 127.0.0.1). No sign-in, forms, setup, approvals or payments on the web. The demo store app is the store's UI, not Ordr's, so it is allowed.
-- Phase 1: the WhatsApp bot is the only MCP client. Phase 2: outside MCP agents (Claude Code, Claude Desktop) connect with per-asker keys on a separate endpoint. They still cannot Confirm, Approve or pay.
+- Phase 1: the WhatsApp bot is the only MCP client. Phase 2: outside MCP agents (Claude Code, Claude Desktop) connect with per-member keys on a separate endpoint (an asker's, or the approver's own for one tap). They still cannot Confirm, Approve or pay.
 - Generic roles: asker and approver, no hard-coded types. Each member has a label, language (`en`, `kn`) and voice on or off. One approver per household, up to 5 askers. One open order per approver; others wait in Ordr's queue, never in the store cart.
 - Store account is the approver's, who pays. Delivery to the household's fixed saved address.
 - Demo store is a dummy Swiggy Instamart: Swiggy's documented tool names, made-up products. Label it "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders. Live access pending." No Swiggy logo, colours or badge.

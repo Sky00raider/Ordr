@@ -93,7 +93,13 @@ def pairs():
     return [(kind, role) for kind, roles in KIND_ROLES.items() for role in sorted(roles)]
 
 
+# Kinds the approver gets only for a self-order (one tap): their payload has `self: true`.
+SELF_ONLY = {("held", Role.KID)}
+
+
 def show(kind, role, lang="en", **more):
+    if (kind, role) in SELF_ONLY:
+        more = {"self": True, **more}
     return render(kind, role, payload(kind, **more), lang=lang, phrase=PHRASE)
 
 
@@ -249,6 +255,8 @@ def test_every_message_fits_and_is_well_formed(kind, role, lang, more):
     for action, _ in out.buttons:
         if kind in PROMPT_KINDS:
             assert PROMPT_ACTIONS[action] is PROMPT_KINDS[kind]
+        elif (kind, role) in SELF_ONLY:  # the approver is the asker of their own order
+            assert action is Action.STOP
         else:
             assert messages.ACTION_ROLES[action] is role
     assert (PHRASE in out.text) is (role is Role.KID)

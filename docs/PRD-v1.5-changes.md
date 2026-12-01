@@ -127,12 +127,13 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 | 11. Nothing personal in the repo | Applies to family voice notes, labels and numbers. Voice dataset stays in the team Drive |
 
 ## 11. Phase 2: any MCP agent can connect (after Phase 1)
-- An asker sends "connect AI" and gets a personal agent key. Only its hash is stored, linked to their `member_id`. "disconnect AI" cancels it.
+- An asker, or the approver, sends "connect AI" and gets a personal agent key. Only its hash is stored, linked to their `member_id`. "disconnect AI" cancels it.
 - A **separate public MCP endpoint** with key auth. The internal endpoint on 8002 is still never tunnelled.
 - Same five tools, with descriptions and replies written for outside agents ("this does not buy; the asker confirms on WhatsApp").
 - Flow: the agent searches and calls `prepare_order`. The read-back and Confirm go to the asker's WhatsApp; then the approver's card. The agent can never Confirm, Approve or pay.
 - Guides for Claude Code (`claude mcp add --transport http ... --header "Authorization: Bearer ..."`) and Claude Desktop. Demo: "Plan 5 dinners for 2 and order the ingredients."
-- Later: one tap when the asker and the approver are the same number; claude.ai connector with OAuth.
+- **One tap (built, 1 Dec):** when the approver connects their own AI, its order skips the asker step. After the cart is filled, the approver gets ONE card ("Your AI made this list. Please check it:" plus the usual items, total, ceiling, address, safe phrase) with Approve and pay / Open in store / Reject. Approve moves PREPARED to PARENT_CONFIRMED to APPROVED in one atomic update, with both audit rows, so the log reads as for two people; then the same final checks, checkout, re-read, Pay / Don't pay and receipt. Reject ends it as ABORTED (event `rejected`). Every message about it goes to the approver once, with the safe phrase; two-person orders are unchanged. It counts as an open order in the queue; while held it has a Stop button that counts only from the approver, for that mandate. The approver's typed chat still never reaches the model, so the agent key is the only way in. No new tool and no new argument.
+- Later: claude.ai connector with OAuth.
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
 ## 12. Open

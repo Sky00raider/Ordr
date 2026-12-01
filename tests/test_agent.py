@@ -180,10 +180,10 @@ async def test_another_number_cannot_press_the_askers_agent_prompt(actions):
     assert actions.db.conn().execute("SELECT COUNT(*) FROM agent_keys").fetchone()[0] == 0
 
 
-async def test_the_approver_gets_no_agent_prompt(actions):
-    assert actions.ask(KID, "agent_on")["code"] == "not_found"
-    assert actions.ask(KID, "agent_off")["code"] == "not_found"
-    assert newest_prompt(actions.db, KID) is None
+async def test_the_approver_gets_an_agent_prompt_too(actions):
+    """One tap (PRD v1.5 s. 11): the approver may connect their own AI. Same prompt."""
+    assert actions.ask(KID, "agent_on")["code"] == "asked"
+    assert newest_prompt(actions.db, KID)["kind"] == "agent"
 
 
 async def test_removing_the_asker_ends_their_key(actions):
@@ -204,11 +204,12 @@ def test_a_revoked_key_cannot_come_back(actions):
     assert gdb.member_for_key(actions.db.conn(), key) is None
 
 
-def test_an_approver_cannot_be_given_a_key(actions):
+def test_only_an_active_member_can_be_given_a_key(actions):
     with actions.db.tx() as conn:
         approver = gdb.member_for_number(conn, KID)
+        assert gdb.create_agent_key(conn, approver["member_id"]).startswith("ordr_")
         with pytest.raises(ValueError):
-            gdb.create_agent_key(conn, approver["member_id"])
+            gdb.create_agent_key(conn, "nobody")
 
 
 # ----- messages ----------------------------------------------------------------------------
@@ -267,14 +268,15 @@ def test_the_ask_words(body, kind):
     assert texts.ask_kind(body) == kind
 
 
-async def test_the_bot_sends_connect_from_an_asker_only(tmp_path):
+async def test_the_bot_sends_connect_from_the_asker_and_the_approver(tmp_path):
     seen = SeenStore(tmp_path / "bot.db")
     gate, channel = FakeGate(), FakeChannel()
     pipeline = Pipeline(seen=seen, gate=gate, channel=channel, llm=ForbiddenReplier())
     await pipeline.handle(text("connect AI", BOT_PARENT, "a1"))
     await pipeline.handle(text("connect AI", BOT_KID, "a2"))
-    assert gate.asks == [(BOT_PARENT, "agent_on")]
-    assert channel.texts(BOT_KID) == [texts.KID_TEXT["en"]]
+    await pipeline.handle(text("disconnect AI", BOT_KID, "a3"))
+    assert gate.asks == [(BOT_PARENT, "agent_on"), (BOT_KID, "agent_on"), (BOT_KID, "agent_off")]
+    assert texts.KID_TEXT["en"] not in channel.texts(BOT_KID)  # the gate answers, not a reply
     seen.close()
 
 

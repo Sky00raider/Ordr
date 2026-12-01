@@ -41,6 +41,14 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   goes back once in the press answer (`show_once`) for the bot to send as text. It is never in
   the outbox, the prompt, the audit log or the stored press code, so a repeat shows nothing.
 
+- One tap (PRD v1.5 s. 11): the approver may connect their own AI too. Its order (a self-order,
+  `gdb.is_self_order`) skips the read-back: the approver gets one card. Their Approve tap moves
+  PREPARED to PARENT_CONFIRMED to APPROVED in one transaction, two audit rows, so the log reads
+  as for two people; then the same final checks, checkout, re-read and payment. Reject ends it
+  (ABORTED, event `rejected`); Open in store confirms first, then the usual handoff. Only the
+  approver who is the mandate's asker can do this. A held self-order has a Stop button that
+  counts from that same approver, for that mandate, only while it is held.
+
 - Approver reminder (PRD v1.5 s. 8): `sweep_reminders` sends one reminder per card, at most,
   and changes no state. Reorder: `reorder` is the bot's entry for "same as last time".
 
@@ -350,6 +358,7 @@ class Actions:
         # The public agent endpoint, as an outside agent reaches it. Shown with a new key.
         self.agent_public_url = agent_public_url
         gate.before_prepare = self.sweep_payments
+        gate.card_buttons = self._card_buttons
         self._handlers = {
             Action.CONFIRM: self._confirm,
             Action.STOP: self._stop,
@@ -451,10 +460,11 @@ class Actions:
     # ----- agent keys (PRD v1.5 s. 11) --------------------------------------------------
 
     def _ask_agent(self, number: str, mode: str) -> dict[str, Any]:
-        """ "connect AI" or "disconnect AI" from an active asker: the buttons, as a new prompt.
-        The words change nothing. Disconnect with no key: one fixed reply, no prompt."""
+        """ "connect AI" or "disconnect AI" from an active member (an asker, or the approver for
+        one tap): the buttons, as a new prompt. The words change nothing. Disconnect with no
+        key: one fixed reply, no prompt."""
         member = gdb.member_for_number(self.db.conn(), number)
-        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+        if not gdb.is_active(member):
             return _result("not_found")
         me = member["member_id"]
         with self.db.tx() as conn:
@@ -475,16 +485,19 @@ class Actions:
         action: Action,
         option: Any,
     ) -> tuple[str, dict[str, Any]]:
-        """The asker's own tap on their agent prompt. Get key on a connect prompt, Disconnect
-        on a disconnect prompt, Not now on either. Anything else changes nothing."""
+        """The member's own tap on their agent prompt. Get key on a connect prompt, Disconnect
+        on a disconnect prompt, Not now on either. Anything else changes nothing. The approver
+        is told about an asker's key, never about their own."""
         member = gdb.get_member(conn, member_id)
-        if member is None or member["role"] != Role.PARENT.value:
+        if member is None:
             raise PromptRefused("not_found")
         mode = json.loads(prompt["payload_json"]).get("mode")
         if action is Action.AGENT_CANCEL:
             gdb.enqueue_to(conn, member_id, "kept", {})
             return "kept", {}
         approver = gdb.approver_of(conn, member["household_id"])
+        if approver is not None and approver["member_id"] == member_id:
+            approver = None
         told = {"label": member["label"]}
         if action is Action.NEW_KEY and mode == "connect":
             key = gdb.create_agent_key(conn, member_id, self._now())
@@ -888,6 +901,8 @@ class Actions:
             wanted = Action(action)
         except ValueError:
             return None
+        if wanted is Action.STOP and role is Role.KID and row["asker_id"] == member["member_id"]:
+            return wanted, member["member_id"]  # a self-order: the approver is its asker
         return (wanted, member["member_id"]) if ACTION_ROLES[wanted] is role else None
 
     # ----- small helpers ---------------------------------------------------------------
@@ -973,7 +988,45 @@ class Actions:
             gdb.remember_items(conn, row, now)
         return "confirmed"
 
+    def _one_tap(self, conn: sqlite3.Connection, row: sqlite3.Row, by: str) -> bool:
+        """True if this PREPARED mandate is a self-order and `by` is its asker, the approver."""
+        return (
+            row["state"] == State.PREPARED.value
+            and row["asker_id"] == by
+            and gdb.is_self_order(conn, row["id"])
+        )
+
+    def _confirm_own(
+        self, conn: sqlite3.Connection, row: sqlite3.Row, by: str, now: datetime
+    ) -> sqlite3.Row | None:
+        """One tap: PREPARED to PARENT_CONFIRMED for the approver's own order, with item memory
+        as on Confirm. Runs inside the caller's transaction. The new row, or None if it lost."""
+        if not transition(
+            conn,
+            row["id"],
+            State.PREPARED,
+            State.PARENT_CONFIRMED,
+            event="parent_confirmed",
+            data={"by": by, "one_tap": True},
+            now=now,
+        ):
+            return None
+        gdb.remember_items(conn, row, now)
+        return gdb.get_mandate(conn, row["id"])
+
     async def _reject(self, mandate_id: str, by: str) -> str:
+        with self.db.tx() as conn:
+            own = self._one_tap(conn, gdb.get_mandate(conn, mandate_id), by)
+        if own:  # the approver's own list: nothing was confirmed, so it ends ABORTED
+            return self._move(
+                mandate_id,
+                State.PREPARED,
+                State.ABORTED,
+                "rejected",
+                "rejected",
+                data={"by": by, "one_tap": True},
+                reason="rejected by approver",
+            )
         return self._move(
             mandate_id,
             State.PARENT_CONFIRMED,
@@ -1032,10 +1085,15 @@ class Actions:
         async with self.gate.account_lock(self._row(mandate_id)["store_account"]):
             with self.db.tx() as conn:
                 row = gdb.get_mandate(conn, mandate_id)
-                if row["state"] != State.PARENT_CONFIRMED.value:
+                own = self._one_tap(conn, row, by)
+                if row["state"] != State.PARENT_CONFIRMED.value and not own:
                     return "not_current"
                 if gdb.expire_one(conn, row, self._now()):
                     return "expired"
+                if own:  # one tap: confirmed by the approver's own press, then the handoff
+                    row = self._confirm_own(conn, row, by, self._now())
+                    if row is None:
+                        return "not_current"
             try:
                 live = await self.store.get_cart()
             except StoreUnavailable:
@@ -1169,14 +1227,21 @@ class Actions:
         """Not expired, sign, move to APPROVED. One transaction. A code if refused.
 
         `by` is the approver who pressed. It is bound into the signature with the asker.
+        One tap: on the approver's own PREPARED order, the same transaction first moves it to
+        PARENT_CONFIRMED, so both moves and both audit rows happen together or not at all.
         """
         now = self._now()
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
-            if row["state"] != State.PARENT_CONFIRMED.value:
+            own = self._one_tap(conn, row, by)
+            if row["state"] != State.PARENT_CONFIRMED.value and not own:
                 return "not_current"
             if gdb.expire_one(conn, row, now):
                 return "expired"
+            if own:
+                row = self._confirm_own(conn, row, by, now)
+                if row is None:
+                    return "not_current"
             transition(
                 conn,
                 mandate_id,
@@ -1423,9 +1488,12 @@ class Actions:
     # ----- Stop ------------------------------------------------------------------------
 
     async def _stop(self, mandate_id: str, by: str) -> str:
-        """Never waits for the account lock. Reads and moves in one transaction."""
+        """Never waits for the account lock. Reads and moves in one transaction. On a self-order
+        Stop counts only while it is held: after that the approver's card has Reject."""
         with self.db.tx() as conn:
             row = gdb.get_mandate(conn, mandate_id)
+            if gdb.is_self_order(conn, mandate_id) and row["state"] != State.HELD.value:
+                return "not_current"
             code = self._stop_in_tx(conn, row, by, self._now(), "stopped by asker")
         if code != "close_unpaid":
             return code

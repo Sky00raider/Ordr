@@ -140,18 +140,30 @@ def test_adding_and_removing_is_logged_without_numbers_or_labels(db):
     assert gdb.verify_chain(db.conn())
 
 
-def test_a_mandate_needs_an_active_asker_of_its_own_household(db):
+def test_a_mandate_needs_an_active_member_of_its_own_household(db):
     with db.tx() as conn:
         hid, other = home(conn, "a1"), home(conn, "a2")
-        approver = add(conn, hid, Role.KID, "2001")
+        add(conn, hid, Role.KID, "2001")
         stranger = add(conn, other, Role.PARENT, "1002")
+        stranger_approver = add(conn, other, Role.KID, "2002")
         removed = add(conn, hid, Role.PARENT, "1003")
         gdb.remove_member(conn, removed)
-    for who in (approver, stranger, removed, "nobody"):
+    for who in (stranger, stranger_approver, removed, "nobody"):
         with pytest.raises(ValueError, match="asker"), db.tx() as conn:
             gdb.create_mandate(
                 conn, household_id=hid, asker_id=who, request_json=REQUEST, ttl=timedelta(1)
             )
+
+
+def test_the_approver_may_be_the_asker_of_their_own_mandate(db):
+    """One tap (PRD v1.5 s. 11): an order from the approver's own AI."""
+    with db.tx() as conn:
+        hid = home(conn)
+        approver = add(conn, hid, Role.KID, "2001")
+        mid = gdb.create_mandate(
+            conn, household_id=hid, asker_id=approver, request_json=REQUEST, ttl=timedelta(1)
+        )
+        assert gdb.is_self_order(conn, mid)
 
 
 def test_the_asker_of_a_mandate_is_fixed(db):
