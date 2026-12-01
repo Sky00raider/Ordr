@@ -41,6 +41,12 @@ Rules kept here:
   (member_id, phrase). Written only in the transaction of the asker's Confirm, from the sealed
   request and quote, never from the model. Cleared by the asker's Forget tap or their removal.
   It never adds an item to an order: rule 5 still needs a fresh search.
+- One tap (PRD v1.5 s. 11): the approver may hold an agent key too, and a mandate whose
+  `asker_id` is the approver is a self-order (`is_self_order`, from the member's fixed role).
+  Every message about a self-order goes to the approver once, in the approver role, so it
+  carries the safe phrase (`enqueue`): asker-only messages that only repeat the approver's own
+  are dropped, the rest are sent as approver messages marked `self: true`, and an unsent row of
+  the same kind for the same self-order is not queued twice. Other orders are not touched.
 - Approver reminder (PRD v1.5 s. 8): `reminders`, one row per mandate, written in the same
   transaction as the reminder messages. The primary key makes a second reminder impossible, and
   a row never changes or goes. A reminder changes no mandate state.
@@ -494,7 +500,35 @@ def enqueue_to(
     )
 
 
+# Asker-side messages a self-order never sends: the approver's own message says the same.
+SELF_DROPPED = frozenset(
+    {"readback", "sent_to_kid", "waiting_for_kid", "still_waiting", "handed_off", "rejected"}
+)
+
+
+def is_self_order(conn: sqlite3.Connection, mandate_id: Any) -> bool:
+    """True if this mandate's asker is the household's approver (their own AI made it)."""
+    row = get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
+    if row is None:
+        return False
+    asker = get_member(conn, row["asker_id"])
+    return asker is not None and asker["role"] == Role.KID.value
+
+
 def enqueue(conn: sqlite3.Connection, household_id: str, msg: OutboxMsg) -> None:
+    if is_self_order(conn, msg.payload.get("mandate_id")):
+        if msg.kind in SELF_DROPPED:
+            return
+        msg = OutboxMsg(Role.KID, msg.kind, {**msg.payload, "self": True})
+        member_id = recipient(conn, household_id, Role.KID, msg.payload)
+        queued = conn.execute(
+            "SELECT 1 FROM outbox WHERE member_id = ? AND kind = ? AND sent_at IS NULL "
+            "AND json_extract(payload_json, '$.mandate_id') = ? "
+            "AND json_extract(payload_json, '$.self') = 1 LIMIT 1",
+            (member_id, msg.kind, msg.payload["mandate_id"]),
+        ).fetchone()
+        if queued is not None:
+            return
     member_id = recipient(conn, household_id, msg.to_role, msg.payload)
     conn.execute(
         "INSERT INTO outbox (to_role, household_id, member_id, kind, payload_json) "
@@ -915,12 +949,13 @@ def has_agent_key(conn: sqlite3.Connection, member_id: str) -> bool:
 
 
 def create_agent_key(conn: sqlite3.Connection, member_id: str, now: datetime | None = None) -> str:
-    """A new key for this active asker. Any older key of theirs stops working in the same
-    transaction. Returns the key: the caller shows it once and never stores it."""
+    """A new key for this active member (an asker, or the approver for one tap). Any older key
+    of theirs stops working in the same transaction. Returns the key: the caller shows it once
+    and never stores it."""
     assert conn.in_transaction, "a key is made inside the transaction of its press"
     member = get_member(conn, member_id)
-    if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
-        raise ValueError("only an active asker gets an agent key")
+    if member is None or member["status"] != "active":
+        raise ValueError("only an active member gets an agent key")
     now = now or utc_now()
     replaced = revoke_agent_key(conn, member_id, now, event=None)
     key = AGENT_KEY_PREFIX + secrets.token_urlsafe(32)
@@ -1090,7 +1125,8 @@ def create_mandate(
 ) -> str:
     """Reserve the mandate row in WAITING_FOR_CART, with no cart, hash, quote or totals.
 
-    `asker_id` must be an active asker of this household. It and `request_json` (the items they
+    `asker_id` must be an active member of this household: an asker, or the approver for a
+    self-order (one tap). It and `request_json` (the items they
     asked for) are saved here and never changed.
     `ttl` sets the first expiry. Release and the move to PREPARED may set a new one. Raises
     OrderAlreadyOpen if the account has an open mandate.
@@ -1106,13 +1142,8 @@ def create_mandate(
     if household is None:
         raise ValueError("unknown household")
     asker = get_member(conn, asker_id) if isinstance(asker_id, str) else None
-    if (
-        asker is None
-        or asker["status"] != "active"
-        or asker["household_id"] != household_id
-        or asker["role"] != Role.PARENT.value
-    ):
-        raise ValueError("asker must be an active asker of this household")
+    if asker is None or asker["status"] != "active" or asker["household_id"] != household_id:
+        raise ValueError("asker must be an active member of this household")
     now = now or utc_now()
     mandate_id = uuid.uuid4().hex
     try:

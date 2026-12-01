@@ -188,7 +188,10 @@ def _stale(conn: sqlite3.Connection, kind: str, payload: dict[str, Any]) -> str 
     row = gdb.get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
     if row is None:
         return "no_mandate"
-    if row["state"] != needed.value:
+    fresh = {needed.value}
+    if kind == "kid_card" and payload.get("self") is True and gdb.is_self_order(conn, row["id"]):
+        fresh.add(State.PREPARED.value)  # one tap: the approver's card comes before any confirm
+    if row["state"] not in fresh:
         return f"state_{row['state']}"
     if row["stop_requested_at"] is not None:
         return "stop_requested"

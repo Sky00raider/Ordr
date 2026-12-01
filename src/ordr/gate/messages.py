@@ -103,6 +103,11 @@ T: dict[str, dict[str, str]] = {
         "approve. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
         "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
+        # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
+        "held_self": "Your AI's list is in line behind another order. I will send it when it "
+        "is its turn. To cancel, tap {stop}.",
+        "replace_self": "Your AI made a list, but your store cart already has {items}. Replace "
+        "it with the list? {replace} empties your cart first. {not_now} keeps it as it is.",
         "held": "Your order is in line. I will tell you when it is your turn. To cancel, tap "
         "{stop}.",
         "card_waiting_one": "1 more order waiting.",
@@ -219,6 +224,9 @@ T: dict[str, dict[str, str]] = {
         "agent_connect": "You can connect an AI assistant, such as Claude, to Ordr. It can search "
         "the store and make a list. It cannot buy: the list comes here for you to tap Confirm, "
         "and your family approves and pays. Tap {new} to get a key, or {cancel}.",
+        "agent_connect_self": "You can connect your own AI assistant, such as Claude, to Ordr. It "
+        "can search the store and make a list. It cannot buy: the list comes here as a card, and "
+        "only your own tap approves it. You then pay by UPI. Tap {new} to get a key, or {cancel}.",
         "agent_reconnect": "You already have an AI key. A new key stops the old one at once. Tap "
         "{new} for a new key, or {cancel}.",
         "agent_disconnect": "Your AI assistant is connected. Tap {end} to stop its key now, or "
@@ -257,6 +265,12 @@ T: dict[str, dict[str, str]] = {
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        # TODO(Farzin): check the three one-tap strings: held_self, replace_self,
+        # agent_connect_self.
+        "held_self": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ ಸಾಲಿನಲ್ಲಿದೆ. ಅದರ ಸರದಿ ಬಂದಾಗ ಪಟ್ಟಿ ಕಳುಹಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "replace_self": "ನಿಮ್ಮ AI ಒಂದು ಪಟ್ಟಿ ಮಾಡಿದೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ {items} "
+        "ಇವೆ. ಅದನ್ನು ಈ ಪಟ್ಟಿಯಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ ಮೊದಲು "
+        "ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
         "card_waiting_one": "ಇನ್ನೂ 1 ಆರ್ಡರ್ ಕಾಯುತ್ತಿದೆ.",
         "card_waiting_many": "ಇನ್ನೂ {n} ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತಿವೆ.",
         "waiting": "ನಿಮ್ಮ ಮನೆಯವರ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಬೇರೆ ವಸ್ತುಗಳಿವೆ. ಅದನ್ನು ಬದಲಾಯಿಸಲು ಅವರ ಒಪ್ಪಿಗೆ "
@@ -358,6 +372,11 @@ T: dict[str, dict[str, str]] = {
         "agent_connect": "Claude ನಂತಹ AI ಸಹಾಯಕವನ್ನು Ordr ಗೆ ಸಂಪರ್ಕಿಸಬಹುದು. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಹುಡುಕಿ "
         "ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ಪಟ್ಟಿ ಇಲ್ಲಿಗೆ ಬರುತ್ತದೆ, ನೀವು ಒಪ್ಪಬೇಕು, ನಂತರ "
         "ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ. ಕೀ ಪಡೆಯಲು {new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
+        # TODO(Farzin): one-tap string, see held_self.
+        "agent_connect_self": "Claude ನಂತಹ ನಿಮ್ಮದೇ AI ಸಹಾಯಕವನ್ನು Ordr ಗೆ ಸಂಪರ್ಕಿಸಬಹುದು. ಅದು "
+        "ಅಂಗಡಿಯಲ್ಲಿ ಹುಡುಕಿ ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ಪಟ್ಟಿ ಇಲ್ಲಿಗೆ ಕಾರ್ಡ್ ಆಗಿ "
+        "ಬರುತ್ತದೆ, ನಿಮ್ಮ ಒಪ್ಪಿಗೆಯಿಂದ ಮಾತ್ರ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ ನೀವು UPI ಮೂಲಕ ಪಾವತಿಸುತ್ತೀರಿ. "
+        "ಕೀ ಪಡೆಯಲು {new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
         "agent_reconnect": "ನಿಮಗೆ ಈಗಾಗಲೇ AI ಕೀ ಇದೆ. ಹೊಸ ಕೀ ಹಳೆಯದನ್ನು ತಕ್ಷಣ ನಿಲ್ಲಿಸುತ್ತದೆ. ಹೊಸ ಕೀಗೆ "
         "{new} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
         "agent_disconnect": "ನಿಮ್ಮ AI ಸಹಾಯಕ ಸಂಪರ್ಕದಲ್ಲಿದೆ. ಅದರ ಕೀ ನಿಲ್ಲಿಸಲು {end} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {cancel} ಒತ್ತಿ.",
@@ -572,7 +591,7 @@ FRESH_ORDER_KINDS = (
 )
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
-    "held": frozenset({Role.PARENT}),
+    "held": BOTH,  # to the approver only for a self-order (one tap)
     "readback": frozenset({Role.PARENT}),
     "waiting_for_kid": frozenset({Role.PARENT}),
     "replace_cart": frozenset({Role.KID}),
@@ -602,10 +621,10 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "forget_ask": frozenset({Role.PARENT}),
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
-    "kept": frozenset({Role.PARENT}),
-    "agent_ask": frozenset({Role.PARENT}),
-    "agent_none": frozenset({Role.PARENT}),
-    "agent_ended": frozenset({Role.PARENT}),
+    "kept": BOTH,  # the approver's Not now on their own agent prompt
+    "agent_ask": BOTH,  # the approver may connect their own AI (one tap)
+    "agent_none": BOTH,
+    "agent_ended": BOTH,
     "agent_connected": frozenset({Role.KID}),
     "agent_disconnected": frozenset({Role.KID}),
     "reorder_none": frozenset({Role.PARENT}),
@@ -779,6 +798,16 @@ def _card(
     )
 
 
+def _own(payload: Mapping[str, Any]) -> bool:
+    """A self-order (one tap): the approver's own AI made it. Set by the gate's outbox."""
+    return payload.get("self") is True
+
+
+def _own_stop(payload: Mapping[str, Any], role: Role, action: Action) -> bool:
+    """Stop on the approver's own held order: they are its asker too."""
+    return action is Action.STOP and role is Role.KID and _own(payload)
+
+
 def _buttons(
     payload: Mapping[str, Any], role: Role, default: Sequence[Action], kind: str
 ) -> list[Action]:
@@ -790,7 +819,7 @@ def _buttons(
         if prompt_kind is not None:
             if PROMPT_ACTIONS.get(action) is not prompt_kind:
                 raise ValueError(f"{action} does not fit a {prompt_kind} prompt")
-        elif ACTION_ROLES.get(action) is not role:
+        elif ACTION_ROLES.get(action) is not role and not _own_stop(payload, role, action):
             raise ValueError(f"{action} is not a {role} button")
     return actions
 
@@ -831,7 +860,10 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     # The one reminder (PRD v1.5 s. 8) is this same card, same buttons, with its own head. It
     # leaves out the queue line (already on the first card), so it is never longer than it.
     reminder = p.get("reminder") is True
-    head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
+    if _own(p):  # one tap: the approver's own AI made it, and this is the only card
+        head = _t(lang, "readback_head_agent")
+    else:
+        head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
     labels = {"approve": label(Action.APPROVE, lang, dup), "reject": label(Action.REJECT, lang)}
     # Held orders in the queue (v1.5 s. 6).
@@ -919,19 +951,17 @@ def _plain(text: str, *extra: str) -> _Draft:
 def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     n = _whole(p["item_count"], "item_count", minimum=1)
     items = _t(lang, "one_item" if n == 1 else "many_items", n=n)
-    text = _t(
-        lang,
-        "replace",
-        label=_asker(p),
-        items=items,
-        replace=label(Action.REPLACE_CART, lang),
-        not_now=label(Action.NOT_NOW, lang),
-    )
+    buttons = {"replace": label(Action.REPLACE_CART, lang), "not_now": label(Action.NOT_NOW, lang)}
+    if _own(p):
+        text = _t(lang, "replace_self", items=items, **buttons)
+    else:
+        text = _t(lang, "replace", label=_asker(p), items=items, **buttons)
     return _plain(text), [Action.REPLACE_CART, Action.NOT_NOW]
 
 
 def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    return _plain(_t(lang, "held", stop=label(Action.STOP, lang))), [Action.STOP]
+    key = "held_self" if _own(p) else "held"
+    return _plain(_t(lang, key, stop=label(Action.STOP, lang))), [Action.STOP]
 
 
 def _still_waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -951,7 +981,8 @@ def _order_failed(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         parent, kid = FAILED[p["code"]][lang]
     except KeyError as exc:
         raise MissingTemplate(f"order_failed/{p.get('code')}/{lang}") from exc
-    return _plain(parent if role is Role.PARENT else kid), []
+    # A self-order's approver is the one who asked: the asker's words fit them.
+    return _plain(parent if role is Role.PARENT or _own(p) else kid), []
 
 
 def _rejected(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -960,7 +991,8 @@ def _rejected(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
 
 def _stopped(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     dnp = p.get("do_not_pay") is True
-    key = f"stopped_{role.value}" + ("_dnp" if dnp else "")
+    who = Role.PARENT if _own(p) else role  # a self-order's Stop came from the approver
+    key = f"stopped_{who.value}" + ("_dnp" if dnp else "")
     draft = _plain(_t(lang, key))
     order_id = p.get("order_id")
     if dnp and order_id:
@@ -1051,7 +1083,10 @@ def _agent_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
         return _plain(text), [Action.END_KEY, Action.AGENT_CANCEL]
     if mode != "connect":
         raise ValueError("mode must be connect or disconnect")
-    key = "agent_reconnect" if p.get("has_key") is True else "agent_connect"
+    if p.get("has_key") is True:
+        key = "agent_reconnect"
+    else:  # the approver's own AI: one tap, no asker in between
+        key = "agent_connect_self" if role is Role.KID else "agent_connect"
     text = _t(lang, key, new=label(Action.NEW_KEY, lang), cancel=cancel)
     return _plain(text), [Action.NEW_KEY, Action.AGENT_CANCEL]
 
@@ -1316,6 +1351,7 @@ def check_fits(
             shown = {**kid, "is_duplicate": dup}
             render("kid_card", Role.KID, shown, lang=lang, phrase=phrase)
             render("kid_card", Role.KID, {**shown, "reminder": True}, lang=lang, phrase=phrase)
+            render("kid_card", Role.KID, {**shown, "self": True}, lang=lang, phrase=phrase)
     placed = {k: v for k, v in card.items() if k != "fees_paise"} | {
         "total_paise": max_total_paise,
         "order_id": "9" * MAX_ORDER_ID,

@@ -124,8 +124,13 @@ class Caller:
 
 
 def caller_for(member: sqlite3.Row | None, via: str = "whatsapp") -> Caller:
-    """An active asker only. Approvers act by buttons, never through the tools."""
-    if member is None or member["status"] != "active" or member["role"] != Role.PARENT.value:
+    """An active asker, or the active approver through their own agent key (one tap, PRD v1.5
+    s. 11). The approver's WhatsApp words never reach the tools: by number, askers only."""
+    if member is None or member["status"] != "active":
+        raise AccessDenied
+    if member["role"] != Role.PARENT.value and not (
+        member["role"] == Role.KID.value and via == VIA_AGENT
+    ):
         raise AccessDenied
     return Caller(member["household_id"], member["member_id"], Role(member["role"]), via)
 
@@ -158,6 +163,9 @@ class Gate:
         self._locks: dict[str, asyncio.Lock] = {}
         # Set by Actions to sweep_payments, so an ignored payment does not block a new order.
         self.before_prepare: Callable[[], Awaitable[Any]] | None = None
+        # Set by Actions: the approver card's buttons (Open in store only with STORE_APP_URL).
+        # Used for the one card of a self-order (the approver's own AI made the list).
+        self.card_buttons: Callable[[], list[str]] = lambda: ["approve", "reject"]
 
     # ----- caller ----------------------------------------------------------------------
 
@@ -182,7 +190,7 @@ class Gate:
         member = gdb.get_member(conn, caller.member_id)
         if member is None or member["household_id"] != caller.household_id:
             raise AccessDenied
-        caller_for(member)
+        caller_for(member, caller.via)
         row = gdb.get_household(conn, caller.household_id)
         if row is None:
             raise AccessDenied
@@ -420,7 +428,10 @@ class Gate:
         except BaseException:
             self._abort(mandate_id, "internal", "unexpected error")
             raise
-        return {"mandate_id": mandate_id, "status": "prepared"}
+        out = {"mandate_id": mandate_id, "status": "prepared"}
+        if gdb.is_self_order(self.db.conn(), mandate_id):
+            out["one_tap"] = True
+        return out
 
     def _prepare(
         self, row: sqlite3.Row, household: sqlite3.Row, request: list[dict], cart: Cart
@@ -506,6 +517,21 @@ class Gate:
             via = json.loads(row["request_json"]).get("via")
             if via == VIA_AGENT:  # the asker did not say this list: tell them who made it
                 readback["via_agent"] = True
+            if gdb.is_self_order(conn, row["id"]):
+                # One tap (PRD v1.5 s. 11): the approver's own AI made it. No read-back and no
+                # Confirm: the approver gets ONE card, and their Approve tap passes through
+                # PARENT_CONFIRMED in the same transaction (Actions._sign).
+                card = {k: v for k, v in readback.items() if k not in ("lines", "via_agent")}
+                card["lines"] = [
+                    {k: ln[k] for k in ("name", "pack", "qty", "unit_price_paise")}
+                    for ln in readback["lines"]
+                ]
+                card["asker_label"] = asker_label(conn, row["asker_id"])
+                card["waiting"] = gdb.held_count(conn, row["store_account"])
+                card["buttons"] = self.card_buttons()
+                first = OutboxMsg(Role.KID, "kid_card", card)
+            else:
+                first = OutboxMsg(Role.PARENT, "readback", readback)
             moved = transition(
                 conn,
                 row["id"],
@@ -526,7 +552,7 @@ class Gate:
                     "is_duplicate": duplicate,
                     "expires_at": now + timedelta(minutes=self.policy.mandate_ttl_minutes),
                 },
-                outbox=[OutboxMsg(Role.PARENT, "readback", readback)],
+                outbox=[first],
                 now=now,
             )
             if not moved:

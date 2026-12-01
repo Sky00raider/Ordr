@@ -112,15 +112,15 @@ ASK_WORDS = {
     # Askers only: the Forget / Keep buttons for their item memory (PRD v1.5 s. 7).
     "forget": "forget",
     "ಮರೆತುಬಿಡಿ": "forget",
-    # Askers only: make or end a key for an outside AI agent (PRD v1.5 s. 11). Kannada wording
-    # needs a check by a Kannada speaker.
+    # Any member: make or end a key for an outside AI agent (PRD v1.5 s. 11). The approver's
+    # own key is one tap. Kannada wording needs a check by a Kannada speaker.
     "connect ai": "agent_on",
     "ಎಐ ಸಂಪರ್ಕಿಸಿ": "agent_on",
     "disconnect ai": "agent_off",
     "ಎಐ ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ": "agent_off",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget", "agent_on", "agent_off"})
+ASKER_ONLY = frozenset({"forget"})
 
 
 # "Same as last time" (PRD v1.5 s. 7), askers only. Matched after `_reorder_words`: lower
