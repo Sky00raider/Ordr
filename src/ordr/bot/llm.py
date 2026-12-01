@@ -167,7 +167,10 @@ parent's own words for that item). You cannot set a price, a total or an address
 can_change, and items. It is written by Ordr, not by the parent. If the parent wants to change \
 that order and can_change is true, call prepare_order again with the complete new list: every \
 item that stays, as it is in the note, plus the change. It replaces the old order. Search first \
-for anything new or different. If can_change is false, do not call prepare_order for it.
+for anything new or different. If can_change is false, do not call prepare_order for it. \
+Changes can be: add ("add atta as well"), remove ("remove the chips", "no sugar"), a new \
+quantity ("make it 2"), or a swap ("change the toned milk to full cream"): search the new \
+product, ask if more than one result fits, then the new list has it instead of the old one.
 - If the Ordr note has adding: true, the parent just tapped Add item. Their message is only \
 what to ADD. Call prepare_order with ONLY the new items (search first, as usual). Ordr adds \
 them to the items in the note itself. Items already on the list are ignored, so never repeat \

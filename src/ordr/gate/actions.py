@@ -430,6 +430,7 @@ class Actions:
             Action.CONFIRM: self._confirm,
             Action.STOP: self._stop,
             Action.ADD_MORE: self._add_more,
+            Action.CHANGE: self._change,
             Action.APPROVE: self._approve,
             Action.REJECT: self._reject,
             Action.PAY: self._pay,
@@ -1097,13 +1098,60 @@ class Actions:
                 data={"by": by},
                 outbox=[
                     OutboxMsg(Role.KID, "kid_card", kid_card),
-                    OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
+                    OutboxMsg(
+                        Role.PARENT,
+                        "sent_to_kid",
+                        {**card, "buttons": [Action.CHANGE.value, Action.STOP.value]},
+                    ),
                 ],
                 now=now,
             ):
                 return "not_current"
             # Item memory is saved after delivery, not here (PRD v1.5 s. 9D, arrival.py).
         return "confirmed"
+
+    async def _change(self, mandate_id: str, by: str) -> str:
+        """Change (PRD v1.5 s. 9E): the asker's own confirmed order goes back to PREPARED before
+        the approver acts, in one transaction. The approver's card stops working (Approve needs
+        PARENT_CONFIRMED) and they are told. The asker gets the read-back again: Confirm, Add
+        item, Stop, and speech changes it as before Confirm. Nothing in the store changes."""
+        now = self._now()
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row["asker_id"] != by or row["state"] != State.PARENT_CONFIRMED.value:
+                return "not_current"
+            if gdb.is_self_order(conn, mandate_id):
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            # An Add item window left open from before Confirm would make the next message
+            # "only what to add", so "remove the chips" could not work. Change closes it.
+            for prompt in conn.execute(
+                "SELECT prompt_id FROM prompts WHERE member_id = ? AND kind = ? "
+                "AND used_at IS NULL",
+                (by, PromptKind.ADD.value),
+            ).fetchall():
+                gdb.close_prompt(conn, prompt["prompt_id"], now)
+            readback = {**_card(row), "changing": True}
+            if not transition(
+                conn,
+                mandate_id,
+                State.PARENT_CONFIRMED,
+                State.PREPARED,
+                event="asker_changing",
+                data={"by": by},
+                outbox=[
+                    OutboxMsg(
+                        Role.KID,
+                        "asker_changing",
+                        {"asker_label": asker_label(conn, row["asker_id"])},
+                    ),
+                    OutboxMsg(Role.PARENT, "readback", readback),
+                ],
+                now=now,
+            ):
+                return "not_current"
+        return "changing"
 
     async def _add_more(self, mandate_id: str, by: str) -> str:
         """Add item: only on this asker's own PREPARED mandate, before Confirm. Opens the add

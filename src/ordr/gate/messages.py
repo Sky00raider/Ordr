@@ -102,6 +102,10 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} item",
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
+        "readback_head_change": "Your order is back with you. Say what to add, remove or "
+        "change, then tap Confirm again:",
+        "asker_changing": "{label} is changing their order. The card above no longer works. "
+        "A new one will come.",
         "usual": "(usual)",
         # Add item (PRD v1.5 s. 5). The head replaces readback_head when the gate's own diff
         # says what was added. The voice note speaks only this line, then the button hints.
@@ -122,7 +126,8 @@ T: dict[str, dict[str, str]] = {
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
         "approve. To add more, tap {add}. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
-        "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
+        "sent_close": "Nothing is ordered until they approve. To change it, tap {change}. "
+        "To cancel, tap {stop}.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
         "held_self": "Your AI's list is in line behind another order. I will send it when it "
         "is its turn. To cancel, tap {stop}.",
@@ -295,6 +300,9 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
+        "readback_head_change": "ಆರ್ಡರ್ ಮತ್ತೆ ನಿಮ್ಮ ಬಳಿ ಇದೆ. ಏನು ಸೇರಿಸಬೇಕು, ತೆಗೆಯಬೇಕು ಅಥವಾ "
+        "ಬದಲಿಸಬೇಕು ಎಂದು ಹೇಳಿ, ನಂತರ ಮತ್ತೆ Confirm ಒತ್ತಿ:",
+        "asker_changing": "{label} ಅವರು ಆರ್ಡರ್ ಬದಲಿಸುತ್ತಿದ್ದಾರೆ. ಮೇಲಿನ ಕಾರ್ಡ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ. ಹೊಸದು ಬರುತ್ತದೆ.",
         "usual": "(ಎಂದಿನದು)",
         "added_head": "ಸೇರಿಸಿದ್ದು: {added}. ಈಗ {count}, ಒಟ್ಟು {total}.",
         "added_more": "ಮತ್ತು ಇನ್ನೂ {n}",
@@ -309,7 +317,7 @@ T: dict[str, dict[str, str]] = {
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
         "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
-        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಬದಲಿಸಲು {change} ಒತ್ತಿ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         # TODO(Farzin): check the three one-tap strings: held_self, replace_self,
         # agent_connect_self.
@@ -859,6 +867,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "order_failed": BOTH,
     "kid_card": frozenset({Role.KID}),
     "sent_to_kid": frozenset({Role.PARENT}),
+    "asker_changing": frozenset({Role.KID}),
     "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
@@ -1153,6 +1162,8 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     ceiling = money(p["max_total_paise"], lang)
     # A list an outside agent made says so first: the asker did not say it themselves.
     head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
+    if p.get("changing") is True:
+        head = "readback_head_change"
     added = _added_text(p, lang)
     draft = _card(
         p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling)
@@ -1182,8 +1193,14 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
     draft = _card(
         p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total, max=ceiling)
     )
-    draft.end.append(_t(lang, "sent_close", stop=label(Action.STOP, lang)))
-    return draft, [Action.STOP]
+    draft.end.append(
+        _t(lang, "sent_close", change=label(Action.CHANGE, lang), stop=label(Action.STOP, lang))
+    )
+    return draft, [Action.CHANGE, Action.STOP]
+
+
+def _asker_changing(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "asker_changing", label=_name(p, "asker_label"))), []
 
 
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1786,6 +1803,7 @@ BUILDERS = {
     "order_failed": _order_failed,
     "kid_card": _kid_card,
     "sent_to_kid": _sent_to_kid,
+    "asker_changing": _asker_changing,
     "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,
