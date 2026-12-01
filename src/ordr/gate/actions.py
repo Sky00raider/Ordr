@@ -135,7 +135,14 @@ from ordr.gate.messages import (
     store_url_problem,
 )
 from ordr.gate.nudge import DailyNudge
-from ordr.gate.service import Gate, GateError, asker_label, caller_for, compare_cart
+from ordr.gate.service import (
+    Gate,
+    GateError,
+    approver_label,
+    asker_label,
+    caller_for,
+    compare_cart,
+)
 from ordr.gate.store_client import (
     DELIVERY_STAGES,
     PENDING_PAYMENT,
@@ -1165,6 +1172,7 @@ class Actions:
                         "sent_to_kid",
                         {
                             **card,
+                            "approver_label": approver_label(conn, row["household_id"]),
                             "buttons": [
                                 Action.CHANGE.value,
                                 Action.URGENT.value,
@@ -1267,6 +1275,7 @@ class Actions:
                 **_card(row),
                 "changing": True,
                 "asker_label": asker_label(conn, row["asker_id"]),
+                "approver_label": approver_label(conn, row["household_id"]),
             }
             if not transition(
                 conn,
@@ -1334,7 +1343,9 @@ class Actions:
 
     async def _reject(self, mandate_id: str, by: str) -> str:
         with self.db.tx() as conn:
-            own = self._one_tap(conn, gdb.get_mandate(conn, mandate_id), by)
+            row = gdb.get_mandate(conn, mandate_id)
+            who = {"approver_label": approver_label(conn, row["household_id"])}
+            own = self._one_tap(conn, row, by)
         if own:  # the approver's own list: nothing was confirmed, so it ends ABORTED
             return self._move(
                 mandate_id,
@@ -1352,7 +1363,7 @@ class Actions:
             "rejected",
             "rejected",
             data={"by": by},
-            tell={Role.PARENT: ("rejected", {})},
+            tell={Role.PARENT: ("rejected", who)},
             reason="rejected by approver",
         )
 
@@ -1854,7 +1865,8 @@ class Actions:
                 return "not_current"
             outbox = [OutboxMsg(Role.PARENT, "stopped", {})]
             if state not in (State.HELD, State.WAITING_FOR_CART, State.PREPARED):  # has a card
-                outbox.append(OutboxMsg(Role.KID, "stopped", {}))
+                who = {"asker_label": asker_label(conn, row["asker_id"])}
+                outbox.append(OutboxMsg(Role.KID, "stopped", who))
             transition(
                 conn,
                 mandate_id,
@@ -1868,7 +1880,12 @@ class Actions:
             )
             return "stopped"
         if gdb.request_stop(conn, mandate_id, now):
-            body = {"mandate_id": mandate_id, "order_id": row["order_id"], "do_not_pay": True}
+            body = {
+                "mandate_id": mandate_id,
+                "order_id": row["order_id"],
+                "do_not_pay": True,
+                "asker_label": asker_label(conn, row["asker_id"]),
+            }
             enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "stopped", body))
         return "close_unpaid"
 

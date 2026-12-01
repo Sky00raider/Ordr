@@ -224,6 +224,11 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - The asker's text total is now just "Total: Rs 345." The ceiling ("up to Rs 375") stays on the approver's card only (rule 10 unchanged).
 - The read-back payload now carries the asker's label, so the script can start with their name.
 
+**As built: UX-C, names instead of "your family" (2 Dec)**
+- Main order messages name the person, not "your family". The asker reads the approver's label: read-back close, "Sent to {approver} for approval", held for review, waiting for the cart, rejected, and the three review texts. The approver reads the asker's label when an asker stops ("Amma stopped this order").
+- The gate adds `approver_label` or `asker_label` to those payloads (service.py, actions.py, and the needs_review message in db.py's `transition`). No table change. A row without a label says "Your approver" or "The person who asked".
+- Left as before: error-code texts (`order_failed`), setup and join texts, `handoff_warn`, `stopped_parent_dnp`, and `bot/texts.py`.
+
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.

@@ -578,7 +578,7 @@ def test_kannada_parent_messages_say_manevaru_not_magu():
             assert "ಮಗು" not in show(kind, role, "kn").text
     for code in FAILED:
         assert "ಮಗು" not in show("order_failed", Role.PARENT, "kn", code=code).text
-    assert "ಮನೆಯವರ" in show("readback", Role.PARENT, "kn").text
+    assert "Ravi ಅವರ" in show("readback", Role.PARENT, "kn", approver_label="Ravi").text
 
 
 def test_text_that_can_never_fit_is_refused_not_cut():
@@ -806,3 +806,42 @@ def test_add_refused_wording_in_english_and_a_bad_reason_is_refused():
     )
     with pytest.raises(KeyError):
         render("add_refused", Role.PARENT, {"why": "anything", "cap_paise": 1}, lang="en")
+
+
+# ----- names, not "your family" (UX-C) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_rejected_names_the_approver(lang):
+    text = show("rejected", Role.PARENT, lang, approver_label="Ravi").text
+    assert "Ravi" in text and "family" not in text and "ಮನೆಯವರ" not in text
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+@pytest.mark.parametrize("dnp", [False, True])
+def test_stopped_tells_the_approver_which_asker_stopped(lang, dnp):
+    more = {"asker_label": "Cook", "do_not_pay": dnp, "order_id": "ORD100001"}
+    text = show("stopped", Role.KID, lang, **more).text
+    assert "Cook" in text and "family" not in text and "ಮನೆಯವರ" not in text
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_asker_order_messages_name_the_approver(lang):
+    for kind, more in (
+        ("readback", {}),
+        ("sent_to_kid", {}),
+        ("held", {"review": True}),
+        ("waiting_for_kid", {}),
+        ("needs_review", {}),
+        ("needs_review", {"reason": "kid_did_not_pay"}),
+        ("needs_review", {"reason": "stopped_before_payment"}),
+    ):
+        text = show(kind, Role.PARENT, lang, approver_label="Ravi", **more).text
+        assert "Ravi" in text, kind
+        assert "family" not in text and "ಮನೆಯವರ" not in text, kind
+
+
+def test_a_row_without_a_label_still_renders_with_a_role_word():
+    assert show("rejected", Role.PARENT).text.startswith("Your approver rejected")
+    assert show("sent_to_kid", Role.PARENT).text.startswith("Sent to your approver for")
+    assert show("stopped", Role.KID).text.startswith("The person who asked stopped")

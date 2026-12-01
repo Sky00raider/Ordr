@@ -415,7 +415,11 @@ class Gate:
                     OutboxMsg(
                         Role.PARENT,
                         "held",
-                        {"mandate_id": mandate_id, **({"review": True} if review else {})},
+                        {
+                            "mandate_id": mandate_id,
+                            "approver_label": approver_label(conn, household["id"]),
+                            **({"review": True} if review else {}),
+                        },
                     ),
                 )
             return mandate_id, held
@@ -560,7 +564,14 @@ class Gate:
             enqueue(
                 conn,
                 household["id"],
-                OutboxMsg(Role.PARENT, "waiting_for_kid", {"mandate_id": mandate_id}),
+                OutboxMsg(
+                    Role.PARENT,
+                    "waiting_for_kid",
+                    {
+                        "mandate_id": mandate_id,
+                        "approver_label": approver_label(conn, household["id"]),
+                    },
+                ),
             )
             append_audit(conn, household["id"], mandate_id, "waiting_for_kid", {}, now)
 
@@ -725,6 +736,7 @@ class Gate:
             else:
                 # The asker's label opens their voice note ("Amma, your list: ...").
                 readback["asker_label"] = asker_label(conn, row["asker_id"])
+                readback["approver_label"] = approver_label(conn, row["household_id"])
                 first = OutboxMsg(Role.PARENT, "readback", readback)
             moved = transition(
                 conn,
@@ -1156,7 +1168,8 @@ class Gate:
             if state in ABORTABLE:
                 outbox = [OutboxMsg(Role.PARENT, "stopped", {})]
                 if state in KID_HAS_CARD:
-                    outbox.append(OutboxMsg(Role.KID, "stopped", {}))
+                    who = {"asker_label": asker_label(conn, row["asker_id"])}
+                    outbox.append(OutboxMsg(Role.KID, "stopped", who))
                 if not transition(
                     conn,
                     mandate_id,
@@ -1193,6 +1206,12 @@ class Gate:
 
 
 # ----- helpers -----------------------------------------------------------------------------
+
+
+def approver_label(conn: sqlite3.Connection, household_id: str) -> str:
+    """The approver's label, so asker messages name them (UX-C). Empty if there is none."""
+    approver = gdb.approver_of(conn, household_id)
+    return approver["label"] if approver is not None else ""
 
 
 def asker_label(conn: sqlite3.Connection, member_id: str) -> str:

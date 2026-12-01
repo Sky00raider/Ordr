@@ -124,9 +124,9 @@ T: dict[str, dict[str, str]] = {
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again. To cancel, tap {stop}.",
-        "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
+        "readback_close": "If it is right, tap {confirm}. {approver} will then be asked to "
         "approve. To add more, tap {add}. To cancel, tap {stop}.",
-        "sent_head": "Sent to your family for approval:",
+        "sent_head": "Sent to {approver} for approval:",
         "sent_close": "Nothing is ordered until they approve. To change it, tap {change}. "
         "To cancel, tap {stop}.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
@@ -134,13 +134,13 @@ T: dict[str, dict[str, str]] = {
         "is its turn. To cancel, tap {stop}.",
         "replace_self": "Your AI made a list, but your store cart already has {items}. Replace "
         "it with the list? {replace} empties your cart first. {not_now} keeps it as it is.",
-        "held_review": "I have kept your order. Your family must first check the last order "
+        "held_review": "I have kept your order. {approver} must first check the last order "
         "in the store app. Then I will send you this one to confirm. To cancel, tap {stop}.",
         "held": "Your order is in line. I will tell you when it is your turn. To cancel, tap "
         "{stop}.",
         "card_waiting_one": "1 more order waiting.",
         "card_waiting_many": "{n} more orders waiting.",
-        "waiting": "Your family's store cart has other things in it. I asked them if I can replace "
+        "waiting": "{approver}'s store cart has other things in it. I asked them if I can replace "
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
@@ -178,12 +178,12 @@ T: dict[str, dict[str, str]] = {
         "handoff_failed": "The store did not answer properly. Nothing was ordered. Please try "
         "again in a minute.",
         "handed_off": "{approver} will finish this order in the store app. Ordr will not place it.",
-        "rejected_parent": "Your family rejected this order. Nothing was ordered.",
+        "rejected_parent": "{approver} rejected this order. Nothing was ordered.",
         "rejected_kid": "You rejected this order. Nothing was ordered.",
         "stopped_parent": "Stopped. Nothing was ordered.",
         "stopped_parent_dnp": "Stopped. Your family was told not to pay.",
-        "stopped_kid": "Your family stopped this order. Nothing was ordered.",
-        "stopped_kid_dnp": "Your family stopped this order after it was placed at the store. "
+        "stopped_kid": "{label} stopped this order. Nothing was ordered.",
+        "stopped_kid_dnp": "{label} stopped this order after it was placed at the store. "
         "Do not pay.",
         "blocked_head": "Order blocked.",
         "blocked_now": "Store total now: {total}.",
@@ -209,20 +209,20 @@ T: dict[str, dict[str, str]] = {
         "unpaid": "The order was not paid, and the store has closed it. No payment was made "
         "(simulated UPI).",
         "review_parent": "I am not sure what happened with this order. It may have been placed "
-        "at the store. Your family has been asked to check. You can still tell me what you "
+        "at the store. {approver} has been asked to check. You can still tell me what you "
         "need: I will keep it until they have checked.",
         "review_kid": "Ordr is not sure what happened with this order. It may have been placed "
         "at the store. Check it in the store app or ask customer care. New orders wait until "
         "you tap {reviewed}.",
         "review_no_id": "The order ID is not known.",
-        "review_dnp_parent": "Your family chose not to pay, so nothing was paid. The store may "
-        "still show the order as waiting for payment. Your family has been asked to check it. "
+        "review_dnp_parent": "{approver} chose not to pay, so nothing was paid. The store may "
+        "still show the order as waiting for payment. {approver} has been asked to check it. "
         "You can still tell me what you need: I will keep it until they have checked.",
         "review_dnp_kid": "You tapped {dont}, so Ordr did not pay. The store still shows the "
         "order as waiting for payment, and Ordr cannot cancel it. Check it in the store app or "
         "ask customer care. New orders wait until you tap {reviewed}.",
         "review_stop_parent": "You stopped the order, so nothing was paid. The store may still "
-        "show it as waiting for payment. Your family has been asked to check it. You can still "
+        "show it as waiting for payment. {approver} has been asked to check it. You can still "
         "tell me what you need: I will keep it until they have checked.",
         "review_stop_kid": "The order was stopped before payment, so Ordr did not pay. The store "
         "still shows it as waiting for payment, and Ordr cannot cancel it. Check it in the store "
@@ -325,11 +325,14 @@ T: dict[str, dict[str, str]] = {
         "total_parent": "ಒಟ್ಟು: {total}.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
-        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
+        # TODO(Farzin): UX-C put {approver} / {label} in readback_close, sent_head,
+        # held_review, waiting, rejected_parent, stopped_kid(_dnp), review_parent,
+        # review_dnp_parent, review_stop_parent, and the words approver_word, asker_word.
+        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ {approver} ಅವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
         "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
-        "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
+        "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ {approver} ಅವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
         "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಬದಲಿಸಲು {change} ಒತ್ತಿ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
-        "held_review": "ನಿಮ್ಮ ಆರ್ಡರ್ ಇಟ್ಟುಕೊಂಡಿದ್ದೇನೆ. ನಿಮ್ಮ ಮನೆಯವರು ಮೊದಲು ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ "
+        "held_review": "ನಿಮ್ಮ ಆರ್ಡರ್ ಇಟ್ಟುಕೊಂಡಿದ್ದೇನೆ. {approver} ಅವರು ಮೊದಲು ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ "
         "ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಬೇಕು. ನಂತರ ಇದನ್ನು ದೃಢಪಡಿಸಲು ಕಳುಹಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         # TODO(Farzin): check the three one-tap strings: held_self, replace_self,
@@ -340,7 +343,7 @@ T: dict[str, dict[str, str]] = {
         "ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
         "card_waiting_one": "ಇನ್ನೂ 1 ಆರ್ಡರ್ ಕಾಯುತ್ತಿದೆ.",
         "card_waiting_many": "ಇನ್ನೂ {n} ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತಿವೆ.",
-        "waiting": "ನಿಮ್ಮ ಮನೆಯವರ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಬೇರೆ ವಸ್ತುಗಳಿವೆ. ಅದನ್ನು ಬದಲಾಯಿಸಲು ಅವರ ಒಪ್ಪಿಗೆ "
+        "waiting": "{approver} ಅವರ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಬೇರೆ ವಸ್ತುಗಳಿವೆ. ಅದನ್ನು ಬದಲಾಯಿಸಲು ಅವರ ಒಪ್ಪಿಗೆ "
         "ಕೇಳಿದ್ದೇನೆ. ಇನ್ನೂ ಏನೂ ಆರ್ಡರ್ ಆಗಿಲ್ಲ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
@@ -370,12 +373,12 @@ T: dict[str, dict[str, str]] = {
         "handoff_failed": "ಅಂಗಡಿಯಿಂದ ಸರಿಯಾದ ಉತ್ತರ ಬರಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
         "handed_off": "{approver} ಅವರು ಈ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಪೂರ್ಣಗೊಳಿಸುತ್ತಾರೆ. Ordr "
         "ಇದನ್ನು ಆರ್ಡರ್ ಮಾಡುವುದಿಲ್ಲ.",
-        "rejected_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "rejected_parent": "{approver} ಅವರು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "rejected_kid": "ನೀವು ಈ ಆರ್ಡರ್ ತಿರಸ್ಕರಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_parent_dnp": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಪಾವತಿಸಬೇಡಿ ಎಂದು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಲಾಗಿದೆ.",
-        "stopped_kid": "ನಿಮ್ಮ ಮನೆಯವರು ಈ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
-        "stopped_kid_dnp": "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆದ ನಂತರ ನಿಮ್ಮ ಮನೆಯವರು ಅದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಪಾವತಿಸಬೇಡಿ.",
+        "stopped_kid": "{label} ಅವರು ಈ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
+        "stopped_kid_dnp": "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆದ ನಂತರ {label} ಅವರು ಅದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಪಾವತಿಸಬೇಡಿ.",
         "blocked_head": "ಆರ್ಡರ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ.",
         "blocked_now": "ಅಂಗಡಿಯಲ್ಲಿ ಈಗಿನ ಒಟ್ಟು: {total}.",
         "blocked_approved": "ಒಪ್ಪಿದ ಗರಿಷ್ಠ ಮೊತ್ತ: {max}.",
@@ -399,18 +402,18 @@ T: dict[str, dict[str, str]] = {
         "receipt_total_page": "ಪಾವತಿಸಿದ್ದು: {total} (ಅಂಗಡಿಯ ಪಾವತಿ ಪುಟ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ).",
         "unpaid": "ಆರ್ಡರ್‌ಗೆ ಪಾವತಿ ಆಗಿಲ್ಲ, ಮತ್ತು ಅಂಗಡಿ ಅದನ್ನು ಮುಚ್ಚಿದೆ. ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ (ಅನುಕರಣೆ UPI).",
         "review_parent": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
-        "ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
+        "{approver} ಅವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
         "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
-        "review_dnp_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
-        "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ "
+        "review_dnp_parent": "{approver} ಅವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
+        "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು {approver} ಅವರಿಗೆ "
         "ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_dnp_kid": "ನೀವು {dont} ಒತ್ತಿದಿರಿ, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ "
         "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ "
         "ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "review_stop_parent": "ನೀವು ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದಿರಿ, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
-        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು "
+        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು {approver} ಅವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು "
         "ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_stop_kid": "ಪಾವತಿಗೆ ಮೊದಲೇ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
         "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ "
@@ -892,6 +895,9 @@ T["en"].update(
         "store app first. Then I will send you this one to confirm.",
         "say_rejected": "This order was not approved. Nothing was ordered.",
         "say_receipt": "Paid {total}. Your order is confirmed.",
+        # UX-C: only for a payload with no label (a row queued before UX-C).
+        "approver_word": "Your approver",
+        "asker_word": "The person who asked",
     }
 )
 # TODO(Farzin): check every Kannada spoken script below, the units and the "packets" line form.
@@ -908,6 +914,8 @@ T["kn"].update(
         "ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಬೇಕು. ನಂತರ ಇದನ್ನು ದೃಢಪಡಿಸಲು ಕಳುಹಿಸುತ್ತೇನೆ.",
         "say_rejected": "ಈ ಆರ್ಡರ್‌ಗೆ ಒಪ್ಪಿಗೆ ಸಿಗಲಿಲ್ಲ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "say_receipt": "{total} ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
+        "approver_word": "ಅನುಮೋದಕ",
+        "asker_word": "ಆರ್ಡರ್ ಕೇಳಿದವರು",
     }
 )
 CHOOSE_LANG_FIRST = "Welcome. Step 1 of 2: choose your language.\nಸ್ವಾಗತ. ಹಂತ 1/2: ನಿಮ್ಮ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ."
@@ -1351,7 +1359,10 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
         "add": label(Action.ADD_MORE, lang),
         "stop": label(Action.STOP, lang),
     }
-    draft.end.append(_t(lang, "dup_parent" if dup else "readback_close", **labels))
+    approver = _who(p, "approver_label", lang)
+    draft.end.append(
+        _t(lang, "dup_parent" if dup else "readback_close", approver=approver, **labels)
+    )
     if added is not None:
         draft.spoken = added  # the voice note says what was added and the total, not the list
         try:
@@ -1363,7 +1374,8 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
 
 def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     total = money(p["total_paise"], lang)
-    draft = _card(p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total))
+    head = _t(lang, "sent_head", approver=_who(p, "approver_label", lang, start=False))
+    draft = _card(p, lang, head, _t(lang, "total_parent", total=total))
     draft.spoken = _t(
         lang, "say_sent", count=_item_count(p, lang), total=say_money(p["total_paise"], lang)
     )
@@ -1623,7 +1635,8 @@ def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draf
     key = "held_self" if _own(p) else "held"
     if key == "held" and p.get("review") is True:
         key = "held_review"
-    draft = _plain(_t(lang, key, stop=label(Action.STOP, lang)))
+    approver = _who(p, "approver_label", lang)
+    draft = _plain(_t(lang, key, stop=label(Action.STOP, lang), approver=approver))
     if role is Role.PARENT and key != "held_self":
         draft.spoken = _t(lang, f"say_{key}")  # without the button sentence: the hint says it
     return draft, [Action.STOP]
@@ -1638,7 +1651,10 @@ def _still_waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
 
 
 def _waiting(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    return _plain(_t(lang, "waiting", stop=label(Action.STOP, lang))), [Action.STOP]
+    approver = _who(p, "approver_label", lang)
+    return _plain(_t(lang, "waiting", stop=label(Action.STOP, lang), approver=approver)), [
+        Action.STOP
+    ]
 
 
 def _order_failed(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1651,7 +1667,7 @@ def _order_failed(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 
 def _rejected(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
-    draft = _plain(_t(lang, "rejected_parent"))
+    draft = _plain(_t(lang, "rejected_parent", approver=_who(p, "approver_label", lang)))
     draft.spoken = _t(lang, "say_rejected")
     return draft, []
 
@@ -1660,7 +1676,7 @@ def _stopped(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     dnp = p.get("do_not_pay") is True
     who = Role.PARENT if _own(p) else role  # a self-order's Stop came from the approver
     key = f"stopped_{who.value}" + ("_dnp" if dnp else "")
-    draft = _plain(_t(lang, key))
+    draft = _plain(_t(lang, key, label=_who(p, "asker_label", lang)))
     if role is Role.PARENT:
         draft.spoken = draft.head  # never the order ID
     order_id = p.get("order_id")
@@ -1706,7 +1722,8 @@ REVIEW_KNOWN = {"kid_did_not_pay": "dnp", "stopped_before_payment": "stop"}
 def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     known_why = REVIEW_KNOWN.get(p.get("reason") or "")
     if role is Role.PARENT:
-        return _plain(_t(lang, f"review_{known_why}_parent" if known_why else "review_parent")), []
+        key = f"review_{known_why}_parent" if known_why else "review_parent"
+        return _plain(_t(lang, key, approver=_who(p, "approver_label", lang))), []
     reviewed = label(Action.REVIEWED, lang)
     if known_why == "dnp":
         text = _t(lang, "review_dnp_kid", dont=label(Action.DONT_PAY, lang), reviewed=reviewed)
@@ -1816,6 +1833,14 @@ def _name(payload: Mapping[str, Any], key: str = "label") -> str:
     if not text or len(text) > MAX_ASKER_LABEL:
         raise ValueError(f"{key} is empty or too long")
     return text
+
+
+def _who(payload: Mapping[str, Any], key: str, lang: str, start: bool = True) -> str:
+    """The approver's or asker's label (UX-C). A row without one gets a plain role word."""
+    if isinstance(payload.get(key), str) and payload[key].strip():
+        return _name(payload, key)
+    word = _t(lang, "approver_word" if key == "approver_label" else "asker_word")
+    return word if start or lang != "en" else word[0].lower() + word[1:]
 
 
 def _fixed(key: str):
@@ -2212,6 +2237,7 @@ def check_fits(
         "max_total_paise": max_total_paise,
         "address_text": address_text,
         "is_duplicate": True,
+        "approver_label": "w" * MAX_ASKER_LABEL,  # UX-C: the read-back names the approver
     }
     phrase = "w" * MAX_SAFE_PHRASE
     for lang in LANGS:
