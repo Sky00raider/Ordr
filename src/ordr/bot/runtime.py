@@ -13,6 +13,7 @@ from typing import TypeVar
 import anthropic
 
 from ordr.bot.gate_client import HttpGate
+from ordr.bot.gemini import FallbackClient, Gemini
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import CallLog, McpTools, Tools
 from ordr.bot.outbox import Outbox
@@ -36,6 +37,7 @@ class Runtime:
     seen: SeenStore
     stt: Transcriber | None = None
     tts: Speaker | None = None
+    backup_llm: FallbackClient | None = None
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -48,6 +50,8 @@ class Runtime:
             with contextlib.suppress(asyncio.CancelledError):
                 await self._task
         await self.gate.close()
+        if self.backup_llm is not None:
+            await self.backup_llm.close()
         if self.stt is not None:
             await self.stt.close()
         if self.tts is not None:
@@ -62,8 +66,10 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     def tools_for(number: str) -> Tools:
         return McpTools(settings.gate_url, settings.internal_token, number, calls)
 
+    claude = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
+    backup = make_backup_llm(settings, claude)
     llm = Llm(
-        client=anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1),
+        client=backup or claude,
         model=settings.llm_model,
         tools_for=tools_for,
         lang="en",  # only a fallback: each asker's language comes from the gate per message
@@ -88,6 +94,19 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         seen=seen,
         stt=stt,
         tts=tts,
+        backup_llm=backup,
+    )
+
+
+def make_backup_llm(
+    settings: BotSettings, claude: anthropic.AsyncAnthropic
+) -> FallbackClient | None:
+    """Claude with Gemini behind it, or None if there is no Gemini key."""
+    key = settings.gemini_api_key.strip()
+    if not key:
+        return None
+    return FallbackClient(
+        primary=claude, backup=Gemini(api_key=key), backup_model=settings.gemini_model.strip()
     )
 
 
@@ -155,6 +174,7 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_api_secret,
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
+        settings.gemini_api_key,
         settings.elevenlabs_api_key,
         settings.stt_api_key,
         settings.tts_api_key,
