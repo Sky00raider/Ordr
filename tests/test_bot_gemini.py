@@ -9,10 +9,16 @@ import pytest
 from bot_fakes import PARENT, FakeAnthropic, FakeTools, response, text_block, tool_use
 
 from ordr.bot import texts
-from ordr.bot.gemini import COOLDOWN_SECONDS, SKIP_SIGNATURE, FallbackClient, Gemini
+from ordr.bot.gemini import (
+    COOLDOWN_SECONDS,
+    SKIP_SIGNATURE,
+    FallbackClient,
+    Gemini,
+    GeminiClient,
+)
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import ToolResult
-from ordr.bot.runtime import make_backup_llm, secrets_of
+from ordr.bot.runtime import make_backup_llm, make_llm_client, secrets_of
 from ordr.bot.settings import BotSettings, StartupError, check_settings
 
 KEY = "gemini-secret-key-for-tests"
@@ -184,3 +190,43 @@ def test_a_gemini_key_needs_a_model():
     check_settings(settings(gemini_model=""))
     with pytest.raises(StartupError, match="GEMINI_MODEL"):
         check_settings(settings(gemini_api_key=KEY, gemini_model=" "))
+
+
+async def test_gemini_as_the_main_model_is_called_directly_with_llm_model():
+    sent: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=answer({"text": "Which milk?"}))
+
+    gemini = Gemini(api_key=KEY, client=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    client = GeminiClient(gemini)
+    tools = FakeTools({})
+    llm = Llm(client=client, model="gemini-4-hydrogen", tools_for=lambda n: tools, lang="en")
+    assert await llm.reply(PARENT, "milk") == "Which milk?"
+    assert len(sent) == 1
+    assert sent[0].url.path.endswith("/models/gemini-4-hydrogen:generateContent")
+    config = json.loads(sent[0].content)["generationConfig"]
+    assert config["thinkingConfig"] == {"thinkingLevel": "LOW"}
+    await client.close()
+
+
+async def test_llm_provider_picks_the_client():
+    client, closer = make_llm_client(
+        settings(llm_provider="Gemini", anthropic_api_key="", gemini_api_key=KEY)
+    )
+    assert isinstance(client, GeminiClient) and closer is client
+    await client.close()
+    client, closer = make_llm_client(settings())
+    assert isinstance(client, anthropic.AsyncAnthropic) and closer is None
+    client, closer = make_llm_client(settings(gemini_api_key=KEY))
+    assert isinstance(client, FallbackClient) and closer is client
+    await client.close()
+
+
+def test_gemini_as_main_needs_its_key_not_claudes():
+    check_settings(settings(llm_provider="gemini", anthropic_api_key="", gemini_api_key=KEY))
+    with pytest.raises(StartupError, match="GEMINI_API_KEY"):
+        check_settings(settings(llm_provider="gemini", gemini_api_key=" "))
+    with pytest.raises(StartupError, match="LLM_PROVIDER"):
+        check_settings(settings(llm_provider="openai"))

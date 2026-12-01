@@ -11,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CHANNELS = ("meta", "telegram", "vonage", "console")
 SPEECH_PROVIDERS = ("elevenlabs", "sarvam")
+LLM_PROVIDERS = ("claude", "gemini")
 MAX_NUMBER_DIGITS = 20
 
 
@@ -48,9 +49,12 @@ class BotSettings(BaseSettings):
     # also becomes a Mini App button under "Open in store" messages. A link only, never a press
     store_app_url: str = ""
 
+    # claude (default) or gemini. With gemini, LLM_MODEL names the Gemini model and Gemini is
+    # called directly: no Claude call, no backup. ANTHROPIC_API_KEY is then not needed
+    llm_provider: str = "claude"
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
-    # Backup model, used only when the Claude call fails. Empty key: no backup
+    # Backup model, used only when the Claude call fails (LLM_PROVIDER=claude). Empty key: no backup
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
     # Speech: elevenlabs (default) or sarvam. If the chosen one has no key, the other is used.
@@ -71,19 +75,26 @@ def speech_provider(value: str, name: str) -> str:
     return clean
 
 
+def llm_provider(settings: BotSettings) -> str:
+    """claude or gemini, lower case. Anything else is treated as claude here and refused by
+    `check_settings`, so a typo never starts the bot."""
+    clean = settings.llm_provider.strip().lower()
+    return clean if clean in LLM_PROVIDERS else "claude"
+
+
 def _digits_only(value: str) -> bool:
     return value.isascii() and value.isdigit() and len(value) <= MAX_NUMBER_DIGITS
 
 
 def needed_keys(settings: BotSettings) -> dict[str, str]:
     """The keys the bot needs for its CHANNEL, name to value. Shared with `ordr.start`."""
-    needed = {
-        "INTERNAL_TOKEN": settings.internal_token,
-        "ANTHROPIC_API_KEY": settings.anthropic_api_key,
-        "LLM_MODEL": settings.llm_model,
-    }
-    if settings.gemini_api_key.strip():
-        needed["GEMINI_MODEL"] = settings.gemini_model
+    needed = {"INTERNAL_TOKEN": settings.internal_token, "LLM_MODEL": settings.llm_model}
+    if llm_provider(settings) == "gemini":
+        needed["GEMINI_API_KEY"] = settings.gemini_api_key
+    else:
+        needed["ANTHROPIC_API_KEY"] = settings.anthropic_api_key
+        if settings.gemini_api_key.strip():
+            needed["GEMINI_MODEL"] = settings.gemini_model
     if settings.channel == "meta":
         needed |= {
             "META_TOKEN": settings.meta_token,
@@ -107,6 +118,8 @@ def check_settings(settings: BotSettings) -> None:
     """Refuse to start if a key the chosen channel needs is empty or a setting is unusable."""
     if settings.channel not in CHANNELS:
         raise StartupError("CHANNEL must be meta, vonage, telegram or console")
+    if settings.llm_provider.strip().lower() not in LLM_PROVIDERS:
+        raise StartupError("LLM_PROVIDER must be claude or gemini")
     for name, value in (
         ("STT_PROVIDER", settings.stt_provider),
         ("TTS_PROVIDER", settings.tts_provider),

@@ -70,7 +70,7 @@ class Gemini:
         **_claude_only: Any,
     ) -> SimpleNamespace:
         config: dict[str, Any] = {"maxOutputTokens": max_tokens}
-        if model.startswith("gemini-3"):  # older models refuse thinkingLevel
+        if not model.startswith(("gemini-1", "gemini-2")):  # older models refuse thinkingLevel
             config["thinkingConfig"] = {"thinkingLevel": "LOW"}
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
@@ -197,6 +197,18 @@ class Gemini:
         self._signatures[call_id] = signature
         while len(self._signatures) > MAX_SIGNATURES:
             del self._signatures[next(iter(self._signatures))]
+
+
+class GeminiClient:
+    """Gemini as the main model (LLM_PROVIDER=gemini). Looks like the Anthropic client to `Llm`,
+    so the loop and its checks are the same as with Claude."""
+
+    def __init__(self, gemini: Gemini) -> None:
+        self._gemini = gemini
+        self.beta = SimpleNamespace(messages=SimpleNamespace(create=gemini.create))
+
+    async def close(self) -> None:
+        await self._gemini.close()
 
 
 class FallbackClient:

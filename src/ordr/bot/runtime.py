@@ -13,13 +13,13 @@ from typing import TypeVar
 import anthropic
 
 from ordr.bot.gate_client import HttpGate
-from ordr.bot.gemini import FallbackClient, Gemini
+from ordr.bot.gemini import FallbackClient, Gemini, GeminiClient
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import CallLog, McpTools, Tools
 from ordr.bot.outbox import Outbox
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
-from ordr.bot.settings import BotSettings, speech_provider
+from ordr.bot.settings import BotSettings, llm_provider, speech_provider
 from ordr.bot.speech import ElevenLabsStt, SarvamStt, Transcriber
 from ordr.bot.tts import ElevenLabsTts, SarvamTts, Speaker
 from ordr.contracts import Channel
@@ -37,7 +37,7 @@ class Runtime:
     seen: SeenStore
     stt: Transcriber | None = None
     tts: Speaker | None = None
-    backup_llm: FallbackClient | None = None
+    backup_llm: FallbackClient | GeminiClient | None = None  # closed on stop
     _task: asyncio.Task | None = None
 
     def start(self) -> None:
@@ -66,10 +66,9 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     def tools_for(number: str) -> Tools:
         return McpTools(settings.gate_url, settings.internal_token, number, calls)
 
-    claude = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
-    backup = make_backup_llm(settings, claude)
+    client, backup = make_llm_client(settings)
     llm = Llm(
-        client=backup or claude,
+        client=client,
         model=settings.llm_model,
         tools_for=tools_for,
         lang="en",  # only a fallback: each asker's language comes from the gate per message
@@ -96,6 +95,19 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         tts=tts,
         backup_llm=backup,
     )
+
+
+def make_llm_client(
+    settings: BotSettings,
+) -> tuple[object, FallbackClient | GeminiClient | None]:
+    """The client `Llm` calls, and the part to close on stop (None if nothing to close).
+    LLM_PROVIDER=gemini: Gemini only. Otherwise Claude, with Gemini behind it if there is a key."""
+    if llm_provider(settings) == "gemini":
+        client = GeminiClient(Gemini(api_key=settings.gemini_api_key))
+        return client, client
+    claude = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key, max_retries=1)
+    backup = make_backup_llm(settings, claude)
+    return backup or claude, backup
 
 
 def make_backup_llm(
