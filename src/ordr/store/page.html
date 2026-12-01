@@ -622,9 +622,10 @@ const ROUTES = [
   [/^\/cart$/, 'cart', viewCart],
   [/^\/orders$/, 'orders', viewOrders],
   [/^\/orders\/([^/]+)$/, 'order', viewOrder],
+  [/^\/orders\/([^/]+)\/help$/, 'help', viewHelp],
 ];
 const TAB_OF = {home: 'home', search: 'home', categories: 'categories', category: 'categories',
-  cart: 'cart', orders: 'orders', order: 'orders'};
+  cart: 'cart', orders: 'orders', order: 'orders', help: 'orders'};
 let route = {name: ''};
 let page = {timers: [], onCart: null, onQuery: null, cleanup: null};
 const scrolls = {};
@@ -646,7 +647,7 @@ function render(restore) {
   for (const [re, name, fn] of ROUTES) { const m = path.match(re); if (m) { match = [name, fn, m]; break; } }
   if (!match) match = ['home', viewHome, []];
   route = {name: match[0]};
-  document.body.classList.toggle('sub', ['search', 'category', 'order'].includes(route.name));
+  document.body.classList.toggle('sub', ['search', 'category', 'order', 'help'].includes(route.name));
   document.querySelectorAll('[data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === TAB_OF[route.name]));
   const q = document.getElementById('q');
   if (route.name !== 'search') q.value = '';
@@ -907,6 +908,54 @@ function viewOrder(id) {
           ...deliverySteps(o, step))),
         lines, bill,
         h('div', {class: 'card addr'}, icon('u-pin'), h('div', {}, h('h3', {}, 'Delivering to'), h('p', {class: 'muted'}, o.address))));
+    } catch (e) { /* live dot */ }
+  });
+  return root;
+}
+
+// Help with an order (PRD v1.5 s. 9D). The family's problem report links here. Demo only:
+// "Request refund" marks the item in the store. No money moves and Ordr is never told.
+function viewHelp(id) {
+  const root = h('div', {}, skeletons(2));
+  let last = '';
+  async function ask(line, btn) {
+    btn.disabled = true;
+    try {
+      const r = await api('/api/orders/' + encodeURIComponent(id) + '/refund',
+        {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({line})});
+      if (!r.ok) { toast((r.body && r.body.error) || 'Could not send the request'); btn.disabled = false; return; }
+      toast('Refund requested', 'info');
+      last = ''; show(r.body, r.text);
+    } catch (e) { btn.disabled = false; toast('Could not reach the store'); }
+  }
+  function show(o, text) {
+    last = text;
+    const note = h('div', {class: 'card'}, h('b', {}, 'Demo store. No real refunds.'),
+      h('p', {class: 'muted'}, 'Request refund only marks the item here. No money moves.'));
+    if (o.status !== 'CONFIRMED') {
+      root.replaceChildren(note, h('div', {class: 'empty'}, tile('basket'), h('h3', {}, 'Help is for paid orders'),
+        h('a', {class: 'btn', href: '/orders/' + encodeURIComponent(id), 'data-link': ''}, 'Back to the order')));
+      return;
+    }
+    const rows = o.lines.map((l, i) => h('div', {class: 'line'},
+      h('div', {class: 'grow'}, h('div', {class: 'nm'}, l.name), h('div', {class: 'pk'}, l.pack + ' × ' + l.qty)),
+      l.refund_requested ? h('span', {class: 'pill CONFIRMED'}, 'Refund requested')
+        : h('button', {class: 'btn', type: 'button', onclick: e => ask(i, e.currentTarget)}, 'Request refund')));
+    root.replaceChildren(
+      h('div', {class: 'card hero'}, h('h2', {}, 'Help with this order'), h('p', {class: 'muted'}, o.order_id + ' · ' + rs(o.total_paise))),
+      note, h('div', {class: 'card'}, rows));
+  }
+  every(1000, async () => {
+    try {
+      const r = await api('/api/orders/' + encodeURIComponent(id));
+      if (r.text === last) return;
+      if (r.status !== 200) {
+        last = r.text;
+        root.replaceChildren(h('div', {class: 'empty'}, tile('basket'), h('h3', {}, 'Order not found'),
+          h('a', {class: 'btn', href: '/orders', 'data-link': ''}, 'All orders')));
+        return;
+      }
+      show(r.body, r.text);
     } catch (e) { /* live dot */ }
   });
   return root;

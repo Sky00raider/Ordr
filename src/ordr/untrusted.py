@@ -98,6 +98,27 @@ def question_problem(text: str) -> str | None:
     return None
 
 
+def note_problem(text: str) -> str | None:
+    """Why the asker's own voice note must not go to the approver, or None if it may.
+
+    For a problem report (PRD v1.5 s. 9D): the asker's words, shown as "{label} said: ...". The
+    same digit, link, handle and OTP/PIN checks as a question, so a scammer on the phone cannot
+    make the note carry a number, link or PIN to the approver. Not the money or order-status
+    words: "refund" and "I paid for two" are normal in a complaint, and the approver sees whose
+    words they are. One of "digits", "link", "handle", "secret". Never the text itself.
+    """
+    for form in (text, _flat(text)):
+        if _DIGITS.search(form):
+            return "digits"
+        if _LINK.search(form):
+            return "link"
+        if "@" in form or "＠" in form:
+            return "handle"
+        if _SECRET.search(form) or any(word in form for word in _SECRET_KN):
+            return "secret"
+    return None
+
+
 def clean_product_text(text: str, limit: int = MAX_PRODUCT_TEXT) -> str:
     """A store's product name or brand, safe to show the model: links, handles and long digit
     runs cut out, spaces squeezed, at most `limit` characters."""

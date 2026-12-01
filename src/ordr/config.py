@@ -60,6 +60,9 @@ class Policy(BaseModel):
     # One reminder to the approver if they have not acted on the card (PRD v1.5 s. 8).
     approver_reminder_minutes: int = Field(gt=0)
     allowed_payment: list[str]
+    # "Did everything arrive?" goes to the asker this long after the store says DELIVERED
+    # (PRD v1.5 s. 9D). 10 in policy.json; shorter for a demo. 0 asks at the next sweep.
+    arrival_check_minutes: int = Field(default=10, ge=0)
 
     @model_validator(mode="after")
     def _reminder_before_expiry(self) -> "Policy":

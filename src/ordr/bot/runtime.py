@@ -17,6 +17,7 @@ from ordr.bot.gemini import Gemini
 from ordr.bot.llm import Llm
 from ordr.bot.mcp_tools import CallLog, McpTools, Tools
 from ordr.bot.outbox import Outbox
+from ordr.bot.photos import PhotoShelf
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
 from ordr.bot.settings import BotSettings, chosen_llm, speech_provider
@@ -78,6 +79,7 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     seen = SeenStore(settings.bot_db_path)
     stt = make_stt(settings)
     tts = make_tts(settings)
+    photos = PhotoShelf()  # problem report photos, memory only (PRD v1.5 s. 9D)
     pipeline = Pipeline(
         seen=seen,
         gate=gate,
@@ -85,10 +87,11 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         llm=llm,
         stt=stt,
         tts=tts,
+        photos=photos,
     )
     return Runtime(
         pipeline=pipeline,
-        outbox=Outbox(gate, channel, tts=tts, store_app_url=settings.store_app_url),
+        outbox=Outbox(gate, channel, tts=tts, store_app_url=settings.store_app_url, photos=photos),
         gate=gate,
         seen=seen,
         stt=stt,

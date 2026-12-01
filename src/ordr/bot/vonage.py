@@ -65,6 +65,8 @@ FAILED_STATUSES = ("failed", "rejected")
 
 MEDIA_PATH = "/vonage/media/"
 MEDIA_SUFFIX = ".opus"
+MAX_PHOTO_BYTES = 5 * 1024 * 1024  # WhatsApp's image limit
+PHOTO_TYPES = {"image/jpeg": ".jpg", "image/png": ".png"}  # served back to Vonage by URL
 MEDIA_TTL = 600.0  # seconds a voice note stays fetchable
 MAX_MEDIA_ITEMS = 50  # oldest dropped first
 TOKEN_BYTES = 32
@@ -107,7 +109,7 @@ class Vonage:
         self._send_lock = asyncio.Lock()
         self._last_send: float | None = None
         # token -> (audio, mime, expiry on the monotonic clock). Memory only, never on disk
-        self._media: dict[str, tuple[bytes, str, float]] = {}
+        self._media: dict[str, tuple[bytes, str, float, str]] = {}  # data, mime, until, suffix
 
     # ----- the webhook: checks -----------------------------------------------------------
 
@@ -197,6 +199,11 @@ class Vonage:
             return [
                 Incoming(message_id=message_id, number=sender, audio=b"", audio_type=audio_type)
             ]
+        elif kind == "image":  # a problem report's photo (PRD v1.5 s. 9D)
+            image = data.get("image")
+            url = image.get("url") if isinstance(image, dict) else None
+            if isinstance(url, str) and _media_url_ok(url):
+                return [Incoming(message_id=message_id, number=sender, photo_id=url)]
         elif kind == "reply":
             reply = data.get("reply")
             reply_id = reply.get("id") if isinstance(reply, dict) else None
@@ -306,29 +313,45 @@ class Vonage:
         url = f"{self.public_url}{MEDIA_PATH}{token}{MEDIA_SUFFIX}"
         await self._send({"to": number, "message_type": "audio", "audio": {"url": url}})
 
-    def put_media(self, audio: bytes) -> str:
-        """Keep a voice note for MEDIA_TTL seconds. Returns its random token."""
+    async def forward_photo(self, number: str, photo_id: str) -> None:
+        """A problem report's photo (PRD v1.5 s. 9D). Vonage takes images by URL only, as
+        for voice out: fetched from the inbound URL into memory and served under a random token
+        for MEDIA_TTL seconds. Never written to disk, never logged."""
+        if not self.public_url:
+            raise ChannelError("BOT_PUBLIC_URL is not set", permanent=True)
+        data, mime = await self._download(photo_id, MAX_PHOTO_BYTES, "image")
+        mime = mime if mime in PHOTO_TYPES else "image/jpeg"
+        suffix = PHOTO_TYPES[mime]
+        token = self.put_media(data, mime, suffix)
+        url = f"{self.public_url}{MEDIA_PATH}{token}{suffix}"
+        await self._send({"to": number, "message_type": "image", "image": {"url": url}})
+
+    def put_media(self, data: bytes, mime: str = "audio/ogg", suffix: str = MEDIA_SUFFIX) -> str:
+        """Keep a voice note (or photo) for MEDIA_TTL seconds. Returns its random token."""
         self._drop_old_media()
         while len(self._media) >= MAX_MEDIA_ITEMS:
             self._media.pop(next(iter(self._media)))  # oldest first: dicts keep order
         token = secrets.token_urlsafe(TOKEN_BYTES)
-        self._media[token] = (audio, "audio/ogg", self._monotonic() + MEDIA_TTL)
+        self._media[token] = (data, mime, self._monotonic() + MEDIA_TTL, suffix)
         return token
 
     def media(self, name: str) -> tuple[bytes, str] | None:
-        """The voice note for `<token>.opus`, or None if unknown, expired or malformed."""
+        """The voice note for `<token>.opus` (or photo for `<token>.jpg`), or None if unknown,
+        expired, malformed or asked for with another suffix."""
         self._drop_old_media()
-        if not name.endswith(MEDIA_SUFFIX):
+        token, dot, ext = name.rpartition(".")
+        if not dot or not token or len(token) > 64:
             return None
-        token = name[: -len(MEDIA_SUFFIX)]
-        if not token or len(token) > 64 or not all(c.isalnum() or c in "-_" for c in token):
+        if not all(c.isalnum() or c in "-_" for c in token):
             return None
         item = self._media.get(token)
-        return (item[0], item[1]) if item is not None else None
+        if item is None or item[3] != "." + ext:
+            return None
+        return item[0], item[1]
 
     def _drop_old_media(self) -> None:
         now = self._monotonic()
-        for token in [t for t, (_, _, until) in self._media.items() if until <= now]:
+        for token in [t for t, (_, _, until, _) in self._media.items() if until <= now]:
             del self._media[token]
 
     async def send_list(
@@ -373,6 +396,10 @@ class Vonage:
         The URL came inside a webhook Vonage signed. Basic auth goes to Vonage hosts only.
         One redirect is followed, without auth.
         """
+        return await self._download(media_id, max_bytes, "audio")
+
+    async def _download(self, media_id: str, max_bytes: int, want: str) -> tuple[bytes, str]:
+        """Inbound media (`want` "audio" or "image") into memory, capped at `max_bytes`."""
         if not _media_url_ok(media_id):
             raise ChannelError("invalid vonage media url", permanent=True)
         url = media_id
@@ -411,7 +438,9 @@ class Vonage:
                             raise AudioTooLarge()
                         chunks.append(chunk)
                     mime = resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-                    if not mime.startswith("audio/"):
+                    if want == "image":
+                        mime = mime if mime in PHOTO_TYPES else "image/jpeg"
+                    elif not mime.startswith("audio/"):
                         mime = _audio_type(None, media_id)
                     return b"".join(chunks), mime
             except httpx.HTTPError as exc:

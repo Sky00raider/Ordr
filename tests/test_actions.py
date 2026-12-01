@@ -195,7 +195,6 @@ async def test_happy_path_to_paid(w):
         "store_cart_filled",
         "prepared",
         "parent_confirmed",
-        "items_remembered",
         "approved",
         "committing",
         "checkout_returned",

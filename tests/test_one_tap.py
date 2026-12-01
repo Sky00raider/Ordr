@@ -155,7 +155,8 @@ async def test_open_in_store_confirms_first_then_hands_off(w):
     assert await w.code("open_in_store", mandate_id) == "handed_off"
     assert w.state(mandate_id) is State.HANDED_OFF
     events = [e for e, _ in w.audit(mandate_id)]
-    assert events[-3:] == ["parent_confirmed", "items_remembered", "handed_off"]
+    assert events[-2:] == ["parent_confirmed", "handed_off"]
+    assert "items_remembered" not in events  # memory is saved at delivery (PRD v1.5 s. 9D)
     assert w.to_parent() == [] and w.attempts == 0
 
 
@@ -172,7 +173,6 @@ async def test_approve_moves_through_both_states_in_one_step_then_pays(w):
         "store_cart_filled",
         "prepared",
         "parent_confirmed",
-        "items_remembered",
         "approved",
         "committing",
     ]

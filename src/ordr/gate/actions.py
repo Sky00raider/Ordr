@@ -32,8 +32,13 @@ Rules kept here (CLAUDE.md 2, 6, 7, 8, 9, 10):
   and sends one fixed sentence. The window changes nothing else: `Gate.prepare_order` merges the
   asker's next new items into the old lines itself and closes the window.
 
-- Item memory (PRD v1.5 s. 7): the asker's Confirm saves their items in the same transaction.
-  "forget" only asks; the asker's own Forget tap deletes their rows. Removal deletes them too.
+- Item memory (PRD v1.5 s. 7, 9D): saved after delivery, not on Confirm: on the asker's All OK,
+  24 h after the check with no answer, or at delivery for a self-order, never for an item
+  reported as a problem (`arrival.py`). "forget" only asks; the asker's own Forget tap deletes
+  their rows. Removal deletes them too.
+
+- After delivery (PRD v1.5 s. 9D): "Did everything arrive?", "problem" and problem reports are
+  in `arrival.py`, as prompts registered here, so rule 6 is still checked in `_prompt_press`.
 
 - The queue (PRD v1.5 s. 6): after every order press, and after a removal, the oldest held order
   is released if the account is free (`Gate.release_next`). "Not now" pauses releases for that
@@ -102,6 +107,7 @@ from ordr.contracts import (
     State,
 )
 from ordr.gate import db as gdb
+from ordr.gate.arrival import AfterDelivery
 from ordr.gate.binding import (
     Approval,
     cart_hash,
@@ -178,6 +184,13 @@ OK_CODES = frozenset(
         "handed_off",
         "handoff_warned",
         "handoff_cancelled",
+        # after delivery (arrival.py)
+        "all_ok",
+        "problem_open",
+        "problem_item",
+        "problem_reason",
+        "sent",
+        "noted",
     }
 )
 # What a press that lost a race reports.
@@ -403,6 +416,7 @@ class Actions:
         self.register_prompt(PromptKind.FORGET, _forget)
         self.register_prompt(PromptKind.AGENT, self._agent_press)
         self.register_prompt(PromptKind.CHOICE, self._pick)
+        self.after = AfterDelivery(self)  # registers the after-delivery prompts
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -439,6 +453,8 @@ class Actions:
         """
         if kind in AGENT_ASKS:
             return self._ask_agent(number, AGENT_ASKS[kind])
+        if kind == "problem":
+            return self._guard("problem word", lambda: self.after.ask_problem(number))
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -462,6 +478,20 @@ class Actions:
             prompt_id = gdb.create_prompt(conn, member["member_id"], wanted, now=self._now())
             gdb.enqueue_to(conn, member["member_id"], message, {"prompt_id": prompt_id, **payload})
         return _result("asked")
+
+    def _guard(self, what: str, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return call()
+        except Exception as exc:  # no details: they could hold a label or a number
+            log.error("%s failed: %s", what, type(exc).__name__)
+            return _result("error")
+
+    def problem_note(
+        self, number: str, text: str | None = None, photo_token: str | None = None
+    ) -> dict[str, Any]:
+        """The asker's voice note (as text) or photo while a problem report waits to be sent.
+        See `AfterDelivery.note`. Never raises."""
+        return self._guard("problem note", lambda: self.after.note(number, text, photo_token))
 
     def _ask_forget(self, member: sqlite3.Row) -> dict[str, Any]:
         """ "forget" from an asker: how many items are remembered, and Forget / Keep buttons.
@@ -1005,8 +1035,7 @@ class Actions:
                 now=now,
             ):
                 return "not_current"
-            # Item memory (PRD v1.5 s. 7): saved by the asker's own Confirm, same transaction.
-            gdb.remember_items(conn, row, now)
+            # Item memory is saved after delivery, not here (PRD v1.5 s. 9D, arrival.py).
         return "confirmed"
 
     async def _add_more(self, mandate_id: str, by: str) -> str:
@@ -1038,8 +1067,9 @@ class Actions:
     def _confirm_own(
         self, conn: sqlite3.Connection, row: sqlite3.Row, by: str, now: datetime
     ) -> sqlite3.Row | None:
-        """One tap: PREPARED to PARENT_CONFIRMED for the approver's own order, with item memory
-        as on Confirm. Runs inside the caller's transaction. The new row, or None if it lost."""
+        """One tap: PREPARED to PARENT_CONFIRMED for the approver's own order. Item memory is
+        saved at delivery (arrival.py). Runs inside the caller's transaction. The new row, or None
+        if it lost."""
         if not transition(
             conn,
             row["id"],
@@ -1050,7 +1080,6 @@ class Actions:
             now=now,
         ):
             return None
-        gdb.remember_items(conn, row, now)
         return gdb.get_mandate(conn, row["id"])
 
     async def _reject(self, mandate_id: str, by: str) -> str:

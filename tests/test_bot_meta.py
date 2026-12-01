@@ -194,11 +194,20 @@ async def test_meta_parses_a_voice_note_and_drops_other_types():
         "type": "audio",
         "audio": {"id": "media1", "mime_type": "audio/ogg; codecs=opus", "voice": True},
     }
-    image = {"from": PARENT, "id": "wamid.F", "type": "image", "image": {"id": "x"}}
-    got = await meta_client().parse(wa_payload([audio, image]))
+    video = {"from": PARENT, "id": "wamid.F", "type": "video", "video": {"id": "x"}}
+    got = await meta_client().parse(wa_payload([audio, video]))
     assert [(i.message_id, i.audio, i.audio_type) for i in got] == [
         ("wamid.E", b"", "audio/ogg; codecs=opus")
     ]
+
+
+async def test_meta_parses_a_photo_as_its_media_id_only():
+    """A problem report's photo (PRD v1.5 s. 9D): only the reference, nothing downloaded."""
+    image = {"from": PARENT, "id": "wamid.P", "type": "image", "image": {"id": "img1"}}
+    [got] = await meta_client().parse(wa_payload([image]))
+    assert (got.message_id, got.photo_id, got.audio, got.text) == ("wamid.P", "img1", None, None)
+    empty = {"from": PARENT, "id": "wamid.Q", "type": "image", "image": {}}
+    assert await meta_client().parse(wa_payload([empty])) == []
 
 
 async def test_meta_drops_status_updates():

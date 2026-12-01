@@ -37,6 +37,8 @@ GRAPH = "https://graph.facebook.com/v27.0"
 SEND_TIMEOUT = 15.0
 MAX_TEXT = 4096
 BUTTON_ID_BYTES = 256
+MAX_PHOTO_BYTES = 5 * 1024 * 1024  # WhatsApp's image limit
+PHOTO_TYPES = {"image/jpeg": ".jpg", "image/png": ".png"}  # what WhatsApp sends as an image
 LIST_ID_BYTES = 200
 SIGNATURE_HEADER = "x-hub-signature-256"
 
@@ -176,11 +178,24 @@ class Meta:
         if not audio or len(audio) > MAX_VOICE_BYTES:
             raise ChannelError("voice audio is empty or over 5 MB", permanent=True)
         mime = (audio_type or "audio/ogg").split(";", 1)[0].strip().lower() or "audio/ogg"
+        media_id = await self._upload(audio, mime, "voice.ogg")
+        await self._send({"to": number, "type": "audio", "audio": {"id": media_id, "voice": True}})
+
+    async def forward_photo(self, number: str, photo_id: str) -> None:
+        """A problem report's photo (PRD v1.5 s. 9D): fetched from Meta into memory, uploaded
+        again and sent. Never written to disk, never logged, dropped when this returns."""
+        data, mime = await self.download_audio(photo_id, max_bytes=MAX_PHOTO_BYTES)
+        mime = mime if mime in PHOTO_TYPES else "image/jpeg"
+        media_id = await self._upload(data, mime, "photo" + PHOTO_TYPES[mime])
+        await self._send({"to": number, "type": "image", "image": {"id": media_id}})
+
+    async def _upload(self, data: bytes, mime: str, name: str) -> str:
+        """Upload media to Meta. Returns its media id."""
         try:
             upload = await self._client.post(
                 f"{GRAPH}/{self.phone_id}/media",
                 headers={"Authorization": f"Bearer {self._token}"},
-                files={"file": ("voice.ogg", audio, mime)},
+                files={"file": (name, data, mime)},
                 data={"messaging_product": "whatsapp", "type": mime},
                 timeout=SEND_TIMEOUT,
             )
@@ -196,7 +211,7 @@ class Meta:
             media_id = None
         if not isinstance(media_id, str) or not media_id:
             raise ChannelError("meta media upload returned no id")
-        await self._send({"to": number, "type": "audio", "audio": {"id": media_id, "voice": True}})
+        return media_id
 
     async def send_list(
         self, number: str, text: str, buttons: list[Button], *, list_button: str = "Choose"
@@ -232,7 +247,8 @@ class Meta:
     async def download_audio(
         self, media_id: str, *, max_bytes: int = MAX_AUDIO_BYTES
     ) -> tuple[bytes, str]:
-        """Fetch a voice note from Meta's media endpoint, capped at `max_bytes`."""
+        """Fetch a voice note (or a problem report's photo) from Meta's media endpoint, capped
+        at `max_bytes`. In memory only."""
         if (
             not media_id
             or len(media_id) > 256
@@ -325,6 +341,11 @@ def _incoming(message: Any) -> Incoming | None:
         text = (message.get("text") or {}).get("body")
         if isinstance(text, str):
             return Incoming(message_id=message_id, number=sender, text=text)
+    elif kind == "image":
+        image = message.get("image") or {}
+        media_id = image.get("id") if isinstance(image.get("id"), str) and image.get("id") else None
+        if media_id is not None:
+            return Incoming(message_id=message_id, number=sender, photo_id=media_id)
     elif kind == "contacts":
         return Incoming(message_id=message_id, number=sender, contact=_contact_id(message))
     elif kind == "audio":

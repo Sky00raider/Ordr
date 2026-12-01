@@ -1,8 +1,9 @@
 """Row 5: item memory per asker (PRD v1.5 s. 7, v1.4.2 s. 6A).
 
-Saved by the asker's own Confirm, kept per asker, marked in a fresh search only when in stock,
-always shown in the read-back, cleared by the asker's Forget tap or their removal. Memory never
-adds an item ID to an order: rule 5 still needs a search in the last 15 minutes.
+Saved after delivery, on the asker's All OK (PRD v1.5 s. 9D; not on Confirm), kept per asker,
+marked in a fresh search only when in stock, always shown in the read-back, cleared by the
+asker's Forget tap or their removal. Memory never adds an item ID to an order: rule 5 still
+needs a search in the last 15 minutes.
 """
 
 import json
@@ -10,6 +11,7 @@ from datetime import timedelta
 
 import pytest
 from bot_fakes import FakeAnthropic, FakeTools, response, text_block, tool_use
+from test_arrival import all_ok
 from test_queue import COOK, QueueWorld
 from test_service import ATTA, KID, MILK, PARENT
 
@@ -49,17 +51,20 @@ async def order(w, caller, *items: dict) -> str:
     return out["mandate_id"]
 
 
-async def confirmed(w, caller, number: str, *items: dict) -> str:
+async def arrived(w, caller, number: str, *items: dict) -> str:
+    """An order confirmed, approved, paid, delivered, and the asker's All OK: memory is saved
+    then (PRD v1.5 s. 9D). The account is free again afterwards."""
     mandate_id = await order(w, caller, *items)
     assert await w.code("confirm", mandate_id, number) == "confirmed"
+    assert await w.code("approve", mandate_id) == "placed"
+    assert await w.code("pay", mandate_id) == "paid"
+    await all_ok(w, mandate_id, number)
     return mandate_id
 
 
 async def remembered_milk(w) -> None:
-    """Amma confirms 2 Nandini milk as "Haalu" and atta; the approver rejects, so the
-    account is free again."""
-    first = await confirmed(w, w.amma, PARENT, said(MILK, "  Haalu ", 2), said(ATTA, "atta"))
-    assert await w.code("reject", first) == "rejected"
+    """Amma's 2 Nandini milk as "Haalu" and atta arrive, and she taps All OK."""
+    await arrived(w, w.amma, PARENT, said(MILK, "  Haalu ", 2), said(ATTA, "atta"))
 
 
 def usual_flags(out: dict) -> dict[str, bool]:
@@ -73,9 +78,9 @@ def last_readback(w) -> dict:
 # ----- saving ------------------------------------------------------------------------------
 
 
-async def test_confirm_saves_the_askers_items_from_the_sealed_quote(w):
+async def test_all_ok_saves_the_askers_items_from_the_sealed_quote(w):
     assert memory(w, w.amma.member_id) == {}
-    await confirmed(w, w.amma, PARENT, said(MILK, " Haalu  beku ", 2), said(ATTA, "atta; hittu"))
+    await arrived(w, w.amma, PARENT, said(MILK, " Haalu  beku ", 2), said(ATTA, "atta; hittu"))
     saved = memory(w, w.amma.member_id)
     assert set(saved) == {"haalu beku", "atta", "hittu"}  # one row per phrase, cleaned
     assert saved["haalu beku"] == (MILK[0], "Nandini Toned Milk", "1 L", 2)
@@ -96,11 +101,10 @@ async def test_nothing_is_saved_before_confirm_or_on_stop_or_expiry(w):
     assert "items_remembered" not in w.events()
 
 
-async def test_a_newer_confirm_of_the_same_words_replaces_the_old_choice(w):
+async def test_a_newer_order_of_the_same_words_replaces_the_old_choice(w):
     await remembered_milk(w)
-    second = await confirmed(w, w.amma, PARENT, said(GREEN, "haalu"), said(ATTA, "atta"))
+    await arrived(w, w.amma, PARENT, said(GREEN, "haalu"), said(ATTA, "atta"))
     assert memory(w, w.amma.member_id)["haalu"][0] == GREEN[0]
-    assert await w.code("reject", second) == "rejected"
 
 
 # ----- the search mark -------------------------------------------------------------------------
@@ -127,8 +131,7 @@ async def test_no_mark_when_the_usual_item_is_out_of_stock(w):
 async def test_two_remembered_products_for_one_item_are_both_marked(w):
     """The gate marks both. Choosing between them is the asker's question, not the model's."""
     await remembered_milk(w)
-    second = await confirmed(w, w.amma, PARENT, said(GREEN, "full cream"), said(ATTA, "atta"))
-    assert await w.code("reject", second) == "rejected"
+    await arrived(w, w.amma, PARENT, said(GREEN, "full cream"), said(ATTA, "atta"))
     out = await w.gate.search_products(w.amma, "milk")
     assert usual_flags(out)[MILK[0]] is True and usual_flags(out)[GREEN[0]] is True
 
@@ -195,7 +198,7 @@ def asked_forget(w, number: str = PARENT) -> dict:
 async def test_forget_only_asks_and_the_askers_tap_clears_their_memory_only(w):
     await remembered_milk(w)
     cook = w.asker(COOK, "Cook")
-    await confirmed(w, cook, COOK, said(ATTA, "atta"))
+    await arrived(w, cook, COOK, said(ATTA, "atta"))
     ask = asked_forget(w)
     assert ask["kind"] == "forget_ask" and ask["n"] == 2 and ask["to"] == "parent"
     assert len(memory(w, w.amma.member_id)) == 2  # the word changed nothing

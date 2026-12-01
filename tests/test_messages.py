@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from ordr.contracts import PROMPT_ACTIONS, Action, Role, button_label, label_units
+from ordr.contracts import MAX_OPTIONS, PROMPT_ACTIONS, Action, Role, button_label, label_units
 from ordr.gate import messages
 from ordr.gate.messages import (
     BLOCKED,
@@ -42,6 +42,10 @@ CARD = {
     "is_duplicate": False,
 }
 PLACED = {k: v for k, v in CARD.items() if k != "fees_paise"} | {"order_id": "ORD100001"}
+
+
+MILK_ITEM = {"name": "Nandini Toned Milk", "pack": "500 ml"}
+ATTA_ITEM = {"name": "Ashirvaad Whole Wheat Atta", "pack": "5 kg"}
 
 
 def payload(kind: str, **more) -> dict:
@@ -99,6 +103,22 @@ def payload(kind: str, **more) -> dict:
             "asker_label": "Amma",
         },
         "add_refused": {"why": "over_cap_order", "cap_paise": 150000},
+        "arrival_ask": {"prompt_id": "p1", "items": ["Ashirvaad Atta", "Nandini Milk"], "more": 2},
+        "arrival_thanks": {"approver_label": "Ravi"},
+        "problem_which": {"prompt_id": "p1", "options": [MILK_ITEM, ATTA_ITEM]},
+        "problem_why": {"prompt_id": "p1", "item": MILK_ITEM},
+        "problem_extra": {"prompt_id": "p1"},
+        "problem_sent": {"approver_label": "Ravi", "item": MILK_ITEM, "reason": "damaged"},
+        "problem_report": {
+            "prompt_id": "p1",
+            "label": "Amma",
+            "item": MILK_ITEM,
+            "reason": "wrong_item",
+            "said": "the packet was torn",
+            "photo": True,
+            "url": STORE_URL,
+        },
+        "problem_noted": {"approver_label": "Ravi"},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
@@ -262,7 +282,7 @@ def _all_cases():
 def test_every_message_fits_and_is_well_formed(kind, role, lang, more):
     out = show(kind, role, lang, **more)
     assert 0 < len(out.text) <= BODY_LIMIT
-    assert len(out.buttons) <= 3
+    assert len(out.buttons) <= (MAX_OPTIONS if kind in messages.LIST_KINDS else 3)
     assert all(0 < label_units(text) <= 20 for _, text in out.buttons)
     assert "None" not in out.text
     assert "{" not in out.text

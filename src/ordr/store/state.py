@@ -104,6 +104,9 @@ class DemoStore:
             self.cart_address_id = "addr_home"
             self.extra_fee_paise = 0
             self.orders: list[dict[str, Any]] = []
+            # The help page's "Request refund" (PRD v1.5 s. 9D): order_id -> line indexes.
+            # Demo only: a mark in the store, no money moves, Ordr is never told.
+            self.refunds: dict[str, set[int]] = {}
             self._ids = itertools.count(100001)
 
     def switch_add_expensive_item(self) -> None:
@@ -779,14 +782,16 @@ class DemoStore:
         view["stage"] = found[0] if found else None
         view["minutes_left"] = found[1] if found else None
         if full:
+            asked = self.refunds.get(order["order_id"], set())
             view["lines"] = [
                 {
                     "name": line["itemName"],
                     "pack": line["itemVariant"],
                     "qty": line["quantity"],
                     "unit_price_paise": round(line["discountedFinalPrice"] * 100),
+                    "refund_requested": i in asked,
                 }
-                for line in order["lines"]
+                for i, line in enumerate(order["lines"])
             ]
             view["item_total_paise"] = order["item_total"]
             view["fees"] = [{"label": k, "paise": v} for k, v in order["fees"].items()]
@@ -804,6 +809,23 @@ class DemoStore:
             for order in self.orders:
                 if order["order_id"] == order_id:
                     return self._app_order(order, full=True)
+            raise StoreError(f"Unknown order {order_id!r}")
+
+    def app_request_refund(self, order_id: str, line: int) -> dict:
+        """The help page's "Request refund" for one line of a paid order (PRD v1.5 s. 9D).
+        Demo only: marks "Refund requested" in the store. No money moves and no Ordr call.
+        Asking twice changes nothing."""
+        with self._lock:
+            self._expire()
+            for order in self.orders:
+                if order["order_id"] != order_id:
+                    continue
+                if order["status"] != "CONFIRMED":
+                    raise StoreError("Only a paid order can have a refund request.")
+                if not 0 <= line < len(order["lines"]):
+                    raise StoreError("No such item in this order.")
+                self.refunds.setdefault(order_id, set()).add(line)
+                return self._app_order(order, full=True)
             raise StoreError(f"Unknown order {order_id!r}")
 
 

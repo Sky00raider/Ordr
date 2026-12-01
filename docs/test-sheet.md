@@ -164,6 +164,28 @@ Stages move every `DELIVERY_STAGE_SECONDS` (default 20 s): `PLACED`, `PACKED`, `
 | 12.9 | An order that ended UNPAID or BLOCKED (3.x) | No tracking messages for it. "where is my order" says none on the way | Skip (Meta blocked) | | |
 | 12.10 | B's own AI order (one tap), paid | B gets one message per stage, none to A | Skip (Meta blocked) | | |
 
+## 13. After delivery: "Did everything arrive?" and problems (PRD v1.5 section 9D, P2)
+Set `"arrival_check_minutes": 1` in `policy.json` for the run (10 by default) and start from a fresh gate database. Each row starts from a paid order that reached DELIVERED (12.4).
+| # | Do | Expect | Meta | Telegram | Notes |
+|---|---|---|---|---|---|
+| 13.1 | Wait `arrival_check_minutes` after "delivered" | A gets "Your order has arrived. Items: ... Did everything arrive?" with ✅ All OK and ⚠ Problem (voice note too if voice is on). It comes once, also after a gate restart | Skip (Meta blocked) | | |
+| 13.2 | A taps ✅ All OK | B gets "✅ Amma says everything arrived.", A gets "Thank you. I told ...". Next order: A's items show "(usual)" in the read-back | Skip (Meta blocked) | | |
+| 13.3 | Before 13.2, check item memory: confirm an order but do not pay it, then order the same items again | No "(usual)" mark: memory is saved after delivery, not on Confirm | Skip (Meta blocked) | | |
+| 13.4 | New order, delivered. A taps ⚠ Problem | "Which item has a problem?" with one button per item (a list above 3), names and packs from the order | Skip (Meta blocked) | | |
+| 13.5 | A taps the milk, then "🥀 Damaged/expired" | Reasons come as a list of 4. Then "Send a voice note or photo if you want, or tap ✅ Send" | Skip (Meta blocked) | | |
+| 13.6 | A taps ✅ Send | B gets "⚠ Problem from Amma: ..., damaged or expired", the store help link, ✅ Noted (Telegram: also a 🛒 Report to store button). A gets "I sent this to ..." | Skip (Meta blocked) | | |
+| 13.7 | Instead of 13.6, A sends a voice note "the packet was torn" | "I heard: ..." then B's report has `Amma said: "the packet was torn"`. Nothing goes to the model | Skip (Meta blocked) | | |
+| 13.8 | Instead of 13.6, A sends a voice note with a phone number | Report goes without the words: "It is not shown: it had a number, link or PIN word." A is told the same | Skip (Meta blocked) | | |
+| 13.9 | Instead of 13.6, A sends a photo | B gets the photo, then the report with "📷 Amma sent the photo above." `log` and the gate's audit log show no photo or file id | Skip (Meta blocked) | | |
+| 13.10 | Instead of 13.6, A does nothing for 5 minutes | B still gets the report, without a note or photo | Skip (Meta blocked) | | |
+| 13.11 | B taps 🛒 Report to store | The store's help page for that order opens: items with "Request refund", "Demo store. No real refunds." Tapping one shows "Refund requested". No chat message, nothing changes in Ordr | Skip (Meta blocked) | | |
+| 13.12 | B taps ✅ Noted, then taps it again | A gets "... has seen your report." once. The second tap says "This button is no longer active." | Skip (Meta blocked) | | |
+| 13.13 | A types "problem" (and in Kannada, says "ಸಮಸ್ಯೆ") | The item step for A's latest delivered order. No delivery in the last 2 days: "I could not find an order delivered in the last 2 days." B typing "problem" gets B's usual fixed reply | Skip (Meta blocked) | | |
+| 13.14 | A sends a photo with no report open | "I use photos only for a problem with a delivered order..." The photo goes nowhere | Skip (Meta blocked) | | |
+| 13.15 | B forwards A's "Did everything arrive?" buttons, or taps A's old item buttons after a newer "problem" | Nothing counts: "This button is no longer active." or no answer. No report is sent | Skip (Meta blocked) | | |
+| 13.16 | UNPAID, BLOCKED or B's own AI order (one tap), delivered | No "Did everything arrive?" for any of them | Skip (Meta blocked) | | |
+| 13.17 | B types `log` after 13.2 and 13.6 | Rows `arrival_ok` and `problem_reported reason=...`. No voice note words, no photo | Skip (Meta blocked) | | |
+
 ## Rehearsals (2 Dec)
 At least 5 full demo runs, Telegram backup ready. Time each one.
 | Run | Channel | Phones | Time | Anything went wrong |
