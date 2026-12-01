@@ -91,7 +91,7 @@ No asker ever has to type a code.
 ## 6. One open order per approver, and a queue (P2)
 The approver has one store cart. Only one order can be in it.
 - While another asker's order is open (any state that is not an end state in `contracts.py`: `WAITING_FOR_CART` through `PLACED_PENDING_PAYMENT`), a new order is **held in Ordr** (state `HELD`), not in the store cart.
-- **An unreviewed `NEEDS_REVIEW` is not a queue.** New orders are refused with `needs_review`, as in v1.4.2. The last order may have been placed, so an order held through it could be a duplicate. Orders already held before it are released after the approver taps "I have checked it".
+- **An unreviewed `NEEDS_REVIEW` holds new orders** (changed 2 Dec, section 9E; was: refused with `needs_review`). The asker hears "I have kept your order. Your family must first check the last order in the store app." Nothing goes in the store cart and nothing is released until the approver taps "I have checked it": then the held orders are released as usual (searched again, read back, Confirm). The last order may have been placed, so the approver checks it first; that is what stops a duplicate.
 - The held order is the asker's matched item list (`sku_id`, `spin_id`, `qty`, `heard_as`). Nothing is filled and nothing is priced yet.
 - The asker hears: "Your order is in line. I will tell you when it is your turn." The approver's card shows "1 more order waiting".
 - When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now. An item that is gone or out of stock ends that held order ("not available"), never a swap, and the next one gets its turn.
@@ -202,6 +202,11 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - The asker's waiting message has "✏ Change" / "✏ ಬದಲಿಸಿ" and Stop. Change is an order button (asker only, own order, `PARENT_CONFIRMED`, not a self-order). New move `PARENT_CONFIRMED` to `PREPARED`, one transaction: the same mandate goes back to the read-back, any open Add item window is closed, the approver gets "{label} is changing their order. The card above no longer works." Approve and Reject on the old card then answer "no longer active". Nothing in the store changes, so rule 7 is untouched.
 - The asker gets the read-back again with the head "Your order is back with you. Say what to add, remove or change, then tap Confirm again". Speech changes it as before Confirm (full new list, new mandate). The model prompt now names remove, quantity and swap; a swap searches the new product first (rule 5).
 - Confirm again sends a new card. The mandate's expiry is unchanged.
+
+**As built: W2 part C, no frozen asker (2 Dec)**
+- Reject and Don't pay already told the asker at once (`rejected`, `unpaid`, `needs_review` to both). The asker's review text now says "You can still tell me what you need: I will keep it until they have checked." instead of "do not order again".
+- During an unreviewed `NEEDS_REVIEW`, `prepare_order` holds the new order (`held` with `review: true`) instead of refusing. `account_busy` already stops releases until "I have checked it"; that tap's press releases the oldest held order.
+- The approver's review message links to the order in the store app (`{STORE_APP_URL site}/orders/{order_id}`, in the text and as a link button on Telegram), next to "I have checked it". Built by code from settings, never the store's answer. The approver's text says "New orders wait until you tap ...".
 
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.

@@ -99,6 +99,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from ordr.config import https_origin
 from ordr.contracts import (
@@ -1675,8 +1676,19 @@ class Actions:
                 data={**(data or {}), **fields},
                 set_fields=fields,
                 now=self._now(),
+                review_url=self._order_url(order_id or self._row(mandate_id)["order_id"]),
             )
         return "needs_review" if moved else self._lost(mandate_id)
+
+    def _order_url(self, order_id: Any) -> str:
+        """The store app's page for this order, from STORE_APP_URL's site, or "" (PRD v1.5
+        s. 9E: the approver can cancel or check it there). Built by code, never the store's."""
+        base = self.store_app_url
+        if not base or not isinstance(order_id, str) or not order_id:
+            return ""
+        parts = urlsplit(base)
+        url = f"{parts.scheme}://{parts.netloc}/orders/{quote(order_id, safe='')}"
+        return url if store_url_problem(url) is None else ""
 
     # ----- Stop ------------------------------------------------------------------------
 

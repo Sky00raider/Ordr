@@ -130,14 +130,16 @@ async def test_an_askers_own_confirmed_order_still_refuses_a_new_one(w):
     assert w.state(first) is State.PARENT_CONFIRMED
 
 
-async def test_an_unreviewed_needs_review_refuses_instead_of_holding(w):
+async def test_an_unreviewed_needs_review_holds_instead_of_refusing(w):
+    # PRD v1.5 s. 9E (2 Dec): the asker is never stuck. Held, nothing in the store cart.
     w.fake(State.NEEDS_REVIEW, reviewed_at=None)
     cook = w.asker(COOK, "Cook")
-    with pytest.raises(GateError) as err:
-        await w.order(cook, item(ATTA))
-    assert err.value.code == "needs_review"
+    out = await w.order(cook, item(ATTA))
+    assert w.state(out["mandate_id"]) is State.HELD
     with w.db.tx() as conn:
-        assert gdb.held_count(conn, "acct1") == 0
+        assert gdb.held_count(conn, "acct1") == 1
+    [held] = [m for m in w.outbox("held") if m["mandate_id"] == out["mandate_id"]]
+    assert held["review"] is True
 
 
 # ----- release -------------------------------------------------------------------------------

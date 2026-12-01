@@ -1251,6 +1251,7 @@ def transition(
     outbox: Sequence[OutboxMsg] = (),
     set_fields: Mapping[str, Any] | None = None,
     now: datetime | None = None,
+    review_url: str = "",
 ) -> bool:
     """Move `old` to `new` in one atomic update. True only if this call made the move.
 
@@ -1294,7 +1295,9 @@ def transition(
     if new is State.NEEDS_REVIEW:
         payload = {"mandate_id": mandate_id, "order_id": row["order_id"], "reason": row["reason"]}
         for role in (Role.KID, Role.PARENT):
-            enqueue(conn, household_id, OutboxMsg(role, "needs_review", payload))
+            # The approver's copy links to the order in the store app (PRD v1.5 s. 9E).
+            body = {**payload, "url": review_url} if role is Role.KID and review_url else payload
+            enqueue(conn, household_id, OutboxMsg(role, "needs_review", body))
     return True
 
 

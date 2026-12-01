@@ -487,9 +487,9 @@ async def test_checkout_timeout_where_the_order_was_placed(w):
     assert w.attempts == len(w.placed) == len(STORE.orders) == 1
     assert w.calls[-1] == "get_orders"
     assert w.outbox("payment") == []
-    with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA))
-    assert err.value.code == "needs_review"
+    held = await w.prepare(item(ATTA))  # held until reviewed, never placed
+    assert w.state(held["mandate_id"]) is State.HELD
+    assert w.attempts == 1
 
 
 async def test_checkout_timeout_where_it_was_not_placed(w):
@@ -1169,13 +1169,12 @@ async def test_reviewed_is_for_the_kid_in_needs_review_only(w):
     assert await w.code("reviewed", mandate_id) == "not_current"
     await w.code("dont_pay", mandate_id)
     assert (await w.press("reviewed", mandate_id, PARENT))["code"] == "not_found"
-    with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA))
-    assert err.value.code == "needs_review"
+    held = (await w.prepare(item(ATTA)))["mandate_id"]
+    assert w.state(held) is State.HELD
     assert await w.press("reviewed", mandate_id) == {"ok": True, "code": "reviewed"}
     assert await w.code("reviewed", mandate_id) == "not_current"
     assert w.state(mandate_id) is State.NEEDS_REVIEW
-    assert (await w.prepare(item(ATTA)))["status"] == "prepared"
+    assert w.state(held) is State.PREPARED  # released by the review tap, read back as usual
 
 
 # ----- restart -------------------------------------------------------------------------------

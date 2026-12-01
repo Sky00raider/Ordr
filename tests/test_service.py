@@ -490,12 +490,12 @@ async def test_prepare_is_refused_once_the_parent_has_confirmed(w, state):
 async def test_an_unreviewed_needs_review_blocks_until_the_kid_has_checked(w):
     await w.search("atta")
     bad = w.fake(State.NEEDS_REVIEW, reviewed_at=None)
-    with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA))
-    assert err.value.code == "needs_review"
+    held = await w.prepare(item(ATTA))  # held, never refused (PRD v1.5 s. 9E)
+    assert w.state(held["mandate_id"]) is State.HELD
+    assert await w.gate.release_next("acct1") is None  # nothing released yet
     with w.db.tx() as conn:
         assert gdb.mark_reviewed(conn, bad)
-    assert (await w.prepare(item(ATTA)))["status"] == "prepared"
+    assert await w.gate.release_next("acct1") == held["mandate_id"]
 
 
 async def test_an_expired_draft_does_not_block_a_new_prepare(w):
