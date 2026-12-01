@@ -1,0 +1,46 @@
+name: strata-readme
+description: Generate and fact-check personalized README sections from RepoFacts and wHACKiest commits.
+inputs:
+  gemini-api-key:
+    required: false
+    default: ""
+  model:
+    required: false
+    default: "gemini-3.8-flash"
+  pr-branch:
+    required: false
+    default: "strata/readme"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
+
+    - name: Install strata in isolated venv
+      shell: bash
+      run: |
+        python -m venv "${RUNNER_TEMP}/strata-venv"
+        "${RUNNER_TEMP}/strata-venv/bin/pip" install --quiet "${{ github.action_path }}"
+
+    - id: gen
+      name: Generate & verify README
+      shell: bash
+      env:
+        GEMINI_API_KEY: "${{ inputs.gemini-api-key }}"
+        STRATA_MODEL: "${{ inputs.model }}"
+      run: |
+        "${RUNNER_TEMP}/strata-venv/bin/strata" readme \
+          --write \
+          --pr-body "${RUNNER_TEMP}/pr_body.md" \
+          --github-output
+
+    - if: steps.gen.outputs.changed == 'true'
+      uses: peter-evans/create-pull-request@v7
+      with:
+        branch: "${{ inputs.pr-branch }}"
+        add-paths: README.md
+        title: "scribble: update README from repo facts & commits"
+        commit-message: "scribble: update README from repo facts & commits"
+        body-path: "${{ runner.temp }}/pr_body.md"

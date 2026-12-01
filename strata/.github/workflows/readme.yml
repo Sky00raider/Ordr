@@ -1,0 +1,21 @@
+name: Strata README
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "PROBLEM.md", "pyproject.toml", "package.json", ".env.example", ".strata.toml"]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  readme:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+      - uses: ./
+        with:
+          gemini-api-key: "${{ secrets.GEMINI_API_KEY }}"

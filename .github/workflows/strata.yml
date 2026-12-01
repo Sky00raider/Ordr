@@ -1,0 +1,29 @@
+# Strata (Brownie Challenge 1) lives in strata/. GitHub only runs workflows from the repo root,
+# so strata/.github/workflows/ci.yml does not run here; this one does. Ordr's own test.yml is
+# unchanged.
+name: strata
+
+on:
+  push:
+    branches: [main]
+    paths: ["strata/**", ".github/workflows/strata.yml"]
+  pull_request:
+    paths: ["strata/**", ".github/workflows/strata.yml"]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: strata
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q
