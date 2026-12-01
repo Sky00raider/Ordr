@@ -172,7 +172,7 @@ async def test_happy_path_to_paid(w):
     assert card["address_text"] == HOME_TEXT and card["is_duplicate"] is False
     assert card["buttons"] == ["approve", "reject"]  # no Open in store (N8)
     [sent] = w.outbox("sent_to_kid")
-    assert sent["to"] == "parent" and sent["buttons"] == ["change", "stop"]
+    assert sent["to"] == "parent" and sent["buttons"] == ["change", "urgent", "stop"]
 
     assert await w.code("approve", mandate_id) == "placed"
     assert w.attempts == len(w.placed) == 1

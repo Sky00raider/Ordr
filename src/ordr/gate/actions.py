@@ -189,6 +189,7 @@ OK_CODES = frozenset(
         "confirmed",
         "add_open",
         "edit_how",
+        "urgent",
         "lang_set",
         "voice_set",
         "asked",
@@ -433,6 +434,7 @@ class Actions:
             Action.STOP: self._stop,
             Action.ADD_MORE: self._add_more,
             Action.CHANGE: self._change,
+            Action.URGENT: self._urgent,
             Action.APPROVE: self._approve,
             Action.REJECT: self._reject,
             Action.PAY: self._pay,
@@ -494,6 +496,8 @@ class Actions:
             return self._guard("problem word", lambda: self.after.ask_problem(number))
         if kind == "settings":
             return self._guard("settings word", lambda: self._settings(number))
+        if kind == "urgent":
+            return self._guard("urgent word", lambda: self.ask_urgent(number))
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -1136,7 +1140,14 @@ class Actions:
                     OutboxMsg(
                         Role.PARENT,
                         "sent_to_kid",
-                        {**card, "buttons": [Action.CHANGE.value, Action.STOP.value]},
+                        {
+                            **card,
+                            "buttons": [
+                                Action.CHANGE.value,
+                                Action.URGENT.value,
+                                Action.STOP.value,
+                            ],
+                        },
                     ),
                 ],
                 now=now,
@@ -1144,6 +1155,68 @@ class Actions:
                 return "not_current"
             # Item memory is saved after delivery, not here (PRD v1.5 s. 9D, arrival.py).
         return "confirmed"
+
+    async def _urgent(self, mandate_id: str, by: str) -> str:
+        """Urgent (PRD v1.5 s. 9E, W4): the asker's own order waiting for the approver. The
+        approver gets the same card again, marked URGENT, with the same buttons. Once per order
+        (audit `marked_urgent`). Never approves or pays anything."""
+        return self._mark_urgent(mandate_id, by, self._now())
+
+    def _mark_urgent(self, mandate_id: str, by: str, now: datetime) -> str:
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row["asker_id"] != by or row["state"] != State.PARENT_CONFIRMED.value:
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            approver = gdb.approver_of(conn, row["household_id"])
+            if approver is None:
+                return "not_current"
+            if gdb.has_event(conn, mandate_id, "marked_urgent"):
+                gdb.enqueue_to(
+                    conn,
+                    by,
+                    "urgent_sent",
+                    {"mandate_id": mandate_id, "again": True, "approver_label": approver["label"]},
+                )
+                return "urgent"
+            card = {
+                **_card(row),
+                "mandate_id": mandate_id,
+                "asker_label": asker_label(conn, row["asker_id"]),
+                "buttons": self._card_buttons(),
+                "urgent": True,
+            }
+            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
+            gdb.enqueue_to(
+                conn,
+                by,
+                "urgent_sent",
+                {"mandate_id": mandate_id, "approver_label": approver["label"]},
+            )
+            append_audit(conn, row["household_id"], mandate_id, "marked_urgent", {"by": by}, now)
+        return "urgent"
+
+    def ask_urgent(self, number: str) -> dict[str, Any]:
+        """The word "urgent" from an asker: their order waiting for the approver, as the button."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        row = (
+            self.db.conn()
+            .execute(
+                "SELECT id FROM mandates WHERE asker_id = ? AND state = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (member["member_id"], State.PARENT_CONFIRMED.value),
+            )
+            .fetchone()
+        )
+        if row is None:
+            with self.db.tx() as conn:
+                gdb.enqueue_to(conn, member["member_id"], "urgent_none", {})
+            return _result("asked")
+        code = self._mark_urgent(row["id"], member["member_id"], self._now())
+        return _result("asked" if code == "urgent" else code)
 
     async def _change(self, mandate_id: str, by: str) -> str:
         """Change (PRD v1.5 s. 9E): the asker's own confirmed order goes back to PREPARED before

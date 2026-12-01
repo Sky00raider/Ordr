@@ -46,7 +46,7 @@ def open_windows(w) -> int:
 async def test_the_waiting_message_has_change_and_stop(w):
     await w.confirmed()
     [sent] = w.outbox("sent_to_kid")
-    assert sent["buttons"] == ["change", "stop"]
+    assert sent["buttons"] == ["change", "urgent", "stop"]
     text = render("sent_to_kid", Role.PARENT, sent, lang="en").text
     assert "✏ Change" in text and "❌ Stop" in text
 
