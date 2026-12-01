@@ -28,6 +28,7 @@ SHOWN = {
     Action.VOICE_ON,
     Action.VOICE_OFF,
     Action.CONFIRM,
+    Action.ADD_MORE,
     Action.STOP,
     Action.APPROVE,
     Action.REJECT,
@@ -119,6 +120,7 @@ def test_simulation_uses_the_real_templates():
         assert kn == home._e(LABELS_KN[Action(action)])
     assert set(re.findall(r'data-sim="([a-z_]+)"', html)) == {
         "confirm",
+        "add_more",
         "stop",
         "approve",
         "reject",

@@ -85,6 +85,7 @@ def payload(kind: str, **more) -> dict:
         "handoff_cancelled": {"mandate_id": "m1"},
         "handoff_failed": {"mandate_id": "m1"},
         "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
+        "add_refused": {"why": "over_cap_order", "cap_paise": 150000},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
@@ -164,6 +165,7 @@ def failed_codes_in_code() -> set[str]:
     for fn in ast.walk(service):
         if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and fn.name in (
             "_prepare",
+            "_check_caps",
             "_fill",
             "fill_cart",
         ):
@@ -292,10 +294,11 @@ def test_a_float_price_in_a_payload_is_refused():
         render("readback", Role.PARENT, bad, lang="en")
 
 
-def test_readback_has_confirm_and_stop_and_shows_up_to():
+def test_readback_has_confirm_add_item_and_stop_and_shows_up_to():
     out = show("readback", Role.PARENT)
     assert [(a, t) for a, t in out.buttons] == [
         (Action.CONFIRM, "✅ Confirm"),
+        (Action.ADD_MORE, "➕ Add item"),
         (Action.STOP, "❌ Stop"),
     ]
     assert "Total: Rs 345." in out.text
@@ -318,7 +321,7 @@ def test_kid_card_shows_up_to_and_the_safe_phrase_last():
 
 def test_a_duplicate_cart_gets_the_duplicate_labels_and_a_warning():
     parent = show("readback", Role.PARENT, is_duplicate=True)
-    assert [t for _, t in parent.buttons] == ["🔁 Order again", "❌ Stop"]
+    assert [t for _, t in parent.buttons] == ["🔁 Order again", "➕ Add item", "❌ Stop"]
     assert parent.text.count("Warning") == 1
     assert "🔁 Order again" in parent.text
     kid = show("kid_card", Role.KID, is_duplicate=True)
@@ -641,3 +644,113 @@ def test_a_duplicate_card_still_says_how_to_reject(lang):
     text = show("kid_card", Role.KID, lang, is_duplicate=True).text
     assert button_label(Action.APPROVE, lang, duplicate=True) in text
     assert button_label(Action.REJECT, lang) in text
+
+
+# ----- Add item on the read-back (PRD v1.5 s. 5) -----------------------------------------------
+
+ADDED_LINES = [
+    {"name": "Sunrise Atta", "pack": "5 kg", "qty": 1, "unit_price_paise": 27000},
+    {"name": "Nandini Toned Milk", "pack": "1 L", "qty": 3, "unit_price_paise": 5500},
+]
+ADDED = [{"name": "Nandini Toned Milk", "pack": "1 L", "qty": 2}]
+
+
+def added_card(**more) -> dict:
+    return {**CARD, "lines": ADDED_LINES, "total_paise": 43500, "added": ADDED, **more}
+
+
+def test_the_add_item_label_fits_in_both_languages_and_the_readback_has_three_buttons():
+    for lang in LANGS:
+        assert 0 < label_units(button_label(Action.ADD_MORE, lang)) <= 20
+        out = render("readback", Role.PARENT, added_card(), lang=lang)
+        assert [a for a, _ in out.buttons] == [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
+        assert len({text for _, text in out.buttons}) == 3
+    assert button_label(Action.ADD_MORE, "en") == "➕ Add item"
+    assert messages.ACTION_ROLES[Action.ADD_MORE] is Role.PARENT
+
+
+def test_a_plain_readback_also_offers_add_item_and_says_how():
+    out = render("readback", Role.PARENT, CARD, lang="en")
+    assert [a for a, _ in out.buttons] == [Action.CONFIRM, Action.ADD_MORE, Action.STOP]
+    assert "To add more, tap ➕ Add item." in out.text
+    assert out.spoken is None  # no diff: the voice note speaks the whole text as before
+
+
+def test_an_added_readback_leads_with_the_diff_then_the_full_list_in_text():
+    out = render("readback", Role.PARENT, added_card(), lang="en")
+    head, *rest = out.text.split("\n")
+    assert head == "Added: 2 x Nandini Toned Milk (1 L). Now 4 items, total Rs 435."
+    assert "1 x Sunrise Atta, 5 kg: Rs 270" in out.text
+    assert "3 x Nandini Toned Milk, 1 L: Rs 165" in out.text
+    assert "Please check your order:" not in out.text
+
+
+def test_an_added_readback_in_kannada_uses_the_kannada_template():
+    out = render("readback", Role.PARENT, added_card(), lang="kn")
+    line = out.text.split("\n")[0]
+    assert line == T["kn"]["added_head"].format(
+        added="2 x Nandini Toned Milk (1 L)", count=T["kn"]["many_items"].format(n=4), total="ರೂ 435"
+    )
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_the_voice_note_of_an_added_readback_speaks_only_the_added_line(lang):
+    out = render("readback", Role.PARENT, added_card(), lang=lang)
+    assert out.spoken == out.text.split("\n")[0]
+    assert "Sunrise" not in out.spoken and ADDRESS not in out.spoken
+    assert "Total:" not in out.spoken
+
+
+def test_a_long_added_list_names_three_items_and_counts_the_rest():
+    names = ["Tea", "Sugar", "Salt", "Rice", "Dal"]
+    added = [{"name": n, "pack": "1 kg", "qty": 1} for n in names]
+    out = render("readback", Role.PARENT, added_card(added=added), lang="en")
+    assert out.text.split("\n")[0] == (
+        "Added: 1 x Tea (1 kg), 1 x Sugar (1 kg), 1 x Salt (1 kg), and 2 more."
+        " Now 4 items, total Rs 435."
+    )
+
+
+def test_an_added_name_is_cut_in_the_added_line_but_never_in_the_list():
+    long = "W" * 90
+    lines = [{**ADDED_LINES[0], "name": long}, ADDED_LINES[1]]
+    added = [{"name": long, "pack": "5 kg", "qty": 1}]
+    out = render("readback", Role.PARENT, added_card(lines=lines, added=added), lang="en")
+    assert long not in out.text.split("\n")[0]
+    assert f"1 x {long}, 5 kg" in out.text  # the full list is whole
+
+
+def test_when_the_added_line_does_not_fit_the_normal_head_and_full_list_are_sent(monkeypatch):
+    card = {k: v for k, v in added_card().items() if k != "added"}
+    plain = render("readback", Role.PARENT, card, lang="en")
+    monkeypatch.setattr(messages, "BODY_LIMIT", len(plain.text))  # room for the plain one only
+    out = render("readback", Role.PARENT, added_card(), lang="en")
+    assert out.text == plain.text
+    assert out.text.startswith("Please check your order:")
+    assert out.spoken is None
+
+
+@pytest.mark.parametrize("bad", [[], "milk", [{"name": "Milk", "pack": "1 L", "qty": 0}]])
+def test_a_bad_added_list_is_refused(bad):
+    with pytest.raises(ValueError):
+        render("readback", Role.PARENT, added_card(added=bad), lang="en")
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_every_add_refused_reason_has_fixed_text_that_fits_and_is_spoken(lang):
+    for why in messages.ADD_REFUSED:
+        out = render("add_refused", Role.PARENT, {"why": why, "cap_paise": 150000}, lang=lang)
+        assert out.buttons == () and out.speak is True and 0 < len(out.text) <= BODY_LIMIT
+        assert "{" not in out.text
+        assert ("Rs 1,500" in out.text or "ರೂ 1,500" in out.text) is why.startswith("over_cap")
+
+
+def test_add_refused_wording_in_english_and_a_bad_reason_is_refused():
+    assert (
+        render(
+            "add_refused", Role.PARENT, {"why": "over_cap_order", "cap_paise": 150000}, lang="en"
+        ).text
+        == "Adding that goes over the limit of Rs 1,500. Your order above is unchanged."
+    )
+    with pytest.raises(KeyError):
+        render("add_refused", Role.PARENT, {"why": "anything", "cap_paise": 1}, lang="en")
