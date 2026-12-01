@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from strata.types import RepoFacts, StrataConfig
 
 VALID_ARCHETYPES = ("ai-ml", "fintech", "web-app", "dev-tool")
@@ -28,6 +30,11 @@ PROBLEM_KEYWORDS: dict[str, tuple[str, ...]] = {
         "paise",
         "wallet",
         "escrow",
+        "payout",
+        "settlement",
+        "transaction",
+        "ledger",
+        "billing",
     ),
     "web-app": ("web", "dashboard", "frontend", "react", "html", "webhook", "browser", "ui"),
     "dev-tool": (
@@ -41,6 +48,10 @@ PROBLEM_KEYWORDS: dict[str, tuple[str, ...]] = {
         "developer tool",
     ),
 }
+
+
+def _has_word(text: str, keyword: str) -> bool:
+    return re.search(rf"\b{re.escape(keyword)}s?\b", text) is not None
 
 
 def detect_archetypes(
@@ -67,7 +78,9 @@ def detect_archetypes(
     }
 
     for arch, keywords in PROBLEM_KEYWORDS.items():
-        scores[arch] += sum(1.5 for kw in keywords if kw in lower_problem)
+        # Whole words only: a plain substring test counted "ui" in "build" and "ml" in "html",
+        # which made almost every project look like a web app (found on the fintech demo).
+        scores[arch] += sum(1.5 for kw in keywords if _has_word(lower_problem, kw))
 
     scores["ai-ml"] += facts.commit_profile.get("brainwave", 0) * 1.5
     scores["web-app"] += facts.commit_profile.get("polish", 0) * 1.5
