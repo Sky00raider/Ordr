@@ -23,7 +23,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 
 **Why MCP:** stores already publish MCP servers. Our MCP server sits in between and gives the AI five safe tools and no checkout. "It can shop, but it can't buy."
 
-**Flow:** voice note > item matching (ask if unclear) > cart built and read back > asker Confirm > approver's card (Approve and pay / Open in store / Reject) > re-check live cart at once > `checkout` > re-read order > UPI PIN (Pay / Don't pay) > receipt. No hold. Asker can Stop until the approver approves.
+**Flow:** voice note > item matching (ask if unclear) > cart built and read back > asker Confirm > approver's card (Approve and pay / Open in store / Reject) > re-check live cart at once > `checkout` > re-read order > UPI PIN (Pay / Don't pay) > receipt. No hold. Asker can Stop or Change until the approver approves. The approver can edit an open card by speech (PRD v1.5 s. 9E).
 
 ## Decisions (do not reopen)
 - WhatsApp is Ordr's only channel for people. Telegram is for testing and backup (Meta appeal pending, Vonage sandbox hoped for the final demo). Ordr web pages may only explain and link into the chat (home page) or show the demo (local judge screen, read-only, 127.0.0.1). No sign-in, forms, setup, approvals or payments on the web. The demo store app is the store's UI, not Ordr's, so it is allowed.
@@ -34,6 +34,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 - Hoped-for vendors: Swiggy Instamart, Zepto. Access is pending. ONDC is a roadmap line only (no shopping MCP). A second dummy store is last priority.
 - Groceries and essentials only. No prescription medicines.
 - Safe-phrase kept on the approver's messages. Two caps, fixed at setup: Rs 1,500 per order, Rs 6,000 per month (placeholders).
+- No emergency wallet or auto-pay: urgent flag, earlier reminder, backup approver instead. Sponsored items only as a labelled first tap choice for vague requests (PRD v1.5 s. 9E).
 - Dropped: Flatmate Gate. Roadmap: Razorpay, live vendors, cross-store checks.
 
 ## Rules the code must keep
