@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+import uuid
 
 import httpx
 import pytest
@@ -58,7 +59,7 @@ async def connect(actions, number=PARENT, mid=None) -> tuple[str, dict]:
     assert actions.ask(number, "agent_on") == {"ok": True, "code": "asked"}
     prompt = newest_prompt(actions.db, number)
     answer = await actions.act(
-        number, mid or f"wamid.{time.monotonic_ns()}", "new_key", prompt["prompt_id"]
+        number, mid or f"wamid.{uuid.uuid4().hex}", "new_key", prompt["prompt_id"]
     )
     assert answer["code"] == "key_made", answer
     found = KEY_RE.findall(answer["show_once"])
@@ -69,7 +70,7 @@ async def connect(actions, number=PARENT, mid=None) -> tuple[str, dict]:
 async def disconnect(actions, number=PARENT) -> dict:
     assert actions.ask(number, "agent_off")["code"] == "asked"
     prompt = newest_prompt(actions.db, number)
-    return await actions.act(number, f"wamid.{time.monotonic_ns()}", "end_key", prompt["prompt_id"])
+    return await actions.act(number, f"wamid.{uuid.uuid4().hex}", "end_key", prompt["prompt_id"])
 
 
 def outbox_kinds(db, number=None) -> list[str]:
