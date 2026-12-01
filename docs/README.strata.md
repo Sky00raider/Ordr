@@ -8,11 +8,11 @@
 - **Archetype:** fintech (python, javascript, css, html)
 
 **Recent verified changes:**
+- `whack`: update feature (`4667a7f`, 2026-12-01)
+- `scribble`: update README from repo facts & commits (`13696f7`, 2026-12-01)
 - `whack`: update feature (`567f81b`, 2026-12-01)
 - `whack`: update feature (`31aa079`, 2026-12-01)
 - `scribble`: update README from repo facts & commits (`202a74e`, 2026-12-01)
-- `whack`: add demo_step_230306 function (`2ef10f7`, 2026-12-01)
-- `scribble`: update README from repo facts & commits (`8ba19c1`, 2026-12-01)
 <!-- strata:section:overview:end -->
 
 <!-- strata:section:quickstart:start -->
@@ -76,55 +76,49 @@ Environment settings verified: `SERVER_KEY`, `INTERNAL_TOKEN`, `DB_PATH`, `POLIC
 <!-- strata:section:configuration:start -->
 ## Configuration
 
-Ordr loads settings from environment variables, typically managed via `.env` (seeded from `.env.example`), along with policy and catalogue configuration files (`policy.json`, `household.local.example.json`, and `catalogue.json`).
-
-### Environment Variables
-
-| Variable | Description & Context | Source |
-|---|---|---|
-| `SERVER_KEY` | Server authentication key | `.env.example` |
-| `INTERNAL_TOKEN` | Shared authentication token for internal service communications | `.env.example` |
-| `DB_PATH` | Path to the SQLite database file for the gate service | `.env.example` |
-| `POLICY_PATH` | Path to the active approval and spend policy configuration (`policy.json`) | `.env.example` |
-| `STORE_MCP_URL` | Endpoint URL for the upstream store MCP server | `.env.example` |
-| `STORE_APP_NAME` | Display name of the store application | `.env.example` |
-| `STORE_APP_PORT` | Listening port for the dummy store web service | `.env.example` |
-| `DELIVERY_STAGE_SECONDS` | Simulated delivery timeline transition duration in seconds | `.env.example` |
-| `CATALOGUE_PATH` | Path to product catalogue data (`catalogue.json`) | `.env.example` |
-| `SAFE_PHRASE` | Verification passphrase used for delivery authentication | `.env.example` |
-| `STORE_APP_URL` | Base URL for the mock store frontend | `.env.example` |
-| `AGENT_PORT` | Listening port for the gate agent interface | `.env.example` |
-| `AGENT_PUBLIC_URL` | Publicly resolvable address for gate agent webhooks | `.env.example` |
-| `HOME_PORT` | Listening port for the landing and status web service | `.env.example` |
-| `JUDGE_PORT` | Listening port for the evaluation/judge dashboard | `.env.example` |
-| `BOT_LINK` | Direct chat invite link for the configured bot interface | `.env.example` |
-| `GATE_URL` | Base endpoint URL for the Ordr gate API service | `.env.example` |
-| `CHANNEL` | Active messaging transport channel selection | `.env.example` |
-| `BOT_DB_PATH` | Path to the SQLite storage database used by the bot | `.env.example` |
-| `MCP_LOG_PATH` | Destination file path for detailed MCP execution logs | `.env.example` |
-| `TELEGRAM_BOT_TOKEN` | API access token for Telegram bot integration | `.env.example` |
-| `META_TOKEN` | Access token for the Meta WhatsApp Cloud API | `.env.example` |
-| `META_APP_SECRET` | Secret key for Meta webhook signature validation | `.env.example` |
-| `META_PHONE_ID` | Sender WhatsApp Business phone number identifier | `.env.example` |
-| `META_VERIFY_TOKEN` | Verification token challenge string for Meta webhooks | `.env.example` |
-| `VONAGE_API_KEY` | API key for Vonage messaging and voice integration | `.env.example` |
-| `VONAGE_API_SECRET` | Secret credential for Vonage API authentication | `.env.example` |
-| `VONAGE_SIGNATURE_SECRET` | HMAC signature secret for inbound Vonage callbacks | `.env.example` |
-| `VONAGE_FROM` | Originating phone number or virtual sender ID for Vonage | `.env.example` |
-| `BOT_PUBLIC_URL` | Public URL routing inbound callbacks to the bot runner | `.env.example` |
-| `LLM_PROVIDER` | Backend provider for language model tasks | `.env.example` |
-| `LLM_MODEL` | Specific LLM model identifier string | `.env.example` |
-| `GEMINI_API_KEY` | API credential for Google Gemini integration | `.env.example` |
-| `ANTHROPIC_API_KEY` | API credential for Anthropic Claude integration | `.env.example` |
-| `STT_PROVIDER` | Service provider for speech-to-text audio transcription | `.env.example` |
-| `TTS_PROVIDER` | Service provider for text-to-speech audio generation | `.env.example` |
-| `ELEVENLABS_API_KEY` | API credential for ElevenLabs voice synthesis | `.env.example` |
-
-### Configuration Files
-
-- **`policy.json`**: Defines household rules, per-order spend limits, and auto-approval constraints.
-- **`household.local.example.json`**: Template for mapping parent voice callers, designated approver contacts, and fixed delivery addresses.
-- **`catalogue.json`**: Local mock inventory for the dummy store MCP implementation.
+| Variable | Source |
+|---|---|
+| `SERVER_KEY` | `.env.example:5` |
+| `INTERNAL_TOKEN` | `.env.example:7` |
+| `DB_PATH` | `.env.example:8` |
+| `POLICY_PATH` | `.env.example:9` |
+| `STORE_MCP_URL` | `.env.example:10` |
+| `STORE_APP_NAME` | `.env.example:14` |
+| `STORE_APP_PORT` | `.env.example:15` |
+| `DELIVERY_STAGE_SECONDS` | `.env.example:18` |
+| `CATALOGUE_PATH` | `.env.example:20` |
+| `SAFE_PHRASE` | `.env.example:25` |
+| `STORE_APP_URL` | `.env.example:32` |
+| `AGENT_PORT` | `.env.example:36` |
+| `AGENT_PUBLIC_URL` | `.env.example:39` |
+| `HOME_PORT` | `.env.example:43` |
+| `JUDGE_PORT` | `.env.example:44` |
+| `BOT_LINK` | `.env.example:47` |
+| `GATE_URL` | `.env.example:51` |
+| `CHANNEL` | `.env.example:54` |
+| `BOT_DB_PATH` | `.env.example:55` |
+| `MCP_LOG_PATH` | `.env.example:57` |
+| `TELEGRAM_BOT_TOKEN` | `.env.example:61` |
+| `META_TOKEN` | `.env.example:64` |
+| `META_APP_SECRET` | `.env.example:65` |
+| `META_PHONE_ID` | `.env.example:66` |
+| `META_VERIFY_TOKEN` | `.env.example:68` |
+| `VONAGE_API_KEY` | `.env.example:72` |
+| `VONAGE_API_SECRET` | `.env.example:73` |
+| `VONAGE_SIGNATURE_SECRET` | `.env.example:75` |
+| `VONAGE_FROM` | `.env.example:77` |
+| `BOT_PUBLIC_URL` | `.env.example:80` |
+| `LLM_PROVIDER` | `.env.example:87` |
+| `LLM_MODEL` | `.env.example:88` |
+| `GEMINI_API_KEY` | `.env.example:89` |
+| `ANTHROPIC_API_KEY` | `.env.example:90` |
+| `STT_PROVIDER` | `.env.example:94` |
+| `TTS_PROVIDER` | `.env.example:95` |
+| `ELEVENLABS_API_KEY` | `.env.example:99` |
+| `ELEVENLABS_VOICE_EN` | `.env.example:100` |
+| `ELEVENLABS_VOICE_KN` | `.env.example:101` |
+| `STT_API_KEY` | `.env.example:103` |
+| `TTS_API_KEY` | `.env.example:104` |
 <!-- strata:section:configuration:end -->
 
 
