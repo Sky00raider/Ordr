@@ -11,6 +11,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 CHANNELS = ("meta", "telegram", "vonage", "console")
 SPEECH_PROVIDERS = ("elevenlabs", "sarvam")
+LLM_PROVIDERS = ("gemini", "claude")
+# The model used when LLM_MODEL is empty. Gemini is the main model, with no backup (PRD v1.5 11B)
+DEFAULT_MODELS = {"gemini": "gemini-4-hydrogen", "claude": "claude-opus-5-5"}
 MAX_NUMBER_DIGITS = 20
 
 
@@ -48,11 +51,11 @@ class BotSettings(BaseSettings):
     # also becomes a Mini App button under "Open in store" messages. A link only, never a press
     store_app_url: str = ""
 
-    anthropic_api_key: str = ""
-    llm_model: str = "claude-opus-5-5"
-    # Backup model, used only when the Claude call fails. Empty key: no backup
+    # The bot's model: gemini (default) or claude. Only that provider's key is needed. No backup
+    llm_provider: str = "gemini"
+    llm_model: str = ""  # empty: the provider's default in DEFAULT_MODELS
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    anthropic_api_key: str = ""
     # Speech: elevenlabs (default) or sarvam. If the chosen one has no key, the other is used.
     stt_provider: str = "elevenlabs"
     tts_provider: str = "elevenlabs"
@@ -71,19 +74,34 @@ def speech_provider(value: str, name: str) -> str:
     return clean
 
 
+def chosen_llm(settings: BotSettings) -> tuple[str, str]:
+    """(provider, model). Refuses an unknown provider, or a model of the other provider."""
+    provider = settings.llm_provider.strip().lower()
+    if provider not in LLM_PROVIDERS:
+        raise StartupError("LLM_PROVIDER must be gemini or claude")
+    model = settings.llm_model.strip() or DEFAULT_MODELS[provider]
+    if not model.startswith(f"{provider}-"):
+        raise StartupError(f"LLM_MODEL must be a {provider} model for LLM_PROVIDER={provider}")
+    return provider, model
+
+
+def _llm_key(settings: BotSettings) -> dict[str, str]:
+    """The chosen provider's key. None for an unknown provider: `chosen_llm` refuses that."""
+    provider = settings.llm_provider.strip().lower()
+    if provider == "gemini":
+        return {"GEMINI_API_KEY": settings.gemini_api_key}
+    if provider == "claude":
+        return {"ANTHROPIC_API_KEY": settings.anthropic_api_key}
+    return {}
+
+
 def _digits_only(value: str) -> bool:
     return value.isascii() and value.isdigit() and len(value) <= MAX_NUMBER_DIGITS
 
 
 def needed_keys(settings: BotSettings) -> dict[str, str]:
     """The keys the bot needs for its CHANNEL, name to value. Shared with `ordr.start`."""
-    needed = {
-        "INTERNAL_TOKEN": settings.internal_token,
-        "ANTHROPIC_API_KEY": settings.anthropic_api_key,
-        "LLM_MODEL": settings.llm_model,
-    }
-    if settings.gemini_api_key.strip():
-        needed["GEMINI_MODEL"] = settings.gemini_model
+    needed = {"INTERNAL_TOKEN": settings.internal_token, **_llm_key(settings)}
     if settings.channel == "meta":
         needed |= {
             "META_TOKEN": settings.meta_token,
@@ -112,6 +130,7 @@ def check_settings(settings: BotSettings) -> None:
         ("TTS_PROVIDER", settings.tts_provider),
     ):
         speech_provider(value, name)
+    chosen_llm(settings)
     empty = [name for name, value in needed_keys(settings).items() if not value.strip()]
     if empty:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")

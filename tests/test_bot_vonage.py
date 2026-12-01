@@ -632,7 +632,7 @@ def test_webhook_is_shut_in_vonage_mode_even_with_a_meta_secret_left_in_env():
 def full(**changes) -> BotSettings:
     values = {
         "internal_token": "i" * 32,
-        "anthropic_api_key": "k",
+        "gemini_api_key": "k",
         "channel": "vonage",
         "vonage_api_key": API_KEY,
         "vonage_api_secret": API_SECRET,

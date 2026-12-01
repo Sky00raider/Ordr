@@ -28,10 +28,10 @@ from ordr.start import (
 
 SERVER_KEY = "s" * 64
 TOKEN = "t" * 64
-ANTHROPIC = "sk-ant-secret-value"
+GEMINI = "gemini-secret-value"
 ELEVEN = "eleven-secret-value"
 SARVAM = "sarvam-secret-value"
-SECRETS = (SERVER_KEY, TOKEN, ANTHROPIC, ELEVEN, SARVAM, "meta-secret", "tg-secret")
+SECRETS = (SERVER_KEY, TOKEN, GEMINI, ELEVEN, SARVAM, "meta-secret", "tg-secret")
 
 
 # ----- fakes -------------------------------------------------------------------------------
@@ -130,7 +130,7 @@ def bot_settings(**over) -> BotSettings:
     values = {
         "channel": "console",
         "internal_token": TOKEN,
-        "anthropic_api_key": ANTHROPIC,
+        "gemini_api_key": GEMINI,
         "elevenlabs_api_key": ELEVEN,
         "elevenlabs_voice_en": "voice-en",
     }
@@ -176,7 +176,7 @@ def test_good_env_prints_ok_lines_and_never_a_value(tmp_path, catalogue):
     checks, plan = check_env(gate_settings(tmp_path), bot_settings(), extra_settings(catalogue))
     assert not [c for c in checks if c.blocks]
     text = lines(checks)
-    for name in ("SERVER_KEY", "INTERNAL_TOKEN", "SAFE_PHRASE", "ANTHROPIC_API_KEY"):
+    for name in ("SERVER_KEY", "INTERNAL_TOKEN", "SAFE_PHRASE", "GEMINI_API_KEY"):
         assert f"OK      {name}" in text
     for secret in SECRETS:
         assert secret not in text
@@ -190,7 +190,7 @@ def test_good_env_prints_ok_lines_and_never_a_value(tmp_path, catalogue):
         ("meta", "META_APP_SECRET", "meta_app_secret"),
         ("vonage", "VONAGE_FROM", "vonage_from"),
         ("telegram", "TELEGRAM_BOT_TOKEN", "telegram_bot_token"),
-        ("console", "ANTHROPIC_API_KEY", "anthropic_api_key"),
+        ("console", "GEMINI_API_KEY", "gemini_api_key"),
         ("console", "INTERNAL_TOKEN", "internal_token"),
     ],
 )
@@ -229,6 +229,28 @@ def test_unknown_channel_blocks(tmp_path, catalogue):
         gate_settings(tmp_path), bot_settings(channel="sms"), extra_settings(catalogue)
     )
     assert [c.name for c in checks if c.blocks] == ["CHANNEL"]
+
+
+def test_the_model_line_names_provider_and_model_only(tmp_path, catalogue):
+    checks, _ = check_env(gate_settings(tmp_path), bot_settings(), extra_settings(catalogue))
+    assert "OK      LLM_PROVIDER  (gemini, gemini-4-hydrogen)" in lines(checks)
+    assert "ANTHROPIC_API_KEY" not in lines(checks)
+
+
+@pytest.mark.parametrize(
+    ("over", "blocked"),
+    [
+        ({"llm_provider": "openai"}, ["LLM_PROVIDER"]),
+        ({"llm_model": "claude-opus-5-5"}, ["LLM_PROVIDER"]),
+        ({"llm_provider": "claude"}, ["ANTHROPIC_API_KEY"]),
+    ],
+    ids=["unknown_provider", "wrong_model", "claude_without_its_key"],
+)
+def test_a_bad_model_setting_blocks(tmp_path, catalogue, over, blocked):
+    checks, _ = check_env(gate_settings(tmp_path), bot_settings(**over), extra_settings(catalogue))
+    assert [c.name for c in checks if c.blocks] == blocked
+    for secret in SECRETS:
+        assert secret not in lines(checks)
 
 
 def test_gate_value_checks_still_run_before_any_start(tmp_path, catalogue):

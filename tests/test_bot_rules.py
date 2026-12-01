@@ -17,7 +17,7 @@ BOT_DIR = Path(__file__).resolve().parents[1] / "src" / "ordr" / "bot"
 def good(**changes) -> BotSettings:
     values = dict(
         internal_token="i" * 40,
-        anthropic_api_key="sk-test",
+        gemini_api_key="gem-test",
         channel="telegram",
         telegram_bot_token="123:abc",
         _env_file=None,
@@ -68,7 +68,7 @@ def test_valid_settings_start_for_each_channel():
 
 @pytest.mark.parametrize(
     "name",
-    ["internal_token", "anthropic_api_key", "telegram_bot_token"],
+    ["internal_token", "gemini_api_key", "telegram_bot_token"],
 )
 def test_telegram_refuses_to_start_when_a_needed_key_is_empty(name):
     with pytest.raises(StartupError) as info:
@@ -80,7 +80,7 @@ def test_telegram_refuses_to_start_when_a_needed_key_is_empty(name):
     "name",
     [
         "internal_token",
-        "anthropic_api_key",
+        "gemini_api_key",
         "meta_token",
         "meta_app_secret",
         "meta_phone_id",

@@ -79,9 +79,9 @@ def test_refused_start_writes_no_key(tmp_path, monkeypatch):
 
 
 def test_console_needs_no_provider_keys_but_still_the_gate_and_model():
-    check_settings(BotSettings(channel="console", internal_token="t", anthropic_api_key="a"))
+    check_settings(BotSettings(channel="console", internal_token="t", gemini_api_key="a"))
     with pytest.raises(StartupError, match="INTERNAL_TOKEN"):
-        check_settings(BotSettings(channel="console", internal_token="", anthropic_api_key="a"))
+        check_settings(BotSettings(channel="console", internal_token="", gemini_api_key="a"))
 
 
 def test_short_key_receives_nothing():

@@ -38,7 +38,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from ordr.bot import app as bot_app
 from ordr.bot import console as bot_console
-from ordr.bot.settings import CHANNELS, SPEECH_PROVIDERS, BotSettings
+from ordr.bot.settings import CHANNELS, SPEECH_PROVIDERS, BotSettings, chosen_llm
 from ordr.bot.settings import StartupError as BotStartupError
 from ordr.bot.settings import check_settings as check_bot
 from ordr.bot.settings import needed_keys as bot_keys
@@ -149,6 +149,11 @@ def check_env(
         checks.append(Check(False, "CHANNEL", "must be " + ", ".join(CHANNELS)))
     else:
         checks.append(Check(True, "CHANNEL", channel))
+    try:
+        provider, model = chosen_llm(bot)  # names and model IDs only, never a key
+        checks.append(Check(True, "LLM_PROVIDER", f"{provider}, {model}"))
+    except BotStartupError as exc:
+        checks.append(Check(False, "LLM_PROVIDER", str(exc)))
     needed = gate_app.needed_keys(settings) | (bot_keys(bot) if channel in CHANNELS else {})
     checks += [Check(bool(value.strip()), name) for name, value in needed.items()]
 
