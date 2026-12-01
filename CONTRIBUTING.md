@@ -136,7 +136,7 @@ The webhook checks `X-Hub-Signature-256` on the raw body before reading it and a
 
 ### WhatsApp (Vonage Messages Sandbox)
 
-Built and tested with mocked HTTP only. Not yet run live with the full order flow.
+Live test on 1 Dec, through the ngrok static domain: a typed "language" reached the bot with a valid JWT, the language buttons arrived on the phone, and the tap set the language. Voice notes and the full order flow are not yet tested live. If every send gets 401, the API key or secret in `.env` is wrong: check them against the dashboard (Vonage's account balance call answers 401 too).
 
 1. In the Vonage dashboard, open the Messages API Sandbox and the WhatsApp tab. Copy the sandbox number into `VONAGE_FROM` (digits only, no `+`).
 2. **Join step:** from each demo phone (parent and kid), send the join phrase shown on that page to the sandbox number. A phone that has not joined gets a 403 on every send. Both phones must join.
