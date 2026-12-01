@@ -1,6 +1,6 @@
 # Ordr PRD v1.5: changes from v1.4.2
 
-**Date:** 29 Nov 2026. **Base:** `Ordr-PRD-v1.4.md` (v1.4.2). Where this file and v1.4.2 differ, this file wins. Where it is silent, v1.4.2 stands. Plan and prompts: `docs/plan-phase1.md`.
+**Date:** 29 Nov 2026, updated 1 Dec 2026. **Base:** `Ordr-PRD-v1.4.md` (v1.4.2). Where this file and v1.4.2 differ, this file wins. Where it is silent, v1.4.2 stands. Plan and prompts: `docs/plan-phase1.md`.
 
 ## 1. Summary
 - Generic roles: **asker** and **approver**, not only parent and kid.
@@ -9,6 +9,7 @@
 - Full English and Kannada for both roles. The approver is no longer English only.
 - A demo store app shows the cart and orders. It is the store, not Ordr, so "WhatsApp only" still holds for Ordr.
 - Phase 2 (after Phase 1 is done): any MCP agent, such as Claude, can connect to Ordr. It still cannot buy.
+- Speech: ElevenLabs is the default provider for speech-to-text and text-to-speech (event sponsor, credits). Sarvam stays as the fallback (section 5).
 
 ## 2. Roles and members
 - **Asker:** the person who wants things. Elder parent, cook or house help, anyone who cannot or should not pay. Talks to the bot by voice or text. Taps Confirm or Stop.
@@ -30,11 +31,11 @@
 ## 3. Joining over WhatsApp (P2)
 WhatsApp only lets us start a chat if the person messaged us in the last 24 h (no templates in the demo). So:
 1. The approver sends **"add"** and Ordr says how to share a contact card. The card gives the person's id: Meta's `wa_id`, or Telegram's `user_id`. The phone number typed in the card is never used. No id (not on WhatsApp, or not a Telegram user): Ordr asks the approver to have them message Ordr first and share the card again.
-2. The card opens an `add` prompt for the approver (15 min), after checking the number is in no household and there is room. The approver's next text is taken as the label: cleaned, 1 to 40 characters, unique in the household. A bad or taken label is refused and the prompt stays open. Text with no open add prompt is never read as a name. Only then is the member written, as `invited`.
+2. The card opens an `add` prompt for the approver (15 min), after checking the number is in no household and there is room. The approver's next text is taken as the label: cleaned, 1 to 40 characters, unique in the household. A bad or taken label is refused and the prompt stays open. Text with 7 or more digits is never a label (it would show on every card); a typed phone number with no add prompt open gets "share their contact card". "cancel", "stop", "no", "ನಿಲ್ಲಿಸಿ", "ಬೇಡ" or "ರದ್ದು" closes the add prompt. Text with no open add prompt is never read as a name. Only then is the member written, as `invited`.
 3. Ordr replies: "Ask {label} to send hi to Ordr within 24 hours." (Voice note too if the approver has voice on.)
 4. When that number sends anything, Ordr sends an invite (both languages) with "✅ Join / ಸೇರಿ" / "❌ No / ಬೇಡ". Never the model. The invite is a `join` prompt (section 5, "Presses"). The press counts only from the invited number, on the newest invite, within 24 h of the add.
 5. Join moves them to active in the same step as using the prompt. Then "English" / "ಕನ್ನಡ" buttons, then "🔊 Voice on" / "📝 Text only". No: removed. Not accepted in 24 h: expired, and the approver is told.
-6. The approver gets "{label} joined."
+6. The approver gets "{label} joined." The asker's last setup message says how to place a first order and names the approver ("Step 1 of 2" / "Step 2 of 2" on the setup questions).
 7. The approver sends **"remove"** and gets a `remove` prompt: every invited or active asker, numbered, one button each (three per message). The tap does the removal. Removing an asker and stopping their open order are one step, with the normal Stop messages. A removed asker's order that was already approved is blocked at the final check, with zero checkout calls. No name is ever matched from free text.
 
 No asker ever has to type a code.
@@ -49,10 +50,12 @@ No asker ever has to type a code.
 - Kannada wording is checked by a native speaker before the demo (P3, Farzin).
 
 ## 5. Voice first (P0 to P2)
+**Speech provider.** ElevenLabs by default: Scribe for speech-to-text, an ElevenLabs model that supports Kannada for text-to-speech, one chosen voice per language (`ELEVENLABS_VOICE_EN`, `ELEVENLABS_VOICE_KN`). Sarvam is the fallback. Each direction has its own switch (`STT_PROVIDER`, `TTS_PROVIDER`: `elevenlabs` or `sarvam`). If the chosen provider has no key and the other has one, the other is used and one log line says so. Neither key: voice is off and Ordr works by text. Audio is converted to OGG Opus before sending as a WhatsApp voice note. Providers' published accuracy figures are not ours; we quote only what we measure on our own notes.
+
 **Voice in (P0).** A voice note goes to speech-to-text, then the audio file is deleted. Ordr replies "I heard: {transcript}" (code-written frame, transcript as heard), then the model works on the text. A wrong transcript is visible before anything is matched. Limit: 60 s per note. Longer notes get "Please send shorter voice notes".
 
 **Voice out (P1, P2).** For a member with voice on, each message Ordr sends also comes as a voice note of the same text, in their language. P1: read-back and clarifying questions. P2: every status, receipt and error.
-- The voice note is text-to-speech of the text already written. Code writes everything except clarifying questions (rule 3 unchanged).
+- The voice note is text-to-speech of the text already written, with emoji removed and capped at 1,500 characters. Code writes everything except clarifying questions (rule 3 unchanged).
 - Prices and item names are read from store data, as in the text.
 
 **Buttons that work without reading (P1).**
@@ -95,8 +98,8 @@ The approver has one store cart. Only one order can be in it.
 ## 8. Reminder (P3)
 If the approver has not acted within a new policy key `approver_reminder_minutes` (demo: 10), one reminder goes to the approver and the asker hears "Still waiting for {approver label}." There is never a second reminder and never an automatic approval.
 
-## 9. Demo store app (P0, Joel)
-- Web pages served by the dummy store: search, cart, orders and order status. It refreshes by itself (polling about every second).
+## 9. Demo store app (P0, Joel, built)
+- Web pages served by the dummy store on port 8004: search (`/`), cart (`/cart`), orders (`/orders`) and order status (`/orders/{id}`). Working name "Demo Mart". Catalogue: 42 made-up items in `catalogue.json`. It refreshes by itself (polling about every second).
 - It shows the approver's store account, the same cart the MCP tools fill. Anyone using it can add or remove items: that is the live tamper test.
 - "Open in store" (N8, P2) links the approver to this app's cart page.
 - Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."
@@ -128,7 +131,9 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
 ## 12. Open
-- Store app name (team).
-- Speech-to-text and text-to-speech provider for Kannada: Sarvam first, test on real notes (Arya). Sarvam's simple REST call has a 30 s limit, so longer notes need its batch call or splitting.
-- Does Sarvam's audio play as a WhatsApp voice note, or does it need converting to OGG Opus (Arya).
+- Store app name (team). Working name "Demo Mart".
+- ElevenLabs on real Kannada notes: test Scribe and the Kannada voice on Farzin's voice notes, compare with Sarvam, keep the better one per direction (Arya). Which ElevenLabs text-to-speech model supports Kannada: confirm in their API docs.
+- ElevenLabs challenge at the event: rules not yet read. Check what it judges before shaping the demo around it.
+- Does the provider's audio play as a WhatsApp voice note after OGG Opus conversion (test on a phone).
+- If Sarvam is used: its simple REST call has a 30 s limit, so longer notes need its batch call or splitting.
 - Do Kannada button labels with emoji fit in 20 characters (Niranjan, Farzin).

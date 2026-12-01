@@ -2,7 +2,7 @@
 
 Full spec: `docs/Ordr-PRD-v1.4.md` (v1.4.2) plus `docs/PRD-v1.5-changes.md`, which wins where they differ. Plan and per-person prompts: `docs/plan-phase1.md`. If this file and the PRD differ, follow the PRD and flag it.
 
-**Phase:** selected for the offline finals. Phase 1: finish the original idea (voice first, English and Kannada, many askers, store app). Phase 2 after that: any MCP agent can connect. Stack: Python 3.11+, FastMCP, FastAPI, SQLite. Store, gate, checks, typed-order bot (Telegram, Meta) are built with tests. Setup: `CONTRIBUTING.md`.
+**Phase:** selected for the offline finals. Phase 1: finish the original idea (voice first, English and Kannada, many askers, store app). Phase 2 after that: any MCP agent can connect. Stack: Python 3.11+, FastMCP, FastAPI, SQLite. Built with tests: store, gate, checks, bot (Meta, Telegram, console), store app, voice in and out, tap choices, queue, item memory, Phase 2 agent keys. Setup: `CONTRIBUTING.md`.
 
 ## Team and style
 - Niranjan and Joel (Claude Code), Arya (Antigravity Pro), Farzin (no coding). CSE AI&ML, 3rd year, MSRIT Bangalore.
@@ -60,7 +60,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 
 ## Known unknowns (full list: PRD section 12)
 - WhatsApp provider: 90 min total: Meta's test number, then Twilio sandbox, then Telegram (and say so). Max 3 buttons, 20 characters each. Without a template, the person must have messaged in the last 24 h, so both phones send "hi" first.
-- Kannada speech-to-text and text-to-speech: Sarvam first, not yet tested on real notes. Does its audio play as a WhatsApp voice note.
+- Kannada speech-to-text and text-to-speech: ElevenLabs by default (sponsor), Sarvam fallback. Neither tested on real notes yet. Does the audio play as a WhatsApp voice note after OGG Opus conversion.
 - Whether an MCP-filled cart shows in the Swiggy app. "Open in store" depends on it.
 - Team name.
 - Store app name. Ask families for voice notes (at least 20, with consent).

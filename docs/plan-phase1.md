@@ -158,6 +158,8 @@ Niranjan reviews.
 
 ### Notes for Arya: changes already made in your folder
 
+**ElevenLabs (1 Dec):** ElevenLabs is now the default speech provider for both directions (sponsor, credits); Sarvam is the fallback. Niranjan adds `ElevenLabsTts`, a Scribe transcriber and `STT_PROVIDER`/`TTS_PROVIDER` switches (PRD v1.5 section 5). Your job after it lands: run Farzin's voice notes through both providers, note accuracy and time per note, and check the voice note plays on a phone.
+
 **Open in store (#34):** no bot change needed. Please check that the store link in `handoff_ready` can be tapped on Meta and on Telegram (not tested yet).
 
 **Console channel (#39):** new dev-only `CHANNEL=console` (port 8006, loopback only, signed). New files `src/ordr/bot/console.py` and `src/ordr/bot/phone.py`; small edits to `settings.py` (new channel) and `__main__.py` (runs it). Expect a small conflict there in #30. Use it to test voice out without WhatsApp: `/voice <file>` sends a voice note.
