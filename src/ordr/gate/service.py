@@ -24,15 +24,24 @@ Rules kept here (CLAUDE.md 1, 4, 5, 6, 7, 8):
   now", releases pause (`gdb.RELEASE_PAUSE`) unless the store cart is seen empty.
 - Add item (PRD v1.5 s. 5): the asker's own tap on "Add item" opens a 10 minute add window for
   their PREPARED mandate (an unused `add` prompt for that asker, written by `Actions`). While it
-  is open, `prepare_order` takes only the NEW items: the gate adds them to the old mandate's
-  lines itself (same sku_id and spin_id: quantities add), so the model cannot drop or change an
-  old line. New items must come from a search in the last 15 minutes (rule 5). The old lines
-  were checked when that mandate was made and are held by the gate (never typed by the model),
-  so they are not searched again; the store's own cart read-back after the fill still checks
-  stock and price for all of them (`compare_cart`). Everything after that is the normal path:
-  the asker's own draft is replaced, new mandate_id, caps, read-back. The window is used (closed)
-  in the same transaction as the replace. Only for the asker's own bot, never an agent's key,
-  and never for a reorder.
+  is open, `prepare_order` takes only the NEW items: an item already on the old list (same
+  sku_id and spin_id) is ignored and keeps its old quantity, and the gate adds the rest to the
+  old mandate's lines itself, so the model cannot drop or change an old line. A quantity is
+  changed by plain speech (a normal replace), not by Add item. If nothing new is left, the
+  gate says so (`add_refused`) and changes nothing. New items must come from a search in the
+  last 15 minutes (rule 5). The old lines were checked when that mandate was made and are held
+  by the gate (never typed by the model), so they are not searched again; the store's own cart
+  read-back after the fill still checks stock and price for all of them (`compare_cart`).
+  The old read-back stays valid until the new one exists: while the store cart is still exactly
+  the old mandate's (its hash, so it is Ordr's own: rule 7), the merged list is tried in the
+  store cart first (`_try_add`) and the caps, stock and size checks run on what the store reads
+  back. If any fails, the old lines are written back, the cart is read again and must hash the
+  same as the old mandate (rule 8 stays the final word at Approve), and the asker gets a fixed
+  `add_refused` message. The old mandate stays PREPARED, its buttons work and the window stays
+  open. If the old lines cannot be put back and verified, the old mandate is aborted and the
+  asker told (never left half-valid). Only after the try works is the asker's draft replaced:
+  new mandate_id, read-back. The window is used (closed) in the same transaction as the
+  replace. Only for the asker's own bot, never an agent's key, and never for a reorder.
 - Reorder (PRD v1.5 s. 7): "same as last time" takes this asker's newest PAID order and
   searches each item again, like a release (rule 5, never a swap). Only when every item is back,
   in stock, does it run the normal prepare_order. Otherwise nothing is ordered and the model
@@ -263,11 +272,27 @@ class Gate:
         async with self.account_lock(account):
             gdb.expire_due(self.db, self.clock())
             await self._end_pause_if_empty(household)
-            mandate_id, held = self._reserve(household, caller, request, merge_add=merge_add)
+            plan = None
+            if merge_add and caller.via != VIA_AGENT:
+                plan = add_plan(
+                    self.db.conn(), household["id"], caller.member_id, request, self.clock()
+                )
+            wrote = False  # the store cart now holds the merged list, written by `_try_add`
+            if plan is not None:
+                if not plan.fresh:
+                    self._refuse_add(household, caller, "already_on_order")
+                self._check_search(household, plan.fresh)
+                wrote = await self._try_add(household, caller, plan)
+            try:
+                mandate_id, held = self._reserve(household, caller, request, plan=plan)
+            except BaseException:
+                if wrote:  # the old read-back must stay exactly as it was
+                    await self._put_back(household, caller, plan)
+                raise
             if not held:
                 try:
-                    live = await self.store.get_cart()
-                    if not self._is_ours(account, live):
+                    live = None if wrote else await self.store.get_cart()
+                    if not wrote and not self._is_ours(account, live):
                         self._ask_kid(household, caller.member_id, mandate_id, live)
                         return {"mandate_id": mandate_id, "status": "waiting_for_kid"}
                 except StoreUnavailable as exc:
@@ -287,7 +312,7 @@ class Gate:
         caller: Caller,
         request: list[dict],
         *,
-        merge_add: bool = True,
+        plan: "AddPlan | None" = None,
     ) -> tuple[str, bool]:
         """Check item IDs, replace the caller's own open draft, reserve the row. One transaction.
 
@@ -296,29 +321,23 @@ class Gate:
         an unreviewed NEEDS_REVIEW (`needs_review`), the caller's own order past PREPARED or
         already held (`order_already_open`), MAX_HELD held (`queue_full`).
 
-        With an open add window (see the module note) `request` holds only the new items: they
-        are checked against the search cache, then merged into the old mandate's lines, and the
-        window is used, all in this one transaction.
+        With an add `plan` (see the module note) the new items are checked against the search
+        cache, the plan is checked again against the open window, the old mandate's lines are
+        merged with them, and the window is used, all in this one transaction.
         """
         now = self.clock()
-        cutoff = gdb.iso(now - timedelta(minutes=self.policy.search_result_ttl_minutes))
+        added: list[dict] | None = None
         with self.db.tx() as conn:
-            for item in request:
-                seen = conn.execute(
-                    "SELECT 1 FROM search_results WHERE household_id = ? AND sku_id = ? "
-                    "AND spin_id = ? AND seen_at >= ?",
-                    (household["id"], item["sku_id"], item["spin_id"], cutoff),
-                ).fetchone()
-                if seen is None:
-                    raise GateError("item_not_from_search", f"{item['sku_id']}/{item['spin_id']}")
-            added: list[dict] | None = None
-            if merge_add and caller.via != VIA_AGENT:
-                old = add_window_order(conn, household["id"], caller.member_id, now)
+            if plan is not None:
+                again = add_plan(conn, household["id"], caller.member_id, request, now)
+                if again is None or again.old["id"] != plan.old["id"] or again.fresh != plan.fresh:
+                    raise GateError("not_found", "add window changed")
                 # `use_text_prompt` is the one atomic use: only if it counts is the window open.
-                if old is not None and gdb.use_text_prompt(
-                    conn, caller.member_id, PromptKind.ADD, now
-                ):
-                    request, added = _add_to(json.loads(old["request_json"])["items"], request)
+                if gdb.use_text_prompt(conn, caller.member_id, PromptKind.ADD, now) is None:
+                    raise GateError("not_found", "add window closed")
+                request, added = again.merged, again.added
+            else:
+                _search_check(conn, household["id"], request, now, self.policy)
             blocking = conn.execute(
                 f"SELECT id, household_id, asker_id, state, reviewed_at FROM mandates "  # noqa: S608
                 f"WHERE store_account = ? AND (state IN ({_marks(list(gdb.OPEN_STATES))}) "
@@ -387,6 +406,108 @@ class Gate:
                     OutboxMsg(Role.PARENT, "held", {"mandate_id": mandate_id}),
                 )
             return mandate_id, held
+
+    def _check_search(self, household: sqlite3.Row, items: Sequence[Mapping[str, Any]]) -> None:
+        """Rule 5: every item came from this household's search in the last 15 minutes."""
+        _search_check(self.db.conn(), household["id"], items, self.clock(), self.policy)
+
+    def _refuse_add(
+        self, household: sqlite3.Row, caller: Caller, why: str, cap_paise: int | None = None
+    ) -> None:
+        """Tell the asker, in fixed words, that the add changed nothing, and refuse. The gate
+        speaks, so the bot says nothing more (`add_refused`). Own transaction: kept even though
+        the tool call fails."""
+        with self.db.tx() as conn:
+            gdb.enqueue_to(
+                conn,
+                caller.member_id,
+                "add_refused",
+                {"why": why, **({"cap_paise": cap_paise} if cap_paise is not None else {})},
+            )
+            append_audit(
+                conn,
+                household["id"],
+                None,
+                "add_refused",
+                {"why": why, "by": caller.member_id},
+                self.clock(),
+            )
+        raise GateError("add_refused", why)
+
+    async def _try_add(self, household: sqlite3.Row, caller: Caller, plan: "AddPlan") -> bool:
+        """Try the merged list in the store cart while the old read-back is still the order.
+
+        True: the cart holds the merged list and it passed the caps, stock and size checks (the
+        normal path then makes the new mandate). False: the live cart is not exactly the old
+        mandate's (someone changed it: rule 7), so nothing is written and the normal path
+        decides. Any failure: the old lines are put back and checked, and the asker is told
+        (`add_refused`), or, if that cannot be done, the old order is ended and they are told.
+        """
+        old = plan.old
+        try:
+            live = await self.store.get_cart()
+        except StoreUnavailable:
+            self._refuse_add(household, caller, "other")
+        if cart_hash(live, store=self.store.store_id) != old["cart_hash"]:
+            return False
+        why, cap = "other", None
+        try:
+            await self.store.update_cart(
+                household["address_id"],
+                [(i["sku_id"], i["spin_id"], i["qty"]) for i in plan.merged],
+            )
+            cart = await self.store.get_cart()
+            problem = compare_cart(plan.merged, cart, household)
+            if problem == "below_minimum":
+                raise GateError("below_minimum", problem)
+            if problem:
+                raise GateError("not_available", problem)
+            self._check_caps(old, cart, self.clock())
+            return True
+        except GateError as exc:
+            if exc.code == "over_cap":
+                monthly = exc.reason == "per_month"
+                why = "over_cap_month" if monthly else "over_cap_order"
+                cap = self.policy.monthly_cap_paise if monthly else self.policy.per_order_cap_paise
+        except StoreUnavailable:
+            pass
+        except BaseException:
+            await self._put_back(household, caller, plan)
+            raise
+        if not await self._put_back(household, caller, plan):
+            raise GateError("store_error", "could not put the old order back")
+        self._refuse_add(household, caller, why, cap)
+        return False  # unreachable: _refuse_add raises
+
+    async def _put_back(self, household: sqlite3.Row, caller: Caller, plan: "AddPlan") -> bool:
+        """Write the old mandate's lines back and check the cart hashes as the old mandate did.
+        If that cannot be shown, the old order is ended (never left looking valid) and the asker
+        told. Returns True if the old order is intact."""
+        old = plan.old
+        try:
+            await self.store.update_cart(
+                household["address_id"],
+                [(i["sku_id"], i["spin_id"], i["qty"]) for i in plan.old_items],
+            )
+            live = await self.store.get_cart()
+            if cart_hash(live, store=self.store.store_id) == old["cart_hash"]:
+                with self.db.tx() as conn:
+                    append_audit(conn, household["id"], old["id"], "add_undone", {}, self.clock())
+                return True
+        except Exception as exc:  # the store may be down: the same answer as a cart that differs
+            log.error("old cart not put back: %s", type(exc).__name__)
+        with self.db.tx() as conn:
+            transition(
+                conn,
+                old["id"],
+                State.PREPARED,
+                State.ABORTED,
+                event="add_undo_failed",
+                set_fields={"reason": "old cart could not be restored"},
+                outbox=[OutboxMsg(Role.PARENT, "order_failed", {"code": "store_error"})],
+                now=self.clock(),
+            )
+        return False
 
     def _is_ours(self, store_account: str, live: Cart) -> bool:
         """An empty cart, or one whose hash is the latest Ordr cart for this account.
@@ -481,11 +602,9 @@ class Gate:
             out["one_tap"] = True
         return out
 
-    def _prepare(
-        self, row: sqlite3.Row, household: sqlite3.Row, request: list[dict], cart: Cart
-    ) -> None:
-        """Caps, duplicate check, then WAITING_FOR_CART to PREPARED with the read-back queued."""
-        now = self.clock()
+    def _check_caps(self, row: sqlite3.Row, cart: Cart, now: datetime) -> int:
+        """The caps and the size check on a cart the store read back. Returns the price ceiling.
+        Writes nothing. Raises over_cap (reason per_order or per_month) or order_too_large."""
         # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
         # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
         if cart.total_paise > self.policy.per_order_cap_paise:
@@ -511,13 +630,21 @@ class Gate:
             )
         except (MessageTooLong, ValueError) as exc:
             raise GateError("order_too_large", type(exc).__name__) from exc
-        digest = cart_hash(cart, store=self.store.store_id)
         with self.db.tx() as conn:
             left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
-            if cart.total_paise > left:
-                raise GateError("over_cap", "per_month")
-            # Only ever lowers the ceiling, so the cards checked above still fit.
-            max_total = min(max_total, left)
+        if cart.total_paise > left:
+            raise GateError("over_cap", "per_month")
+        # Only ever lowers the ceiling, so the cards checked above still fit.
+        return min(max_total, left)
+
+    def _prepare(
+        self, row: sqlite3.Row, household: sqlite3.Row, request: list[dict], cart: Cart
+    ) -> None:
+        """Caps, duplicate check, then WAITING_FOR_CART to PREPARED with the read-back queued."""
+        now = self.clock()
+        max_total = self._check_caps(row, cart, now)
+        digest = cart_hash(cart, store=self.store.store_id)
+        with self.db.tx() as conn:
             duplicate = self._is_duplicate(conn, row["store_account"], digest, now)
             cart_json = canonical_json(
                 {
@@ -1195,19 +1322,60 @@ def add_window_order(
     return row
 
 
-def _add_to(
-    old: Sequence[Mapping[str, Any]], new: Sequence[Mapping[str, Any]]
-) -> tuple[list[dict], list[dict]]:
-    """Old lines plus new items, quantities added per (sku_id, spin_id). Also the gate's own
-    diff: what the new list has over the old one, as [{sku_id, spin_id, qty}]."""
-    merged = _merge_request([*old, *new])
-    before = {(i["sku_id"], i["spin_id"]): i["qty"] for i in old}
-    diff = []
-    for i in merged:
-        more = i["qty"] - before.get((i["sku_id"], i["spin_id"]), 0)
-        if more > 0:
-            diff.append({"sku_id": i["sku_id"], "spin_id": i["spin_id"], "qty": more})
-    return merged, diff
+@dataclass(frozen=True)
+class AddPlan:
+    """What an Add item call would do: the old PREPARED mandate, its lines, the NEW items only
+    (`fresh`: not already on the old list), the merged list and the gate's own diff."""
+
+    old: sqlite3.Row
+    old_items: list[dict]
+    fresh: list[dict]
+    merged: list[dict]
+    added: list[dict]
+
+
+def add_plan(
+    conn: sqlite3.Connection,
+    household_id: str,
+    member_id: str,
+    request: Sequence[Mapping[str, Any]],
+    now: datetime,
+) -> AddPlan | None:
+    """The plan for this asker's open add window, or None if there is none. Reads only.
+
+    An item already on the old list (same sku_id and spin_id) is ignored and keeps its old
+    quantity: a quantity is changed by plain speech, not by Add item. `fresh` is empty if
+    nothing new is left."""
+    old = add_window_order(conn, household_id, member_id, now)
+    if old is None:
+        return None
+    old_items = json.loads(old["request_json"])["items"]
+    have = {(i["sku_id"], i["spin_id"]) for i in old_items}
+    fresh = [dict(i) for i in request if (i["sku_id"], i["spin_id"]) not in have]
+    if not fresh:
+        return AddPlan(old, old_items, [], old_items, [])
+    merged = _merge_request([*old_items, *fresh])
+    added = [{"sku_id": i["sku_id"], "spin_id": i["spin_id"], "qty": i["qty"]} for i in fresh]
+    return AddPlan(old, old_items, fresh, merged, added)
+
+
+def _search_check(
+    conn: sqlite3.Connection,
+    household_id: str,
+    items: Sequence[Mapping[str, Any]],
+    now: datetime,
+    policy: Policy,
+) -> None:
+    """Rule 5: each item was in a search by this household in the last few minutes."""
+    cutoff = gdb.iso(now - timedelta(minutes=policy.search_result_ttl_minutes))
+    for item in items:
+        seen = conn.execute(
+            "SELECT 1 FROM search_results WHERE household_id = ? AND sku_id = ? "
+            "AND spin_id = ? AND seen_at >= ?",
+            (household_id, item["sku_id"], item["spin_id"], cutoff),
+        ).fetchone()
+        if seen is None:
+            raise GateError("item_not_from_search", f"{item['sku_id']}/{item['spin_id']}")
 
 
 def _added_lines(added: Any, cart: Cart) -> list[dict]:

@@ -139,9 +139,10 @@ item that stays, as it is in the note, plus the change. It replaces the old orde
 for anything new or different. If can_change is false, do not call prepare_order for it.
 - If the Ordr note has adding: true, the parent just tapped Add item. Their message is only \
 what to ADD. Call prepare_order with ONLY the new items (search first, as usual). Ordr adds \
-them to the items in the note itself, so never repeat an item from the note, unless the \
-parent asks for more of it. If the message is not about adding items, do not call \
-prepare_order.
+them to the items in the note itself. Items already on the list are ignored, so never repeat \
+one from the note. To change a quantity of an item on the list, the parent says so and you \
+call prepare_order with the complete new list, as usual. If the message is not about adding \
+items, do not call prepare_order.
 - A message may start with an Ordr note same_as_last_time: the parent's last paid order, \
 searched again by Ordr just now. Items in found are in the store now: use their sku_id, spin_id \
 and qty exactly as given, unless the parent's message changes them. Items in missing are not in \
@@ -422,6 +423,9 @@ class Llm:
                         # conversation stays, so the asker can still change this order.
                         conv.mandate_id = prepared
                         conv.question_rounds = 0
+                        return _Outcome(None, messages)
+                    if failure == "add_refused":
+                        # The gate already told the asker, in fixed words, that nothing changed.
                         return _Outcome(None, messages)
                     if failure is not None:
                         return _Outcome(texts.prepare_failed(failure, lang), messages)

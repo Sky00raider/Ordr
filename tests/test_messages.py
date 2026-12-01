@@ -85,6 +85,7 @@ def payload(kind: str, **more) -> dict:
         "handoff_cancelled": {"mandate_id": "m1"},
         "handoff_failed": {"mandate_id": "m1"},
         "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
+        "add_refused": {"why": "over_cap_order", "cap_paise": 150000},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 
@@ -164,6 +165,7 @@ def failed_codes_in_code() -> set[str]:
     for fn in ast.walk(service):
         if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and fn.name in (
             "_prepare",
+            "_check_caps",
             "_fill",
             "fill_cart",
         ):
@@ -732,3 +734,23 @@ def test_when_the_added_line_does_not_fit_the_normal_head_and_full_list_are_sent
 def test_a_bad_added_list_is_refused(bad):
     with pytest.raises(ValueError):
         render("readback", Role.PARENT, added_card(added=bad), lang="en")
+
+
+@pytest.mark.parametrize("lang", ["en", "kn"])
+def test_every_add_refused_reason_has_fixed_text_that_fits_and_is_spoken(lang):
+    for why in messages.ADD_REFUSED:
+        out = render("add_refused", Role.PARENT, {"why": why, "cap_paise": 150000}, lang=lang)
+        assert out.buttons == () and out.speak is True and 0 < len(out.text) <= BODY_LIMIT
+        assert "{" not in out.text
+        assert ("Rs 1,500" in out.text or "ರೂ 1,500" in out.text) is why.startswith("over_cap")
+
+
+def test_add_refused_wording_in_english_and_a_bad_reason_is_refused():
+    assert (
+        render(
+            "add_refused", Role.PARENT, {"why": "over_cap_order", "cap_paise": 150000}, lang="en"
+        ).text
+        == "Adding that goes over the limit of Rs 1,500. Your order above is unchanged."
+    )
+    with pytest.raises(KeyError):
+        render("add_refused", Role.PARENT, {"why": "anything", "cap_paise": 1}, lang="en")

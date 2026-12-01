@@ -104,6 +104,13 @@ T: dict[str, dict[str, str]] = {
         "added_head": "Added: {added}. Now {count}, total {total}.",
         "added_more": "and {n} more",
         "add_items": "Say or type what to add. The items above stay.",
+        # An Add item that changed nothing: the order above is as it was, and its buttons work.
+        "add_refused_already": "Those items are already on your order. Nothing changed.",
+        "add_refused_cap_order": "Adding that goes over the limit of {cap}. Your order above is "
+        "unchanged.",
+        "add_refused_cap_month": "Adding that goes over this month's limit of {cap}. Your order "
+        "above is unchanged.",
+        "add_refused_other": "I could not add that. Your order above is unchanged.",
         "total_parent": "Total: {total}. It can go up to {max} if fees change.",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
@@ -284,6 +291,10 @@ T: dict[str, dict[str, str]] = {
         "added_head": "ಸೇರಿಸಿದ್ದು: {added}. ಈಗ {count}, ಒಟ್ಟು {total}.",
         "added_more": "ಮತ್ತು ಇನ್ನೂ {n}",
         "add_items": "ಏನು ಸೇರಿಸಬೇಕು ಎಂದು ಹೇಳಿ ಅಥವಾ ಬರೆಯಿರಿ. ಮೇಲಿನ ವಸ್ತುಗಳು ಹಾಗೇ ಇರುತ್ತವೆ.",
+        "add_refused_already": "ಆ ವಸ್ತುಗಳು ಈಗಾಗಲೇ ನಿಮ್ಮ ಆರ್ಡರ್‌ನಲ್ಲಿವೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "add_refused_cap_order": "ಅದನ್ನು ಸೇರಿಸಿದರೆ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
+        "add_refused_cap_month": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಈ ತಿಂಗಳ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
+        "add_refused_other": "ಅದನ್ನು ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "total_parent": "ಒಟ್ಟು: {total}. ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
@@ -682,6 +693,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "join_invite": frozenset({Role.PARENT}),
     "forget_ask": frozenset({Role.PARENT}),
     "add_items": frozenset({Role.PARENT}),
+    "add_refused": frozenset({Role.PARENT}),
     "forget_none": frozenset({Role.PARENT}),
     "forgotten": frozenset({Role.PARENT}),
     "kept": BOTH,  # the approver's Not now on their own agent prompt
@@ -1198,6 +1210,22 @@ def _forget_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
     return _plain(text), [Action.FORGET, Action.KEEP]
 
 
+ADD_REFUSED = {
+    "already_on_order": "add_refused_already",
+    "over_cap_order": "add_refused_cap_order",
+    "over_cap_month": "add_refused_cap_month",
+    "other": "add_refused_other",
+}
+
+
+def _add_refused(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """An Add item that was refused. The order above is unchanged. The cap is the gate's own
+    policy value, never the model's."""
+    key = ADD_REFUSED[p["why"]]
+    values = {"cap": money(p["cap_paise"], lang)} if "{cap}" in T["en"][key] else {}
+    return _plain(_t(lang, key, **values)), []
+
+
 def _agent_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     """ "connect AI" or "disconnect AI" from an asker. Only the asker's own tap makes or ends
     a key (rule 2). The key is never in this message: see `agent_key_text`."""
@@ -1352,6 +1380,7 @@ BUILDERS = {
     "remove_choose": _remove_choose,
     "forget_ask": _forget_ask,
     "add_items": _fixed("add_items"),
+    "add_refused": _add_refused,
     "forget_none": _fixed("forget_none"),
     "forgotten": _fixed("forgotten"),
     "kept": _fixed("kept"),

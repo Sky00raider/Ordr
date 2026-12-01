@@ -82,8 +82,14 @@ async def test_a_waiting_for_kid_result_also_counts_as_prepared():
     assert await llm.reply(PARENT, "milk") is None
 
 
+# add_refused is the gate's own message to the asker (fixed text): the bot says nothing more.
+GATE_SPEAKS = {"add_refused"}
+
+
 @pytest.mark.parametrize("lang", ["en", "kn"])
-@pytest.mark.parametrize("code", [*KNOWN_CODES, "internal", "something_new"])
+@pytest.mark.parametrize(
+    "code", [c for c in (*KNOWN_CODES, "internal", "something_new") if c not in GATE_SPEAKS]
+)
 async def test_each_prepare_error_code_gives_fixed_text_not_the_models(code, lang):
     failed = ToolResult(False, code=code)
     llm, _ = make(
@@ -104,6 +110,8 @@ async def test_each_prepare_error_code_gives_fixed_text_not_the_models(code, lan
 
 def test_every_gate_error_code_has_fixed_text_in_both_languages():
     for code in KNOWN_CODES:
+        if code in GATE_SPEAKS:
+            continue
         assert texts.PREPARE_FAILED[code]["en"] and texts.PREPARE_FAILED[code]["kn"]
 
 
@@ -779,3 +787,12 @@ async def test_adding_follows_an_order_the_model_did_not_make():
     # Tapping again on the same order keeps the conversation instead of resetting it.
     llm.adding(PARENT, "m9")
     assert llm._conversations[PARENT].mandate_id == "m9"
+
+
+async def test_an_add_refused_from_the_gate_gives_no_text_from_the_bot_or_the_model():
+    failed = ToolResult(False, code="add_refused")
+    llm, _ = make(
+        [response([text_block("Done, added!"), tool_use("b", "prepare_order", ORDER)], "tool_use")],
+        FakeTools({"prepare_order": failed}),
+    )
+    assert await llm.reply(PARENT, "tea") is None  # the gate's message is the only one

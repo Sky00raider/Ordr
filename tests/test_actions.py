@@ -1505,14 +1505,46 @@ async def test_new_items_are_added_and_every_old_line_stays(w):
     assert [a["qty"] for a in readback["added"]] == [2]
 
 
-async def test_the_same_item_adds_to_its_quantity(w):
+def store_cart(w) -> dict[str, int]:
+    """What the store cart holds now, by spin_id."""
+    return dict(STORE.cart)
+
+
+def spins(*ids: tuple[str, str]) -> dict[str, int]:
+    return {spin: 1 for _, spin in ids}
+
+
+async def test_an_item_already_on_the_list_is_ignored_and_keeps_its_quantity(w):
     old = await adding(w)
-    out = await w.prepare(item(MILK, 2))
-    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 3}
+    await w.search("tea")
+    out = await w.prepare(item(MILK, 2), item(TEA))  # milk is on the list, tea is new
+    new = out["mandate_id"]
+    assert lines(w, new) == {ATTA: 1, MILK: 1, TEA: 1}  # milk stays at 1, not 3
     assert w.state(old) is State.ABORTED
     readback = w.outbox("readback")[-1]
-    assert [a["qty"] for a in readback["added"]] == [2]
-    assert sorted(ln["qty"] for ln in readback["lines"]) == [1, 3]
+    assert [a["qty"] for a in readback["added"]] == [1]  # only tea was added
+
+
+async def test_echoing_the_whole_old_list_in_add_mode_changes_nothing(w):
+    old = await adding(w)
+    before = store_cart(w)
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(ATTA), item(MILK))
+    assert err.value.code == "add_refused"
+    # Nothing changed: same mandate, same buttons, same store cart, the window still open.
+    assert w.state(old) is State.PREPARED and open_windows(w) == 1
+    assert store_cart(w) == before == spins(ATTA, MILK)
+    assert w.open_count() == 1
+    [said] = w.outbox("add_refused")
+    assert said["why"] == "already_on_order"
+    en = messages.render("add_refused", Role.PARENT, said, lang="en")
+    kn = messages.render("add_refused", Role.PARENT, said, lang="kn")
+    assert en.text == "Those items are already on your order. Nothing changed."
+    assert kn.text == messages.T["kn"]["add_refused_already"]
+    assert en.speak is True and en.buttons == ()
+    # And the old buttons still work, even Add item again.
+    assert await w.code("add_more", old, PARENT) == "add_open"
+    assert await w.code("confirm", old, PARENT) == "confirmed"
 
 
 async def test_the_model_cannot_drop_an_old_line_while_the_window_is_open(w):
@@ -1538,23 +1570,118 @@ async def test_a_new_item_not_from_a_search_in_the_last_15_minutes_is_refused(w)
 
 async def test_the_old_confirm_button_is_dead_after_an_add(w):
     old = await adding(w)
-    new = (await w.prepare(item(MILK)))["mandate_id"]
+    await w.search("tea")
+    new = (await w.prepare(item(TEA)))["mandate_id"]
     assert await w.code("confirm", old, PARENT) == "not_current"
     assert await w.code("add_more", old, PARENT) == "not_current"
     assert w.outbox("kid_card") == []
     assert await w.code("confirm", new, PARENT) == "confirmed"
-    assert lines(w, new) == {ATTA: 1, MILK: 2}
+    assert lines(w, new) == {ATTA: 1, MILK: 1, TEA: 1}
 
 
-async def test_the_caps_are_checked_on_the_merged_total(w):
-    # atta + milk is under Rs 500, and the merged list is over it.
+async def over_cap_add(w, **policy) -> str:
+    """An order of atta + milk (Rs 345) and an Add item of 5 L oil (Rs 745) over a cap."""
+    w.gate.policy = w.gate.policy.model_copy(update=policy or {"per_order_cap_paise": 50000})
+    old = await adding(w)
+    await w.search("oil")
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(OIL5))
+    assert err.value.code == "add_refused"  # the gate speaks: the bot adds nothing
+    return old
+
+
+async def test_the_caps_are_checked_on_the_merged_total_and_the_old_order_stays_valid(w):
+    old = await over_cap_add(w)
+    assert w.state(old) is State.PREPARED and w.open_count() == 1
+    assert open_windows(w) == 1  # the asker can add something smaller
+    assert store_cart(w) == spins(ATTA, MILK)  # the store cart still equals the old lines
+    [said] = w.outbox("add_refused")
+    assert (said["why"], said["cap_paise"]) == ("over_cap_order", 50000)
+    en = messages.render("add_refused", Role.PARENT, said, lang="en")
+    assert en.text == "Adding that goes over the limit of Rs 500. Your order above is unchanged."
+    kn = messages.render("add_refused", Role.PARENT, said, lang="kn")
+    assert "ರೂ 500" in kn.text and en.speak is True
+    assert "add_undone" in w.events()
+    # The old Confirm still works, and the approver's card is for the old list.
+    assert await w.code("confirm", old, PARENT) == "confirmed"
+    assert lines(w, old) == {ATTA: 1, MILK: 1}
+    assert w.row(old)["state"] == State.PARENT_CONFIRMED.value
+    assert await w.code("approve", old) == "placed"  # rule 8: the live cart still matches
+
+
+async def test_after_a_cap_refusal_a_smaller_add_works(w):
+    old = await over_cap_add(w)
+    await w.search("tea")
+    out = await w.prepare(item(TEA))
+    assert lines(w, out["mandate_id"]) == {ATTA: 1, MILK: 1, TEA: 1}
+    assert w.state(old) is State.ABORTED
+    assert store_cart(w) == spins(ATTA, MILK, TEA)
+
+
+async def test_the_monthly_cap_refusal_names_the_monthly_limit(w):
+    old = await over_cap_add(w, monthly_cap_paise=60000)  # Rs 345 fits, Rs 1,090 does not
+    assert w.state(old) is State.PREPARED
+    [said] = w.outbox("add_refused")
+    assert (said["why"], said["cap_paise"]) == ("over_cap_month", 60000)
+    text = messages.render("add_refused", Role.PARENT, said, lang="en").text
+    assert (
+        text == "Adding that goes over this month's limit of Rs 600. Your order above is unchanged."
+    )
+
+
+async def test_a_confirm_that_lands_during_the_add_check_is_not_lost_or_broken(w):
+    old = await adding(w)
+    await w.search("tea")
+
+    done = []
+
+    async def confirm_now():
+        if not done:  # on the first cart write only, the one that tries the merged list
+            done.append(1)
+            assert await w.code("confirm", old, PARENT) == "confirmed"
+
+    w.on_call("update_cart", before=confirm_now)
+    with pytest.raises(GateError) as err:
+        await w.prepare(item(TEA))
+    assert err.value.code == "not_found"  # the window is closed: the confirmed order is kept
+    assert w.state(old) is State.PARENT_CONFIRMED
+    assert store_cart(w) == spins(ATTA, MILK)  # the old lines were put back
+
+
+async def test_if_the_old_lines_cannot_be_put_back_the_old_order_is_ended_not_left_half_valid(w):
+    old = await over_cap_add_failing_restore(w)
+    assert w.state(old) is State.ABORTED
+    assert "add_undo_failed" in w.events()
+    assert [m["code"] for m in w.outbox("order_failed")] == ["store_error"]
+
+
+async def over_cap_add_failing_restore(w) -> str:
     w.gate.policy = w.gate.policy.model_copy(update={"per_order_cap_paise": 50000})
     old = await adding(w)
+    await w.search("oil")
+    real = w.store._call
+    writes = []
+
+    async def flaky(name, args):
+        if name == "update_cart":
+            writes.append(1)
+            if len(writes) == 2:  # the write that puts the old lines back
+                raise StoreUnavailable("down")
+        return await real(name, args)
+
+    w.store._call = flaky  # type: ignore[method-assign]
     with pytest.raises(GateError) as err:
-        await w.prepare(item(ATTA))  # Rs 285 more
-    assert err.value.code == "over_cap"
-    assert w.open_count() == 0
-    assert w.state(old) is State.ABORTED  # the same as any replace that fails
+        await w.prepare(item(OIL5))
+    assert err.value.code == "store_error"
+    return old
+
+
+async def test_a_cart_someone_else_changed_is_not_written_over_by_an_add(w):
+    await adding(w)
+    await w.search("tea")
+    STORE.cart[TEA[1]] = 1  # the approver added tea in the store app
+    out = await w.prepare(item(TEA))
+    assert out["status"] == "waiting_for_kid"  # rule 7: the approver decides
 
 
 async def test_the_window_closes_after_ten_minutes(w):
