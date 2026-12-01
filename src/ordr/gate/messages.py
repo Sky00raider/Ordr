@@ -102,6 +102,10 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} item",
         "many_items": "{n} items",
         "readback_head": "Please check your order:",
+        "readback_head_change": "Your order is back with you. Say what to add, remove or "
+        "change, then tap Confirm again:",
+        "asker_changing": "{label} is changing their order. The card above no longer works. "
+        "A new one will come.",
         "usual": "(usual)",
         # Add item (PRD v1.5 s. 5). The head replaces readback_head when the gate's own diff
         # says what was added. The voice note speaks only this line, then the button hints.
@@ -122,12 +126,15 @@ T: dict[str, dict[str, str]] = {
         "readback_close": "If it is right, tap {confirm}. Your family will then be asked to "
         "approve. To add more, tap {add}. To cancel, tap {stop}.",
         "sent_head": "Sent to your family for approval:",
-        "sent_close": "Nothing is ordered until they approve. To cancel before that, tap {stop}.",
+        "sent_close": "Nothing is ordered until they approve. To change it, tap {change}. "
+        "To cancel, tap {stop}.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
         "held_self": "Your AI's list is in line behind another order. I will send it when it "
         "is its turn. To cancel, tap {stop}.",
         "replace_self": "Your AI made a list, but your store cart already has {items}. Replace "
         "it with the list? {replace} empties your cart first. {not_now} keeps it as it is.",
+        "held_review": "I have kept your order. Your family must first check the last order "
+        "in the store app. Then I will send you this one to confirm. To cancel, tap {stop}.",
         "held": "Your order is in line. I will tell you when it is your turn. To cancel, tap "
         "{stop}.",
         "card_waiting_one": "1 more order waiting.",
@@ -138,6 +145,13 @@ T: dict[str, dict[str, str]] = {
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
         "card_head": "Order from {label}:",
         "card_head_reminder": "Reminder: order from {label}:",
+        "card_head_urgent": "⚡ URGENT: {label} needs this order soon:",
+        "urgent_sent": "I have told {approver} it is urgent. Nothing is bought until they "
+        "approve. If it cannot wait, please call them.",
+        "urgent_again": "{approver} already knows it is urgent. If it cannot wait, please "
+        "call them.",
+        "urgent_none": "You have no order waiting for approval. Tell me what you need "
+        "first, then tap Confirm.",
         "still_waiting": "Still waiting for {approver}. To cancel, tap {stop}.",
         "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
         "change.",
@@ -193,25 +207,25 @@ T: dict[str, dict[str, str]] = {
         "receipt_total_page": "Paid: {total} (store's payment page, no real money).",
         "unpaid": "The order was not paid, and the store has closed it. No payment was made "
         "(simulated UPI).",
-        "review_parent": "I am not sure what happened with this order. It may have been placed at "
-        "the store. Your family has been asked to check. Please do not order again until they "
-        "have.",
+        "review_parent": "I am not sure what happened with this order. It may have been placed "
+        "at the store. Your family has been asked to check. You can still tell me what you "
+        "need: I will keep it until they have checked.",
         "review_kid": "Ordr is not sure what happened with this order. It may have been placed "
-        "at the store. Check the store app or ask customer care. No new orders until you tap "
-        "{reviewed}.",
+        "at the store. Check it in the store app or ask customer care. New orders wait until "
+        "you tap {reviewed}.",
         "review_no_id": "The order ID is not known.",
         "review_dnp_parent": "Your family chose not to pay, so nothing was paid. The store may "
         "still show the order as waiting for payment. Your family has been asked to check it. "
-        "Please do not order again until they have.",
+        "You can still tell me what you need: I will keep it until they have checked.",
         "review_dnp_kid": "You tapped {dont}, so Ordr did not pay. The store still shows the "
-        "order as waiting for payment, and Ordr cannot cancel it. Check the store app or ask "
-        "customer care. No new orders until you tap {reviewed}.",
+        "order as waiting for payment, and Ordr cannot cancel it. Check it in the store app or "
+        "ask customer care. New orders wait until you tap {reviewed}.",
         "review_stop_parent": "You stopped the order, so nothing was paid. The store may still "
-        "show it as waiting for payment. Your family has been asked to check it. Please do not "
-        "order again until they have.",
+        "show it as waiting for payment. Your family has been asked to check it. You can still "
+        "tell me what you need: I will keep it until they have checked.",
         "review_stop_kid": "The order was stopped before payment, so Ordr did not pay. The store "
-        "still shows it as waiting for payment, and Ordr cannot cancel it. Check the store app "
-        "or ask customer care. No new orders until you tap {reviewed}.",
+        "still shows it as waiting for payment, and Ordr cannot cancel it. Check it in the store "
+        "app or ask customer care. New orders wait until you tap {reviewed}.",
         "lang_set": "Language set to English. (Send language anytime to change.)",
         "choose_voice": "Want Ordr to read messages out loud as voice notes too? "
         "Tap {on} or {off}.",
@@ -295,6 +309,9 @@ T: dict[str, dict[str, str]] = {
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
         "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
+        "readback_head_change": "ಆರ್ಡರ್ ಮತ್ತೆ ನಿಮ್ಮ ಬಳಿ ಇದೆ. ಏನು ಸೇರಿಸಬೇಕು, ತೆಗೆಯಬೇಕು ಅಥವಾ "
+        "ಬದಲಿಸಬೇಕು ಎಂದು ಹೇಳಿ, ನಂತರ ಮತ್ತೆ Confirm ಒತ್ತಿ:",
+        "asker_changing": "{label} ಅವರು ಆರ್ಡರ್ ಬದಲಿಸುತ್ತಿದ್ದಾರೆ. ಮೇಲಿನ ಕಾರ್ಡ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ. ಹೊಸದು ಬರುತ್ತದೆ.",
         "usual": "(ಎಂದಿನದು)",
         "added_head": "ಸೇರಿಸಿದ್ದು: {added}. ಈಗ {count}, ಒಟ್ಟು {total}.",
         "added_more": "ಮತ್ತು ಇನ್ನೂ {n}",
@@ -309,7 +326,9 @@ T: dict[str, dict[str, str]] = {
         "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ ನಿಮ್ಮ ಮನೆಯವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
         "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
-        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಅದಕ್ಕೂ ಮೊದಲು ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಬದಲಿಸಲು {change} ಒತ್ತಿ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "held_review": "ನಿಮ್ಮ ಆರ್ಡರ್ ಇಟ್ಟುಕೊಂಡಿದ್ದೇನೆ. ನಿಮ್ಮ ಮನೆಯವರು ಮೊದಲು ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ "
+        "ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಬೇಕು. ನಂತರ ಇದನ್ನು ದೃಢಪಡಿಸಲು ಕಳುಹಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         # TODO(Farzin): check the three one-tap strings: held_self, replace_self,
         # agent_connect_self.
@@ -326,6 +345,11 @@ T: dict[str, dict[str, str]] = {
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
         "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
         "card_head_reminder": "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head_urgent": "⚡ ತುರ್ತು: {label} ಅವರಿಗೆ ಈ ಆರ್ಡರ್ ಬೇಗ ಬೇಕು:",
+        "urgent_sent": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ. ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನನ್ನೂ "
+        "ಖರೀದಿಸುವುದಿಲ್ಲ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
+        "urgent_again": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ಈಗಾಗಲೇ ಗೊತ್ತಿದೆ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
+        "urgent_none": "ಒಪ್ಪಿಗೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ಆರ್ಡರ್ ಇಲ್ಲ. ಮೊದಲು ಬೇಕಾದ್ದನ್ನು ಹೇಳಿ, ನಂತರ Confirm ಒತ್ತಿ.",
         "still_waiting": "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದಾಗ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
@@ -373,22 +397,22 @@ T: dict[str, dict[str, str]] = {
         "receipt_total_page": "ಪಾವತಿಸಿದ್ದು: {total} (ಅಂಗಡಿಯ ಪಾವತಿ ಪುಟ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ).",
         "unpaid": "ಆರ್ಡರ್‌ಗೆ ಪಾವತಿ ಆಗಿಲ್ಲ, ಮತ್ತು ಅಂಗಡಿ ಅದನ್ನು ಮುಚ್ಚಿದೆ. ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ (ಅನುಕರಣೆ UPI).",
         "review_parent": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
-        "ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
+        "ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
-        "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
+        "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
         "review_dnp_parent": "ನಿಮ್ಮ ಮನೆಯವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
         "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ "
-        "ಹೇಳಿದ್ದೇನೆ. ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
+        "ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_dnp_kid": "ನೀವು {dont} ಒತ್ತಿದಿರಿ, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ "
         "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ "
-        "ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
+        "ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "review_stop_parent": "ನೀವು ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದಿರಿ, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
-        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಅವರು "
-        "ಪರಿಶೀಲಿಸುವವರೆಗೆ ಮತ್ತೆ ಆರ್ಡರ್ ಮಾಡಬೇಡಿ.",
+        "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು "
+        "ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
         "review_stop_kid": "ಪಾವತಿಗೆ ಮೊದಲೇ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
         "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ "
-        "ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್ ಇಲ್ಲ.",
+        "ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. (ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.)",
         "choose_voice": "ಪ್ರತಿ ಸಂದೇಶವನ್ನು ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಕೇಳಿಸಿಕೊಳ್ಳಲು ಬಯಸುವಿರಾ? {on} ಅಥವಾ {off} ಒತ್ತಿ.",
         "voice_on": "ಧ್ವನಿ ಸಂದೇಶಗಳು ಆನ್ ಆಗಿವೆ. ಪ್ರತಿ ಸಂದೇಶ ಧ್ವನಿ ಸಂದೇಶವಾಗಿಯೂ ಬರುತ್ತದೆ.",
@@ -590,6 +614,13 @@ T["en"].update(
         "problem_noted": "{approver} has seen your report.",
         "problem_none": "I could not find an order delivered in the last 2 days.",
         "report_store": "🛒 Report to store",
+        "edit_how": "To change {label}'s order, tap {open} on the card above and edit "
+        "the cart in the store app, then pay there. Or tap {reject} and ask {label} to tap "
+        "{change}. Ordr never changes an order from typed words.",
+        "edit_how_no_store": "To change {label}'s order, tap {reject} on the card above and "
+        "ask {label} to tap {change}. Ordr never changes an order from typed words.",
+        "open_store_link": "🛒 Open in store",
+        "review_link": "Open the order in the store app:",
         "why_missing": "missing",
         "why_wrong_item": "wrong item",
         "why_damaged": "damaged or expired",
@@ -624,6 +655,13 @@ T["kn"].update(
         "problem_noted": "{approver} ನಿಮ್ಮ ದೂರು ನೋಡಿದ್ದಾರೆ.",
         "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
         "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
+        "edit_how": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {open} ಒತ್ತಿ, ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ "
+        "ಕಾರ್ಟ್ ಬದಲಿಸಿ ಅಲ್ಲೇ ಪಾವತಿಸಿ. ಅಥವಾ {reject} ಒತ್ತಿ, {label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. "
+        "ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
+        "edit_how_no_store": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {reject} ಒತ್ತಿ, "
+        "{label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
+        "open_store_link": "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
+        "review_link": "ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಆರ್ಡರ್ ತೆರೆಯಿರಿ:",
         "why_missing": "ಬಂದಿಲ್ಲ",
         "why_wrong_item": "ಬೇರೆ ವಸ್ತು ಬಂದಿದೆ",
         "why_damaged": "ಹಾಳಾಗಿದೆ ಅಥವಾ ಅವಧಿ ಮೀರಿದೆ",
@@ -859,6 +897,10 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "order_failed": BOTH,
     "kid_card": frozenset({Role.KID}),
     "sent_to_kid": frozenset({Role.PARENT}),
+    "asker_changing": frozenset({Role.KID}),
+    "edit_how": frozenset({Role.KID}),
+    "urgent_sent": frozenset({Role.PARENT}),
+    "urgent_none": frozenset({Role.PARENT}),
     "still_waiting": frozenset({Role.PARENT}),
     "rejected": frozenset({Role.PARENT}),
     "stopped": BOTH,
@@ -958,7 +1000,7 @@ OPTION_KINDS = frozenset({"remove_choose", "choice_ask", "problem_which", "probl
 # Kinds that become a list message when they have more than 3 buttons.
 LIST_KINDS = frozenset({"choice_ask", "problem_which", "problem_why"})
 # Kinds with a link button where the channel has one: kind -> its label's template key.
-LINK_KINDS = {"problem_report": "report_store"}
+LINK_KINDS = {"problem_report": "report_store", "needs_review": "open_store_link"}
 
 
 # ----- small helpers -----------------------------------------------------------------------
@@ -1153,6 +1195,8 @@ def _readback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     ceiling = money(p["max_total_paise"], lang)
     # A list an outside agent made says so first: the asker did not say it themselves.
     head = "readback_head_agent" if p.get("via_agent") is True else "readback_head"
+    if p.get("changing") is True:
+        head = "readback_head_change"
     added = _added_text(p, lang)
     draft = _card(
         p, lang, added or _t(lang, head), _t(lang, "total_parent", total=total, max=ceiling)
@@ -1182,8 +1226,31 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
     draft = _card(
         p, lang, _t(lang, "sent_head"), _t(lang, "total_parent", total=total, max=ceiling)
     )
-    draft.end.append(_t(lang, "sent_close", stop=label(Action.STOP, lang)))
-    return draft, [Action.STOP]
+    draft.end.append(
+        _t(lang, "sent_close", change=label(Action.CHANGE, lang), stop=label(Action.STOP, lang))
+    )
+    return draft, [Action.CHANGE, Action.URGENT, Action.STOP]
+
+
+def _asker_changing(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "asker_changing", label=_name(p, "asker_label"))), []
+
+
+def _edit_how(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    """The approver typed while an asker's card waits. How to change it, by taps only."""
+    values = {
+        "label": _name(p, "asker_label"),
+        "reject": label(Action.REJECT, lang),
+        "change": label(Action.CHANGE, lang),
+    }
+    if p.get("store") is False:
+        return _plain(_t(lang, "edit_how_no_store", **values)), []
+    return _plain(_t(lang, "edit_how", open=label(Action.OPEN_IN_STORE, lang), **values)), []
+
+
+def _urgent_sent(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key = "urgent_again" if p.get("again") is True else "urgent_sent"
+    return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
 
 
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1191,9 +1258,11 @@ def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
     ceiling = money(p["max_total_paise"], lang)
     # The one reminder (PRD v1.5 s. 8) is this same card, same buttons, with its own head. It
     # leaves out the queue line (already on the first card), so it is never longer than it.
-    reminder = p.get("reminder") is True
+    reminder = p.get("reminder") is True or p.get("urgent") is True
     if _own(p):  # one tap: the approver's own AI made it, and this is the only card
         head = _t(lang, "readback_head_agent")
+    elif p.get("urgent") is True:  # the asker tapped Urgent (s. 9E): same card, own head
+        head = _t(lang, "card_head_urgent", label=_asker(p))
     else:
         head = _t(lang, "card_head_reminder" if reminder else "card_head", label=_asker(p))
     draft = _card(p, lang, head, _t(lang, "total_kid", total=total, max=ceiling))
@@ -1406,6 +1475,8 @@ def _replace_cart(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
 
 def _held(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     key = "held_self" if _own(p) else "held"
+    if key == "held" and p.get("review") is True:
+        key = "held_review"
     return _plain(_t(lang, key, stop=label(Action.STOP, lang))), [Action.STOP]
 
 
@@ -1496,6 +1567,8 @@ def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         if known
         else _t(lang, "review_no_id")
     )
+    if p.get("url"):  # the link is in the text too, for channels without a link button
+        return _plain(text, id_line, _t(lang, "review_link"), _store_url(p)), [Action.REVIEWED]
     return _plain(text, id_line), [Action.REVIEWED]
 
 
@@ -1786,6 +1859,10 @@ BUILDERS = {
     "order_failed": _order_failed,
     "kid_card": _kid_card,
     "sent_to_kid": _sent_to_kid,
+    "asker_changing": _asker_changing,
+    "edit_how": _edit_how,
+    "urgent_sent": _urgent_sent,
+    "urgent_none": _fixed("urgent_none"),
     "still_waiting": _still_waiting,
     "rejected": _rejected,
     "stopped": _stopped,

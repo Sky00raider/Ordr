@@ -211,7 +211,7 @@ class DemoStore:
         hits = [(score, i, p) for i, p in enumerate(pool) if (score := _score(p, tokens))]
         if not hits:
             hits = [(1, i, p) for i, p in enumerate(pool) if all(t in _haystack(p) for t in tokens)]
-        hits.sort(key=lambda hit: (-hit[0], hit[1]))
+        hits.sort(key=lambda hit: (not _is_sponsored_in_stock(hit[2]), -hit[0], hit[1]))
         return [p for _, _, p in hits]
 
     @staticmethod
@@ -236,6 +236,7 @@ class DemoStore:
             "brand": product["brand"],
             "inStock": any_stock,
             "isAvail": any_stock,
+            "sponsored": bool(product.get("sponsored", False)),
             "productId": product["product_id"],
             "parentProductId": product["product_id"],
             "variations": variations,
@@ -975,6 +976,12 @@ def _loose_matches(products: list[dict], tokens: list[str]) -> list[dict]:
     return [p for _, _, p in scored]
 
 
+def _is_sponsored_in_stock(product: dict) -> bool:
+    return bool(product.get("sponsored")) and any(
+        v.get("in_stock", True) for v in product["variations"]
+    )
+
+
 def _app_product(p: dict) -> dict:
     keys = ("sku_id", "spin_id", "pack", "mrp_paise", "price_paise", "max_qty", "in_stock")
     variations = []
@@ -989,6 +996,7 @@ def _app_product(p: dict) -> dict:
         "brand": p["brand"],
         "category": aisle(p),
         "veg": all(v.get("veg", True) for v in p["variations"]),
+        "sponsored": bool(p.get("sponsored", False)),
         "variations": variations,
     }
 

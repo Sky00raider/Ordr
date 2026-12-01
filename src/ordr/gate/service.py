@@ -344,8 +344,11 @@ class Gate:
                 "OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL))",
                 (household["store_account"], *_values(sorted(gdb.OPEN_STATES))),
             ).fetchall()
-            if any(State(row["state"]) is State.NEEDS_REVIEW for row in blocking):
-                raise GateError("needs_review")
+            # An unreviewed NEEDS_REVIEW holds new orders, never refuses them (PRD v1.5 s. 9E,
+            # 2 Dec): nothing goes in the store cart, and the queue releases nothing until the
+            # approver taps "I have checked it" (`account_busy`).
+            review = any(State(row["state"]) is State.NEEDS_REVIEW for row in blocking)
+            blocking = [row for row in blocking if State(row["state"]) is not State.NEEDS_REVIEW]
             mine = conn.execute(
                 "SELECT 1 FROM mandates WHERE asker_id = ? AND state = 'HELD'", (caller.member_id,)
             ).fetchone()
@@ -373,9 +376,15 @@ class Gate:
             # while releases are paused after "Not now" (at most one Replace prompt per pause).
             replaced_own = bool(blocking) and not others
             account = household["store_account"]
-            held = others or (
-                not replaced_own
-                and (gdb.held_count(conn, account) > 0 or gdb.releases_paused(conn, account, now))
+            held = (
+                review
+                or others
+                or (
+                    not replaced_own
+                    and (
+                        gdb.held_count(conn, account) > 0 or gdb.releases_paused(conn, account, now)
+                    )
+                )
             )
             try:
                 mandate_id = gdb.create_mandate(
@@ -403,7 +412,11 @@ class Gate:
                 enqueue(
                     conn,
                     household["id"],
-                    OutboxMsg(Role.PARENT, "held", {"mandate_id": mandate_id}),
+                    OutboxMsg(
+                        Role.PARENT,
+                        "held",
+                        {"mandate_id": mandate_id, **({"review": True} if review else {})},
+                    ),
                 )
             return mandate_id, held
 

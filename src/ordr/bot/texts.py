@@ -189,6 +189,13 @@ ASK_WORDS = {
     "there is a problem": "problem",
     "ಸಮಸ್ಯೆ": "problem",
     "ಸಮಸ್ಯೆ ಇದೆ": "problem",
+    # Askers only: mark the order waiting for the approver as urgent (PRD v1.5 s. 9E).
+    "urgent": "urgent",
+    "its urgent": "urgent",
+    "it is urgent": "urgent",
+    "emergency": "urgent",
+    "ಅರ್ಜೆಂಟ್": "urgent",
+    "ತುರ್ತು": "urgent",
     # Any member: what Ordr knows about them (PRD v1.5 s. 9E). Read only.
     "settings": "settings",
     "my settings": "settings",
@@ -198,7 +205,7 @@ ASK_WORDS = {
     "ಸೆಟ್ಟಿಂಗ್": "settings",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget", "problem"})
+ASKER_ONLY = frozenset({"forget", "problem", "urgent"})
 # A photo outside a problem report (PRD v1.5 s. 9D). TODO(Farzin): check the Kannada.
 PHOTO_NOT_NOW = {
     "en": 'I use photos only for a problem with a delivered order. To report one, say "problem".',

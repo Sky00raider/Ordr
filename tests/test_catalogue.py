@@ -141,3 +141,15 @@ def test_a_truly_unstocked_item_offers_nothing_to_tap(store):
     data = store.search_products("addr_home", "paracetamol tablet")
     assert data["products"] == []
     assert not data.get("similarProducts")
+
+
+def test_sponsored_products_are_valid_and_rank_first(items, store):
+    sponsored = [p for p in items if p.get("sponsored")]
+    assert sponsored
+    for p in items:
+        if "sponsored" in p:
+            assert isinstance(p["sponsored"], bool)
+    for query in ("ice cream", "biscuits"):
+        products = store.search_products("addr_home", query)["products"]
+        assert products
+        assert products[0]["sponsored"] is True

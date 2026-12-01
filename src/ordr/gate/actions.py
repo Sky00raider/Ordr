@@ -99,6 +99,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from ordr.config import https_origin
 from ordr.contracts import (
@@ -187,6 +188,8 @@ OK_CODES = frozenset(
     {
         "confirmed",
         "add_open",
+        "edit_how",
+        "urgent",
         "lang_set",
         "voice_set",
         "asked",
@@ -430,6 +433,8 @@ class Actions:
             Action.CONFIRM: self._confirm,
             Action.STOP: self._stop,
             Action.ADD_MORE: self._add_more,
+            Action.CHANGE: self._change,
+            Action.URGENT: self._urgent,
             Action.APPROVE: self._approve,
             Action.REJECT: self._reject,
             Action.PAY: self._pay,
@@ -491,6 +496,8 @@ class Actions:
             return self._guard("problem word", lambda: self.after.ask_problem(number))
         if kind == "settings":
             return self._guard("settings word", lambda: self._settings(number))
+        if kind == "urgent":
+            return self._guard("urgent word", lambda: self.ask_urgent(number))
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -745,6 +752,39 @@ class Actions:
     # ----- the approver's words: add, a contact card, a label, remove -------------------
 
     def command(
+        self, number: str, text: str | None = None, contact: str | None = None
+    ) -> dict[str, Any]:
+        """`_command`, then (PRD v1.5 s. 9E, W2 part B): other text while an asker's order
+        waits for this approver says how to change it. The approver's words never reach the
+        model or the tools (`caller_for`): Open in store edits the cart in the store app, or
+        Reject and the asker taps Change. Code-written, no model."""
+        result = self._command(number, text, contact)
+        if result.get("code") != "not_command" or contact is not None:
+            return result
+        with self.db.tx() as conn:
+            member = gdb.member_for_number(conn, number)
+            if member is None or member["role"] != Role.KID.value:
+                return result
+            row = conn.execute(
+                "SELECT * FROM mandates WHERE household_id = ? AND state = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (member["household_id"], State.PARENT_CONFIRMED.value),
+            ).fetchone()
+            if row is None or gdb.is_self_order(conn, row["id"]):
+                return result
+            gdb.enqueue_to(
+                conn,
+                member["member_id"],
+                "edit_how",
+                {
+                    "mandate_id": row["id"],
+                    "asker_label": asker_label(conn, row["asker_id"]),
+                    "store": Action.OPEN_IN_STORE.value in self._card_buttons(),
+                },
+            )
+        return _result("edit_how")
+
+    def _command(
         self, number: str, text: str | None = None, contact: str | None = None
     ) -> dict[str, Any]:
         """The approver's text or shared contact. Code reads only fixed words, never names.
@@ -1097,13 +1137,129 @@ class Actions:
                 data={"by": by},
                 outbox=[
                     OutboxMsg(Role.KID, "kid_card", kid_card),
-                    OutboxMsg(Role.PARENT, "sent_to_kid", {**card, "buttons": [Action.STOP.value]}),
+                    OutboxMsg(
+                        Role.PARENT,
+                        "sent_to_kid",
+                        {
+                            **card,
+                            "buttons": [
+                                Action.CHANGE.value,
+                                Action.URGENT.value,
+                                Action.STOP.value,
+                            ],
+                        },
+                    ),
                 ],
                 now=now,
             ):
                 return "not_current"
             # Item memory is saved after delivery, not here (PRD v1.5 s. 9D, arrival.py).
         return "confirmed"
+
+    async def _urgent(self, mandate_id: str, by: str) -> str:
+        """Urgent (PRD v1.5 s. 9E, W4): the asker's own order waiting for the approver. The
+        approver gets the same card again, marked URGENT, with the same buttons. Once per order
+        (audit `marked_urgent`). Never approves or pays anything."""
+        return self._mark_urgent(mandate_id, by, self._now())
+
+    def _mark_urgent(self, mandate_id: str, by: str, now: datetime) -> str:
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row["asker_id"] != by or row["state"] != State.PARENT_CONFIRMED.value:
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            approver = gdb.approver_of(conn, row["household_id"])
+            if approver is None:
+                return "not_current"
+            if gdb.has_event(conn, mandate_id, "marked_urgent"):
+                gdb.enqueue_to(
+                    conn,
+                    by,
+                    "urgent_sent",
+                    {"mandate_id": mandate_id, "again": True, "approver_label": approver["label"]},
+                )
+                return "urgent"
+            card = {
+                **_card(row),
+                "mandate_id": mandate_id,
+                "asker_label": asker_label(conn, row["asker_id"]),
+                "buttons": self._card_buttons(),
+                "urgent": True,
+            }
+            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
+            gdb.enqueue_to(
+                conn,
+                by,
+                "urgent_sent",
+                {"mandate_id": mandate_id, "approver_label": approver["label"]},
+            )
+            append_audit(conn, row["household_id"], mandate_id, "marked_urgent", {"by": by}, now)
+        return "urgent"
+
+    def ask_urgent(self, number: str) -> dict[str, Any]:
+        """The word "urgent" from an asker: their order waiting for the approver, as the button."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        row = (
+            self.db.conn()
+            .execute(
+                "SELECT id FROM mandates WHERE asker_id = ? AND state = ? "
+                "ORDER BY created_at DESC LIMIT 1",
+                (member["member_id"], State.PARENT_CONFIRMED.value),
+            )
+            .fetchone()
+        )
+        if row is None:
+            with self.db.tx() as conn:
+                gdb.enqueue_to(conn, member["member_id"], "urgent_none", {})
+            return _result("asked")
+        code = self._mark_urgent(row["id"], member["member_id"], self._now())
+        return _result("asked" if code == "urgent" else code)
+
+    async def _change(self, mandate_id: str, by: str) -> str:
+        """Change (PRD v1.5 s. 9E): the asker's own confirmed order goes back to PREPARED before
+        the approver acts, in one transaction. The approver's card stops working (Approve needs
+        PARENT_CONFIRMED) and they are told. The asker gets the read-back again: Confirm, Add
+        item, Stop, and speech changes it as before Confirm. Nothing in the store changes."""
+        now = self._now()
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row["asker_id"] != by or row["state"] != State.PARENT_CONFIRMED.value:
+                return "not_current"
+            if gdb.is_self_order(conn, mandate_id):
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            # An Add item window left open from before Confirm would make the next message
+            # "only what to add", so "remove the chips" could not work. Change closes it.
+            for prompt in conn.execute(
+                "SELECT prompt_id FROM prompts WHERE member_id = ? AND kind = ? "
+                "AND used_at IS NULL",
+                (by, PromptKind.ADD.value),
+            ).fetchall():
+                gdb.close_prompt(conn, prompt["prompt_id"], now)
+            readback = {**_card(row), "changing": True}
+            if not transition(
+                conn,
+                mandate_id,
+                State.PARENT_CONFIRMED,
+                State.PREPARED,
+                event="asker_changing",
+                data={"by": by},
+                outbox=[
+                    OutboxMsg(
+                        Role.KID,
+                        "asker_changing",
+                        {"asker_label": asker_label(conn, row["asker_id"])},
+                    ),
+                    OutboxMsg(Role.PARENT, "readback", readback),
+                ],
+                now=now,
+            ):
+                return "not_current"
+        return "changing"
 
     async def _add_more(self, mandate_id: str, by: str) -> str:
         """Add item: only on this asker's own PREPARED mandate, before Confirm. Opens the add
@@ -1627,8 +1783,19 @@ class Actions:
                 data={**(data or {}), **fields},
                 set_fields=fields,
                 now=self._now(),
+                review_url=self._order_url(order_id or self._row(mandate_id)["order_id"]),
             )
         return "needs_review" if moved else self._lost(mandate_id)
+
+    def _order_url(self, order_id: Any) -> str:
+        """The store app's page for this order, from STORE_APP_URL's site, or "" (PRD v1.5
+        s. 9E: the approver can cancel or check it there). Built by code, never the store's."""
+        base = self.store_app_url
+        if not base or not isinstance(order_id, str) or not order_id:
+            return ""
+        parts = urlsplit(base)
+        url = f"{parts.scheme}://{parts.netloc}/orders/{quote(order_id, safe='')}"
+        return url if store_url_problem(url) is None else ""
 
     # ----- Stop ------------------------------------------------------------------------
 

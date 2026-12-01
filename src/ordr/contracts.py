@@ -41,6 +41,7 @@ TRANSITIONS: dict[State, frozenset[State]] = {
     State.PREPARED: frozenset({State.PARENT_CONFIRMED, State.ABORTED, State.EXPIRED}),
     State.PARENT_CONFIRMED: frozenset(
         {
+            State.PREPARED,  # the asker tapped Change before approval (PRD v1.5 s. 9E)
             State.APPROVED,
             State.HANDOFF_WARNED,
             State.HANDED_OFF,
@@ -75,6 +76,8 @@ class Action(StrEnum):
     CONFIRM = "confirm"
     STOP = "stop"
     ADD_MORE = "add_more"  # the asker's "Add item" on the read-back (PRD v1.5 s. 5)
+    CHANGE = "change"  # the asker's "Change" after Confirm, before approval (s. 9E)
+    URGENT = "urgent"  # the asker marks a waiting order urgent: the card again, once
     APPROVE = "approve"
     OPEN_IN_STORE = "open_in_store"
     REJECT = "reject"
@@ -133,6 +136,8 @@ _ORDER_ACTIONS = (
     Action.CONFIRM,
     Action.STOP,
     Action.ADD_MORE,
+    Action.CHANGE,
+    Action.URGENT,
     Action.APPROVE,
     Action.OPEN_IN_STORE,
     Action.REJECT,
@@ -147,7 +152,9 @@ _ORDER_ACTIONS = (
 
 # Order buttons: who may press them. The mandate in `ref` must be this member's household's.
 ACTION_ROLES: dict[Action, Role] = {
-    action: Role.PARENT if action in (Action.CONFIRM, Action.STOP, Action.ADD_MORE) else Role.KID
+    action: Role.PARENT
+    if action in (Action.CONFIRM, Action.STOP, Action.ADD_MORE, Action.CHANGE, Action.URGENT)
+    else Role.KID
     for action in _ORDER_ACTIONS
 }
 
@@ -208,6 +215,8 @@ LABELS: dict[Action, str] = {
     Action.CONFIRM: "✅ Confirm",
     Action.STOP: "❌ Stop",
     Action.ADD_MORE: "➕ Add item",
+    Action.CHANGE: "✏ Change",
+    Action.URGENT: "⚡ Urgent",
     Action.APPROVE: "✅ Approve and pay",
     Action.OPEN_IN_STORE: "🛒 Open in store",
     Action.REJECT: "❌ Reject",
@@ -239,6 +248,8 @@ LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
     Action.STOP: "❌ ನಿಲ್ಲಿಸಿ",
     Action.ADD_MORE: "➕ ಇನ್ನೂ ಸೇರಿಸಿ",
+    Action.CHANGE: "✏ ಬದಲಿಸಿ",
+    Action.URGENT: "⚡ ತುರ್ತು",
     Action.APPROVE: "✅ ಒಪ್ಪಿ, ಪಾವತಿಸಿ",
     Action.OPEN_IN_STORE: "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
     Action.REJECT: "❌ ತಿರಸ್ಕರಿಸಿ",

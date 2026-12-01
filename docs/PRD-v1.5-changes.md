@@ -84,14 +84,14 @@ No asker ever has to type a code.
   - Built as: the window is an unused `add` prompt for the asker (payload `add_to` = the mandate_id), checked to be at most 10 min old, so there is no schema change. `Gate.prepare_order` uses it in the same transaction as the replace. Only new items count: an item already on the list (same `sku_id` and `spin_id`) is ignored and keeps its old quantity. Changing a quantity is plain speech (a normal replace), not Add item. If nothing new is left, the gate sends "Those items are already on your order. Nothing changed." (text and voice) and keeps the order and the window as they were. Rule 5 is checked on the new items only. The old read-back stays valid until the new one exists: while the store cart is exactly the old mandate's, the merged list is tried in the store cart first and the caps and checks run on what the store reads back. If any fails, the old lines are written back and the cart must hash like the old mandate again; the old mandate stays `PREPARED` with working buttons, the window stays open, and the asker gets "Adding that goes over the limit of {cap}. Your order above is unchanged." (or a general "I could not add that" text). If the old lines cannot be put back and checked, the old order is ended and the asker told. The old lines come from the old mandate's own `request_json` (the gate holds them, the model never types them), so they are not searched again; the store's cart read-back after the fill still checks stock and price for every line. An agent key and a reorder never use the window.
 - The new read-back is code-written from the gate's own diff: "Added: {items}. Now {n} items, total {total}." then the full list in text. The voice note speaks only the added lines, the new total and the buttons, not the whole list.
 - Saying "also add milk" without the button still works as before (model resends the full list, normal read-back).
-- Only before Confirm. After Confirm the asker can only Stop.
+- Only before Confirm. After Confirm the asker has "✏ Change" and Stop (section 9E, 2 Dec).
 
 **Not clunky.** Each step is one voice note plus one text with buttons. Never a run of 4 messages.
 
 ## 6. One open order per approver, and a queue (P2)
 The approver has one store cart. Only one order can be in it.
 - While another asker's order is open (any state that is not an end state in `contracts.py`: `WAITING_FOR_CART` through `PLACED_PENDING_PAYMENT`), a new order is **held in Ordr** (state `HELD`), not in the store cart.
-- **An unreviewed `NEEDS_REVIEW` is not a queue.** New orders are refused with `needs_review`, as in v1.4.2. The last order may have been placed, so an order held through it could be a duplicate. Orders already held before it are released after the approver taps "I have checked it".
+- **An unreviewed `NEEDS_REVIEW` holds new orders** (changed 2 Dec, section 9E; was: refused with `needs_review`). The asker hears "I have kept your order. Your family must first check the last order in the store app." Nothing goes in the store cart and nothing is released until the approver taps "I have checked it": then the held orders are released as usual (searched again, read back, Confirm). The last order may have been placed, so the approver checks it first; that is what stops a duplicate.
 - The held order is the asker's matched item list (`sku_id`, `spin_id`, `qty`, `heard_as`). Nothing is filled and nothing is priced yet.
 - The asker hears: "Your order is in line. I will tell you when it is your turn." The approver's card shows "1 more order waiting".
 - When the open order ends, Ordr takes the oldest held order, searches each item again (rule 5), fills the cart and sends the normal read-back. The asker taps Confirm as usual. No new pricing logic: the read-back and all checks are the same as now. An item that is gone or out of stock ends that held order ("not available"), never a swap, and the next one gets its turn.
@@ -181,7 +181,7 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - **Any wording works** for status, problems, help, settings, language and voice, typed or spoken. The exact phrases stay as the fast path. Otherwise the model may call `get_order_status` or a bot-side `report_problem` step (not a server tool, rule 4 holds). It takes no item or reason from the model: code runs the 9D buttons. Status answers cover every state, not only after payment.
 - **"help" and "my settings"** for both roles, text and voice. The address shown is the store account's saved address, never typed in chat. Address changes happen in the store app (the approver's account), as with Swiggy.
 - **Change after Confirm** (replaces "After Confirm the asker can only Stop" in section 5): "✏️ Change" ends the waiting mandate, stops the approver's card, and reads the same lines back for editing by speech. Approver Reject stays final.
-- **Approver edits** by speech or text while a card is open ("remove the chips"). New mandate and card for the approver, code-written diff to both. No asker Confirm needed: the payer decided.
+- **Approver edits** (changed 2 Dec, team call): the approver's words never reach the model or the tools (`caller_for`, unchanged). Typed text while an asker's card waits gets a code-written answer: tap "🛒 Open in store" and edit the cart in the store app, then pay there (as in Swiggy's own app), or tap "❌ Reject" and ask the asker to tap "✏ Change". Pitch line: "the approver's chat never drives the AI, only taps".
 - **No frozen asker** (changes section 6): after Reject, Don't pay or `NEEDS_REVIEW` the asker is told at once. During `NEEDS_REVIEW` new asker orders are held, never refused, and released after "I have checked it". The review message also gets "🛒 Open in store".
 - **Wider demo catalogue**, about 1,000 made-up products with English, Hindi and Kannada synonyms. "Not in this store" offers close real items as tap choices, never a silent swap.
 - **Urgent** flag: card marked urgent, earlier reminder. Never an automatic approval or payment.
@@ -197,6 +197,26 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - "problem" (word or routed) while the newest paid order is not delivered yet answers with its tracking instead of "no delivered order".
 - "help" / "commands" / "what can you do" / ಸಹಾಯ: code-written list per role, spoken for voice-on askers. "hi" still gets the welcome. "did not understand" now adds "or say help".
 - "my settings" / ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್ (any member): label and role, language, voice, approver, the household address saved from the store account at setup, per-order cap, and what is left of the monthly cap.
+
+**As built: W2 part A, Change after Confirm (2 Dec)**
+- The asker's waiting message has "✏ Change" / "✏ ಬದಲಿಸಿ" and Stop. Change is an order button (asker only, own order, `PARENT_CONFIRMED`, not a self-order). New move `PARENT_CONFIRMED` to `PREPARED`, one transaction: the same mandate goes back to the read-back, any open Add item window is closed, the approver gets "{label} is changing their order. The card above no longer works." Approve and Reject on the old card then answer "no longer active". Nothing in the store changes, so rule 7 is untouched.
+- The asker gets the read-back again with the head "Your order is back with you. Say what to add, remove or change, then tap Confirm again". Speech changes it as before Confirm (full new list, new mandate). The model prompt now names remove, quantity and swap; a swap searches the new product first (rule 5).
+- Confirm again sends a new card. The mandate's expiry is unchanged.
+
+**As built: W2 part C, no frozen asker (2 Dec)**
+- Reject and Don't pay already told the asker at once (`rejected`, `unpaid`, `needs_review` to both). The asker's review text now says "You can still tell me what you need: I will keep it until they have checked." instead of "do not order again".
+- During an unreviewed `NEEDS_REVIEW`, `prepare_order` holds the new order (`held` with `review: true`) instead of refusing. `account_busy` already stops releases until "I have checked it"; that tap's press releases the oldest held order.
+- The approver's review message links to the order in the store app (`{STORE_APP_URL site}/orders/{order_id}`, in the text and as a link button on Telegram), next to "I have checked it". Built by code from settings, never the store's answer. The approver's text says "New orders wait until you tap ...".
+
+**As built: W2 part B, approver asks for a change (2 Dec)**
+- `Actions.command`: any approver text that is not a command (add, remove, a contact, a pending label) while an asker's order is `PARENT_CONFIRMED` (not a self-order) sends `edit_how` and answers `edit_how`. Nothing about the order changes, no store call. Without a store app link the text names only Reject and Change.
+- Approver voice notes are still not transcribed (unchanged).
+
+**As built: W4 part 1, Urgent (2 Dec)**
+- The asker's waiting message has three buttons: "✏ Change", "⚡ Urgent" / "⚡ ತುರ್ತು", "❌ Stop". The words "urgent", "it is urgent", "emergency", "ಅರ್ಜೆಂಟ್", "ತುರ್ತು" (whole message) do the same for the asker's order waiting for approval.
+- Urgent is an order button (asker only, own order, `PARENT_CONFIRMED`). The approver gets the same card again with the head "⚡ URGENT: {label} needs this order soon" and the same buttons. Once per order (audit `marked_urgent`); a second tap tells the asker "{approver} already knows". The asker hears "I have told {approver} it is urgent. Nothing is bought until they approve. If it cannot wait, please call them."
+- No earlier timed reminder was added: the urgent card is itself the immediate nudge, and the normal reminder (section 8) still comes later. Never an automatic approval or payment.
+- Backup approver (W4 part 2): not built. Roadmap and Q&A line.
 
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
