@@ -90,6 +90,7 @@ def payload(kind: str, **more) -> dict:
         "handoff_failed": {"mandate_id": "m1"},
         "handed_off": {"mandate_id": "m1", "approver_label": "Ravi"},
         "asker_changing": {"mandate_id": "m1", "asker_label": "Amma"},
+        "edit_how": {"mandate_id": "m1", "asker_label": "Amma", "store": True},
         "track_state": {"state": "approve_wait", "approver": "Ravi"},
         "settings_show": {
             "label": "Amma",
