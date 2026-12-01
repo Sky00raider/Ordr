@@ -182,6 +182,14 @@ class HttpGate:
         body: dict[str, Any] = {"number": number} if number is not None else {}
         return _json(await self._request("POST", "/nudge", json=body))
 
+    async def has_prepared(self, number: str) -> bool:
+        """True if this active asker has an unexpired PREPARED order waiting for Confirm."""
+        response = await self._request("GET", "/prepared", number=number, allow=(200, 404))
+        if response.status_code == 404:
+            return False
+        found = _json(response)
+        return isinstance(found, dict) and found.get("open") is True
+
     async def close(self) -> None:
         await self._client.aclose()
 

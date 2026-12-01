@@ -1313,14 +1313,17 @@ def _product_dict(p: StoreProduct) -> dict[str, Any]:
 
 
 def _for_model(product: dict[str, Any]) -> dict[str, Any]:
-    """A product as the model sees it: name and brand without links, handles or long digit runs,
-    80 characters at most. The search cache keeps the store's own text (re-search, choice
+    """A product as the model sees it: name, brand and pack without links, handles or long digit
+    runs, 80 characters at most. The search cache keeps the store's own text (re-search, choice
     labels and cards use it)."""
-    return {
+    cleaned = {
         **product,
         "name": clean_product_text(product["name"]),
         "brand": clean_product_text(product["brand"]),
     }
+    if "pack" in product:
+        cleaned["pack"] = clean_product_text(product["pack"])
+    return cleaned
 
 
 def add_window_order(

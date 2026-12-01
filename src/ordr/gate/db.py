@@ -1552,10 +1552,10 @@ def end_pause(
 
 
 def reminders_due(conn: sqlite3.Connection, now: datetime, after: timedelta) -> list[sqlite3.Row]:
-    """Cards still waiting for the approver `after` since the asker's first Confirm, with no
+    """Cards still waiting for the approver `after` since the asker's latest Confirm, with no
     Stop request and no reminder yet. Oldest first."""
     return conn.execute(
-        "SELECT m.* FROM mandates m JOIN (SELECT mandate_id, MIN(ts) AS ts FROM audit_log "
+        "SELECT m.* FROM mandates m JOIN (SELECT mandate_id, MAX(ts) AS ts FROM audit_log "
         "WHERE event = 'parent_confirmed' GROUP BY mandate_id) c ON c.mandate_id = m.id "
         "WHERE m.state = ? AND m.stop_requested_at IS NULL AND c.ts <= ? "
         "AND NOT EXISTS (SELECT 1 FROM reminders r WHERE r.mandate_id = m.id) "
@@ -1604,12 +1604,31 @@ def latest_paid(
     conn: sqlite3.Connection, asker_id: str, now: datetime, window: timedelta
 ) -> sqlite3.Row | None:
     """This asker's most recently paid order, if it was paid within `window`."""
+    rows = recent_paid(conn, asker_id, now, window, limit=1)
+    return rows[0] if rows else None
+
+
+def recent_paid(
+    conn: sqlite3.Connection, asker_id: str, now: datetime, window: timedelta, *, limit: int = 5
+) -> list[sqlite3.Row]:
+    """This asker's paid orders within `window`, newest first."""
     return conn.execute(
         f"SELECT m.*, p.ts AS paid_at FROM mandates m JOIN ({_PAID_AT}) p "  # noqa: S608
         "ON p.mandate_id = m.id WHERE m.asker_id = ? AND m.state = ? "
-        "AND m.order_id IS NOT NULL AND p.ts > ? ORDER BY p.ts DESC, m.rowid DESC LIMIT 1",
-        (asker_id, State.PAID.value, iso(now - window)),
-    ).fetchone()
+        "AND m.order_id IS NOT NULL AND p.ts > ? ORDER BY p.ts DESC, m.rowid DESC LIMIT ?",
+        (asker_id, State.PAID.value, iso(now - window), limit),
+    ).fetchall()
+
+
+def prepared_open(conn: sqlite3.Connection, asker_id: str, now: datetime) -> bool:
+    """True if this asker has an unexpired PREPARED order waiting for Confirm."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM mandates WHERE asker_id = ? AND state = ? AND expires_at > ? LIMIT 1",
+            (asker_id, State.PREPARED.value, iso(now)),
+        ).fetchone()
+        is not None
+    )
 
 
 def latest_order(conn: sqlite3.Connection, asker_id: str, since: datetime) -> sqlite3.Row | None:

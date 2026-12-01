@@ -621,6 +621,18 @@ async def internal_member(
     }
 
 
+@router.get("/prepared")
+async def internal_prepared(
+    request: Request, x_ordr_number: Annotated[str | None, Header()] = None
+) -> Any:
+    """True when an active asker has an unexpired PREPARED order waiting for Confirm."""
+    actions: Actions = request.app.state.actions
+    member = gdb.member_for_number(actions.db.conn(), x_ordr_number)
+    if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+        return JSONResponse({"detail": "not_found"}, status_code=404)
+    return {"open": gdb.prepared_open(actions.db.conn(), member["member_id"], actions.gate.clock())}
+
+
 # ----- the app -----------------------------------------------------------------------------
 
 
