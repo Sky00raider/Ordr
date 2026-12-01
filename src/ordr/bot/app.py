@@ -80,6 +80,7 @@ def create_app(
                 api_secret=settings.vonage_api_secret,
                 signature_secret=settings.vonage_signature_secret,
                 sender=settings.vonage_from,
+                public_url=settings.bot_public_url,
             )
         )
         # No Meta secret in this mode, so /webhook stays shut even if one is left in .env.
@@ -194,6 +195,15 @@ def _add_vonage_routes(app: FastAPI, vonage: Vonage) -> None:
             return body
         vonage.log_status(body)
         return JSONResponse({"ok": True})
+
+    @app.get("/vonage/media/{name}")
+    async def vonage_media(name: str) -> Response:
+        """A voice note for Vonage to fetch. The random token is the only key; it expires."""
+        found = vonage.media(name)
+        if found is None:
+            return JSONResponse({"detail": "not found"}, status_code=404)
+        audio, mime = found
+        return Response(content=audio, media_type=mime, headers={"Cache-Control": "no-store"})
 
 
 app = create_app()

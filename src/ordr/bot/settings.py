@@ -41,6 +41,9 @@ class BotSettings(BaseSettings):
     vonage_api_secret: str = ""
     vonage_signature_secret: str = ""
     vonage_from: str = ""
+    # The tunnel's https address. Vonage fetches voice notes from <it>/vonage/media/...
+    # Optional: without it voice notes are skipped and text still goes
+    bot_public_url: str = ""
 
     anthropic_api_key: str = ""
     llm_model: str = "claude-opus-5-5"
@@ -101,3 +104,13 @@ def check_settings(settings: BotSettings) -> None:
         raise StartupError(f"these settings are empty: {', '.join(empty)}")
     if settings.channel == "vonage" and not _digits_only(settings.vonage_from.strip()):
         raise StartupError("VONAGE_FROM must be digits only")
+    public = settings.bot_public_url.strip()
+    if public and not _public_url_ok(public):
+        raise StartupError("BOT_PUBLIC_URL must be an https address with no path, e.g. the tunnel")
+
+
+def _public_url_ok(value: str) -> bool:
+    if not value.isascii() or not value.startswith("https://") or len(value) > 200:
+        return False
+    rest = value[len("https://") :].rstrip("/")
+    return bool(rest) and not any(c in rest for c in "/?#@ ")

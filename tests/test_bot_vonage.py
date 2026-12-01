@@ -272,9 +272,10 @@ async def test_a_reply_that_is_not_ours_or_malformed_is_ignored():
     assert await vonage.parse(inbound("reply")) == []
 
 
-async def test_audio_is_a_marker_with_empty_bytes():
+async def test_audio_is_a_marker_with_empty_bytes_and_its_url():
     (got,) = await make()[0].parse(inbound("audio", audio={"url": "https://example.test/a"}))
     assert got.audio == b"" and got.text is None and got.action is None
+    assert got.audio_id == "https://example.test/a" and got.audio_type == "audio/ogg"
 
 
 async def test_everything_else_is_ignored():
@@ -434,13 +435,14 @@ async def test_a_timeout_or_network_error_is_not_retried_here_and_is_not_permane
     assert type(error).__name__ in str(caught.value)
 
 
-async def test_200_and_202_are_success_and_the_voice_is_not_built():
+async def test_200_and_202_are_success_and_voice_needs_a_public_url():
     for status in (200, 202):
-        vonage, _, _ = make(Calls(status))
+        vonage, calls, _ = make(Calls(status))
         await vonage.send_text(PARENT, "a")
     with pytest.raises(ChannelError) as caught:
-        await vonage.send_voice(PARENT, b"x", "audio/ogg")
+        await vonage.send_voice(PARENT, b"OggS-voice", "audio/ogg")
     assert caught.value.permanent is True
+    assert len(calls.requests) == 1  # only the text: no voice request without BOT_PUBLIC_URL
 
 
 # ----- the routes ----------------------------------------------------------------------------
