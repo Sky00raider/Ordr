@@ -74,6 +74,7 @@ class Action(StrEnum):
     # order buttons: ref is a mandate_id
     CONFIRM = "confirm"
     STOP = "stop"
+    ADD_MORE = "add_more"  # the asker's "Add item" on the read-back (PRD v1.5 s. 5)
     APPROVE = "approve"
     OPEN_IN_STORE = "open_in_store"
     REJECT = "reject"
@@ -118,6 +119,7 @@ class PromptKind(StrEnum):
 _ORDER_ACTIONS = (
     Action.CONFIRM,
     Action.STOP,
+    Action.ADD_MORE,
     Action.APPROVE,
     Action.OPEN_IN_STORE,
     Action.REJECT,
@@ -132,7 +134,7 @@ _ORDER_ACTIONS = (
 
 # Order buttons: who may press them. The mandate in `ref` must be this member's household's.
 ACTION_ROLES: dict[Action, Role] = {
-    action: Role.PARENT if action in (Action.CONFIRM, Action.STOP) else Role.KID
+    action: Role.PARENT if action in (Action.CONFIRM, Action.STOP, Action.ADD_MORE) else Role.KID
     for action in _ORDER_ACTIONS
 }
 
@@ -178,6 +180,7 @@ def label_units(text: str) -> int:
 LABELS: dict[Action, str] = {
     Action.CONFIRM: "✅ Confirm",
     Action.STOP: "❌ Stop",
+    Action.ADD_MORE: "➕ Add item",
     Action.APPROVE: "✅ Approve and pay",
     Action.OPEN_IN_STORE: "🛒 Open in store",
     Action.REJECT: "❌ Reject",
@@ -204,6 +207,7 @@ LABELS: dict[Action, str] = {
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
     Action.STOP: "❌ ನಿಲ್ಲಿಸಿ",
+    Action.ADD_MORE: "➕ ಇನ್ನೂ ಸೇರಿಸಿ",
     Action.APPROVE: "✅ ಒಪ್ಪಿ, ಪಾವತಿಸಿ",
     Action.OPEN_IN_STORE: "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
     Action.REJECT: "❌ ತಿರಸ್ಕರಿಸಿ",

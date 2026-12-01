@@ -158,7 +158,11 @@ async def test_an_asker_switches_to_kannada_and_every_message_follows(live):
     await live.prepared()
     readback = next(r for r in await live.drain() if r["kind"] == "readback")
     assert readback["lang"] == "kn"
-    assert [b["label"] for b in readback["buttons"]] == ["✅ ಸರಿ, ಮುಂದುವರಿಸಿ", "❌ ನಿಲ್ಲಿಸಿ"]
+    assert [b["label"] for b in readback["buttons"]] == [
+        "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
+        "➕ ಇನ್ನೂ ಸೇರಿಸಿ",
+        "❌ ನಿಲ್ಲಿಸಿ",
+    ]
 
 
 async def test_the_approver_chooses_kannada_and_gets_a_kannada_card(live):

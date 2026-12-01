@@ -94,3 +94,20 @@ def test_long_readback_is_not_truncated_and_mime_detection_works():
     assert _detect_mime(b"OggS\x00") == "audio/ogg"
     assert _detect_mime(b"RIFF\x00\x00\x00\x00WAVE") == "audio/wav"
     assert _detect_mime(b"ID3\x03\x00") == "audio/mpeg"
+
+
+def test_the_add_item_button_has_a_spoken_hint_in_both_languages():
+    buttons = [
+        Button(Action.CONFIRM, "m1", "✅ Confirm"),
+        Button(Action.ADD_MORE, "m1", "➕ Add item"),
+        Button(Action.STOP, "m1", "❌ Stop"),
+    ]
+    line = "Added: 2 x Milk (1 L). Now 4 items, total Rs 435."
+    en = spoken_text(line, buttons, "en")
+    assert en == (
+        f"{line} Tap the green tick to confirm. Tap the plus to add more items. "
+        "Tap the red cross to stop."
+    )
+    kn = spoken_text("ಸೇರಿಸಿದ್ದು: ಹಾಲು.", buttons, "kn")
+    assert "ಇನ್ನೂ ಸೇರಿಸಲು ಪ್ಲಸ್ ಗುರುತು ಒತ್ತಿ." in kn
+    assert "➕" not in en and "➕" not in kn

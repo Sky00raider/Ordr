@@ -115,7 +115,8 @@ def warn_if_no_household(db: gdb.Database) -> None:
 
 
 async def sweep_forever(actions: Actions, seconds: float) -> None:
-    """Close late payments, expire old mandates, remind the approver once, release the queue.
+    """Close late payments, send new delivery stages, expire old mandates, remind the approver
+    once, release the queue.
     One failure never stops the timer. The first run is at start, so held orders left from
     before a restart move on."""
     while True:
@@ -123,6 +124,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             await actions.sweep_payments()
         except Exception as exc:
             log.error("payment sweep failed: %s", type(exc).__name__)
+        try:
+            await actions.sweep_delivery()
+        except Exception as exc:
+            log.error("delivery sweep failed: %s", type(exc).__name__)
         try:
             gdb.expire_due(actions.db, actions.gate.clock())
             gdb.expire_invites(actions.db, actions.gate.clock())
@@ -265,6 +270,8 @@ def pull_outbox(actions: Actions, settings: Settings) -> list[dict[str, Any]]:
                     "kind": row["kind"],
                     "text": message.text,
                     "speak": message.speak and bool(row["voice"]),
+                    # An "Added" read-back speaks only that line (the text has the full list).
+                    **({"spoken": message.spoken} if message.spoken else {}),
                     "lang": lang,
                     "buttons": [
                         {"action": action.value, "ref": ref, "label": text}
@@ -467,6 +474,15 @@ async def internal_reorder(
     """ "Same as last time" from an asker. See Actions.reorder."""
     actions: Actions = request.app.state.actions
     return await actions.reorder(x_ordr_number or "", prepare=body.prepare)
+
+
+@router.post("/where")
+async def internal_where(
+    request: Request, x_ordr_number: Annotated[str | None, Header()] = None
+) -> dict[str, Any]:
+    """ "Where is my order" from an asker. See Actions.where_is. Read only."""
+    actions: Actions = request.app.state.actions
+    return await actions.where_is(x_ordr_number or "")
 
 
 @router.post("/command")

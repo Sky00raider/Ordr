@@ -77,6 +77,15 @@ No asker ever has to type a code.
 - A choice press can never Confirm, Approve or pay. `prepare_order` still refuses an item ID not seen in a search in the last 15 minutes (rule 5).
 - Two rounds of questions at most per order. After that: "Please say the order again."
 
+**Add item on the read-back (1 Dec, P1).**
+- The asker's read-back has 3 buttons: "✅ Confirm", "➕ Add item", "❌ Stop". Kannada label must fit 20 units.
+- "➕ Add item" is an order button (`ref` = `mandate_id`, asker only, mandate must be this asker's and `PREPARED`). The press goes to code (rule 2). It opens an `add` window for that mandate (10 min) and sends fixed text plus voice: "Say or type what to add. The items above stay."
+- The asker's next voice note or text goes to the model as usual. While the window is open, the model calls `prepare_order` with only the new items. The gate adds them to the old mandate's lines itself (same item: quantities add), so the model cannot drop or change an old item. Then the normal path: search cache check (rule 5), replace the asker's own draft, caps, new `mandate_id`. Old buttons stop working.
+  - Built as: the window is an unused `add` prompt for the asker (payload `add_to` = the mandate_id), checked to be at most 10 min old, so there is no schema change. `Gate.prepare_order` uses it in the same transaction as the replace. Only new items count: an item already on the list (same `sku_id` and `spin_id`) is ignored and keeps its old quantity. Changing a quantity is plain speech (a normal replace), not Add item. If nothing new is left, the gate sends "Those items are already on your order. Nothing changed." (text and voice) and keeps the order and the window as they were. Rule 5 is checked on the new items only. The old read-back stays valid until the new one exists: while the store cart is exactly the old mandate's, the merged list is tried in the store cart first and the caps and checks run on what the store reads back. If any fails, the old lines are written back and the cart must hash like the old mandate again; the old mandate stays `PREPARED` with working buttons, the window stays open, and the asker gets "Adding that goes over the limit of {cap}. Your order above is unchanged." (or a general "I could not add that" text). If the old lines cannot be put back and checked, the old order is ended and the asker told. The old lines come from the old mandate's own `request_json` (the gate holds them, the model never types them), so they are not searched again; the store's cart read-back after the fill still checks stock and price for every line. An agent key and a reorder never use the window.
+- The new read-back is code-written from the gate's own diff: "Added: {items}. Now {n} items, total {total}." then the full list in text. The voice note speaks only the added lines, the new total and the buttons, not the whole list.
+- Saying "also add milk" without the button still works as before (model resends the full list, normal read-back).
+- Only before Confirm. After Confirm the asker can only Stop.
+
 **Not clunky.** Each step is one voice note plus one text with buttons. Never a run of 4 messages.
 
 ## 6. One open order per approver, and a queue (P2)
@@ -100,7 +109,10 @@ The approver has one store cart. Only one order can be in it.
 If the approver has not acted within a new policy key `approver_reminder_minutes` (demo: 10), one reminder goes to the approver and the asker hears "Still waiting for {approver label}." There is never a second reminder and never an automatic approval.
 
 ## 9. Demo store app (P0, Joel, built)
-- Web pages served by the dummy store on port 8004: search (`/`), cart (`/cart`), orders (`/orders`) and order status (`/orders/{id}`). Working name "Demo Mart". Catalogue: 42 made-up items in `catalogue.json`. It refreshes by itself (polling about every second).
+- Web pages served by the dummy store on port 8004: home (`/`), search (`/search`), aisles (`/categories`, `/c/{aisle}`), cart (`/cart`), orders (`/orders`) and order status (`/orders/{id}`). One page shell that switches views in the browser, so it feels like an app: bottom tab bar, add buttons that turn into - qty +, a pack picker sheet, a floating cart bar, light and dark. Working name "Demo Mart". It refreshes by itself (polling about every second) and says "Cart updated outside this app" when the AI or another screen changes the cart.
+- Catalogue (2 Dec): about 320 made-up products in 24 aisles in `catalogue.json`, built by `scripts/build_catalogue.py`. The 42 original products keep their ids and prices. Pictures are drawn icons per aisle, no product photos or real brands. English and Kannada keywords. Groceries and essentials only.
+- Search (2 Dec): each word must start a word of the product (name, keyword, brand), name hits rank first, ties keep catalogue order. "oil" no longer finds "boiled". Same ranking for the MCP `search_products` tool and the app.
+- Bill (2 Dec): small cart fee Rs 20 when the item total is under Rs 99, store minimum lowered from Rs 99 to Rs 49. The demo order (Rs 345) is unchanged. Fees stay out of the cart hash (rule 10).
 - It shows the approver's store account, the same cart the MCP tools fill. Anyone using it can add or remove items: that is the live tamper test.
 - "Open in store" (N8, P2) links the approver to this app's cart page.
 - Own name and colours. No Swiggy logo, colours or badge. Top banner: "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders."
@@ -116,6 +128,30 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - **Ordr learns the result only from the store:** the gate polls `check_payment_status` for orders in `PLACED_PENDING_PAYMENT` and moves them to `PAID` on a terminal success, then sends the receipt. Nothing the page or the chat says counts as paid. Failure or timeout: `UNPAID`, as today.
 - "❌ Don't pay" stays a chat press (rule 2). Without an https `STORE_APP_URL`, the old in-chat "💳 Pay" (simulated PIN) is used.
 - Claims: say "Razorpay test mode" and "no real money". Never "real payments".
+
+## 9C. Delivery tracking for the asker (1 Dec, P2)
+- The demo store gets delivery stages after payment: `PLACED`, `PACKED`, `OUT_FOR_DELIVERY` (with minutes left), `DELIVERED`, moved on a timer (demo speed, set in the store). Modelled on Swiggy's published order tools where they have one; our assumption otherwise.
+- **Ask any time:** the asker says or types "where is my order" / "ಆರ್ಡರ್ ಎಲ್ಲಿದೆ" (and close variants). Code answers from the store's order status, never the model; voice note if voice is on. No open paid order: says so.
+- **Updates sent automatically:** each stage change for a paid order goes to the asker (voice note if voice is on) and a short line to the approver. Code-written, both languages, from store data. One message per stage, never repeated.
+- Read only: tracking never changes an order and adds no assistant tool (rule 4).
+- **As built (1 Dec):**
+  - The store has a new tool, `get_delivery_status(orderId, addressId)`, shaped like Swiggy's documented one, plus our `stage` and `etaMinutes`. Swiggy documents no stage values, so the four stages and their timing are our assumption. `get_orders` carries the stage in `currentStatus` and `statusMessage`; `status` stays `CONFIRMED`.
+  - `DELIVERY_STAGE_SECONDS` (default 20) sets the time per stage. The minutes left count down from a modelled 8 minutes during `OUT_FOR_DELIVERY`.
+  - `PLACED` is recorded but not sent: the receipt already says the order is confirmed. Updates go for `PACKED`, `OUT_FOR_DELIVERY` and `DELIVERED`. If the gate misses a stage, only the latest is sent. A new minutes value within the same stage is not a new message.
+  - The stage sent is an audit row (`delivery_stage`), so a restart never repeats one. No table change.
+  - Tracking stops at `DELIVERED`, or 3 hours after payment.
+  - Self-orders get one message, to the approver.
+  - "Where is my order" is for askers only and reads their latest order paid in the last 3 hours. The approver gets the usual fixed reply.
+  - Item names in the messages come from the saved quote, which was checked against the store order before `PAID`.
+- Later (depends on the ElevenLabs challenge rules): a phone call to the asker when the order is out for delivery.
+
+## 9D. After delivery: "Did everything arrive?" and problems (1 Dec, P2, after 9C)
+- About 10 minutes after `DELIVERED`, the asker gets "Did everything arrive?" (voice note if voice is on) with "✅ All OK" / "⚠️ Problem". The asker can also say or type "problem" / "ಸಮಸ್ಯೆ" (TODO Farzin) about their latest delivered order. Code handles both, never the model.
+- **All OK:** the approver gets "✅ {label} says everything arrived." Item memory is saved only after All OK or no answer in 24 h, never for an item reported as a problem.
+- **Problem:** two taps, no typing. Which item (buttons or a list from the order's items, code-written from store data), then what is wrong: Missing / Wrong item / Damaged or expired / Other. Optional voice note (transcribed, shown as "{label} said: ...") and optional photo, forwarded to the approver and never stored. Presses are prompts, checked like every prompt (rule 6).
+- **Approver:** gets "⚠️ Problem from {label}: {item}, {reason}" with "🛒 Report to store" (link to the store app's help page for that order, Mini App on Telegram) and "✅ Noted". The approver takes it up with the store: they paid, so any refund goes back to them.
+- **Ordr only carries the complaint.** Swiggy's published MCP tools have no complaint, refund or cancel tool, so Ordr never files one and never moves money. The demo store app's help page can mark "Refund requested" (store side, demo only).
+- The audit log records All OK and each problem (item, reason; no voice text, no photo).
 
 ## 9A. Home page and judge screen (1 Dec, Niranjan)
 - **Home page:** explains Ordr and sends people into the chat. Phone first, large text, English and Kannada. Steps for approvers and askers with pictures of the real buttons, a link and QR code to the bot. No sign-in, forms, setup, approvals or payments: it never changes anything. Never shows numbers or household data. Built (#59). It has a try-it simulation: visitors tap the real buttons against a made-up cart, rendered from the real message templates, including a tamper test that blocks with 0 checkout calls. It runs on the page only, makes no requests, and is labelled "Simulation on this page only. Nothing is sent or ordered." `BOT_LINK` accepts only `https://t.me/<bot>` or `https://wa.me/message/<code>`, never a phone-number link.
@@ -156,6 +192,8 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 
 ## 11A. Parked ideas (not in this build)
 - **Spending companion app** (1 Dec): orders, spend and trends across quick-commerce stores. Parked: no real order history to show in a demo, needs sign-in and household data on the web (ruled out in CLAUDE.md), and goes against "no new app to learn". Smaller version if wanted: an approver "spend" / "ಖರ್ಚು" summary in the chat, plus a read-only spending panel on the judge screen.
+
+- **More than one approver** (1 Dec, after the payment page if time, else roadmap): up to 2 approvers, each with their own store account, cart and caps, same household address. The asker picks with a tap when confirming, or "Send to {other} instead" at the reminder. Every check stays per approver. Needs table changes (Niranjan).
 
 ## 11C. What data Ordr keeps (1 Dec)
 For judges and privacy questions. The same for every asker, any age.

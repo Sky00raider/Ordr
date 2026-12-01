@@ -97,6 +97,13 @@ def get_orders(count: int = 10, orderType: str | None = None, activeOnly: bool =
     return _run(STORE.get_orders, count, orderType, activeOnly)
 
 
+@mcp.tool
+def get_delivery_status(orderId: str, addressId: str) -> dict:
+    """Delivery progress for an order. Shaped like the documented tool, plus `stage` and
+    `etaMinutes` (our assumption, see state.py). Read only."""
+    return _run(STORE.get_delivery_status, orderId, addressId)
+
+
 @mcp.custom_route("/demo/pay", methods=["POST"])
 async def demo_pay(request: Request) -> JSONResponse:
     """Simulated UPI PIN. Body: {"paasId": ...}. Marks a pending, unexpired payment SUCCESS.
@@ -140,6 +147,7 @@ if __name__ == "__main__":
     from ordr.store.app import serve_in_thread
 
     settings = Settings()
+    STORE.stage_seconds = settings.delivery_stage_seconds
     if settings.store_app_port:
         # Same process, same STORE object, so the pages and the MCP tools show one cart.
         serve_in_thread(
