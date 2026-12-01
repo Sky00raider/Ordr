@@ -1,6 +1,10 @@
 """Speech-to-text for asker voice notes (PRD v1.5 section 5, TRD section 2).
 
-Sarvam `saaras:v4` handles Kannada, English and code-mix, and accepts OGG Opus directly.
+ElevenLabs Scribe (default) takes OGG Opus and Kannada, and up to hours per file, so it gets
+the whole note in one call. The member's language goes as `language_code` and the other one as
+`secondary_language_codes`, for Kannada-English code-mix.
+
+Sarvam (fallback) `saaras:v4` handles Kannada, English and code-mix, and accepts OGG Opus directly.
 Its simple REST call caps at 30 s, while Ordr allows up to 60 s per voice note, so longer
 OGG Opus streams are split into <= 28 s OGG Opus chunks in pure Python before calling Sarvam.
 """
@@ -20,6 +24,10 @@ SARVAM_STT_URL = "https://api.sarvam.ai/speech-to-text"
 DEFAULT_STT_MODEL = "saaras:v4"
 OPUS_SAMPLE_RATE = 48000
 LANG_CODES = {"en": "en-IN", "kn": "kn-IN"}
+# elevenlabs.io/docs/api-reference/speech-to-text/convert, checked 2026-12-01.
+# secondary_language_codes needs scribe_v3.
+ELEVENLABS_STT_URL = "https://api.elevenlabs.io/v1/speech-to-text"
+DEFAULT_ELEVENLABS_STT_MODEL = "scribe_v3"
 
 _OGG_MAGIC = b"OggS"
 _NO_GRANULE = 0xFFFFFFFFFFFFFFFF
@@ -241,8 +249,69 @@ def _filename_for_mime(mime: str) -> str:
     return _MIME_FILENAMES.get(mime, "voice.ogg")
 
 
+class ElevenLabsStt:
+    """ElevenLabs Scribe speech-to-text client."""
+
+    name = "elevenlabs"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str = DEFAULT_ELEVENLABS_STT_MODEL,
+        client: httpx.AsyncClient | None = None,
+        timeout: float = 60.0,
+    ) -> None:
+        self._api_key = api_key.strip()
+        self.model = model
+        self._client = client or httpx.AsyncClient()
+        self._timeout = timeout
+
+    async def transcribe(self, audio: bytes, audio_type: str, lang: str) -> str:
+        if not audio:
+            raise SpeechError("audio is empty")
+        if len(audio) > MAX_AUDIO_BYTES:
+            raise SpeechError("audio is too large")
+        duration = ogg_opus_duration(audio)
+        if duration is not None and duration > MAX_AUDIO_SECONDS:
+            raise SpeechError("audio is too long")
+        mime = _clean_mime(audio_type)
+        lang = lang if lang in LANG_CODES else "en"
+        other = "en" if lang == "kn" else "kn"
+        try:
+            response = await self._client.post(
+                ELEVENLABS_STT_URL,
+                headers={"xi-api-key": self._api_key},
+                files={"file": (_filename_for_mime(mime), audio, mime)},
+                data={
+                    "model_id": self.model,
+                    "language_code": lang,
+                    "secondary_language_codes": [other],
+                    "tag_audio_events": "false",
+                },
+                timeout=self._timeout,
+            )
+        except httpx.HTTPError as exc:
+            raise SpeechError(f"stt request failed: {type(exc).__name__}") from None
+        # Never the body: an error detail could echo what was said.
+        if response.status_code != 200:
+            raise SpeechError(f"stt answered {response.status_code}")
+        try:
+            body = response.json()
+        except ValueError:
+            raise SpeechError("stt returned invalid json") from None
+        if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+            raise SpeechError("stt returned unexpected shape")
+        return body["text"].strip()
+
+    async def close(self) -> None:
+        await self._client.aclose()
+
+
 class SarvamStt:
     """Sarvam `saaras:v4` speech-to-text client."""
+
+    name = "sarvam"
 
     def __init__(
         self,

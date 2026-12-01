@@ -5,7 +5,10 @@ Used by `__main__` (Telegram) and `app` (Meta, Vonage).
 
 import asyncio
 import contextlib
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import TypeVar
 
 import anthropic
 
@@ -15,10 +18,14 @@ from ordr.bot.mcp_tools import CallLog, McpTools, Tools
 from ordr.bot.outbox import Outbox
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
-from ordr.bot.settings import BotSettings
-from ordr.bot.speech import SarvamStt, Transcriber
-from ordr.bot.tts import SarvamTts, Speaker
+from ordr.bot.settings import BotSettings, speech_provider
+from ordr.bot.speech import ElevenLabsStt, SarvamStt, Transcriber
+from ordr.bot.tts import ElevenLabsTts, SarvamTts, Speaker
 from ordr.contracts import Channel
+
+log = logging.getLogger("ordr.bot.runtime")
+
+T = TypeVar("T")
 
 
 @dataclass
@@ -64,9 +71,8 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         report=lambda number, why: gate.event(number, "question_blocked", why),
     )
     seen = SeenStore(settings.bot_db_path)
-    stt = SarvamStt(api_key=settings.stt_api_key) if settings.stt_api_key.strip() else None
-    tts_key = (settings.tts_api_key or settings.stt_api_key).strip()
-    tts = SarvamTts(api_key=tts_key) if tts_key else None
+    stt = make_stt(settings)
+    tts = make_tts(settings)
     pipeline = Pipeline(
         seen=seen,
         gate=gate,
@@ -85,6 +91,58 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
     )
 
 
+def _pick(
+    kind: str,
+    chosen: str,
+    builders: dict[str, Callable[[], T | None]],
+    fallback: bool,
+) -> T | None:
+    """Build the chosen provider. If it has no key, the other one, with one log line."""
+    made = builders[chosen]()
+    if made is not None or not fallback:
+        return made
+    other = "sarvam" if chosen == "elevenlabs" else "elevenlabs"
+    made = builders[other]()
+    if made is not None:
+        log.warning("%s_PROVIDER=%s has no key; using %s", kind, chosen, other)
+    return made
+
+
+def make_stt(
+    settings: BotSettings, provider: str | None = None, *, fallback: bool = True
+) -> Transcriber | None:
+    """Speech-to-text from settings, or None (voice in off) if no provider has a key."""
+    chosen = speech_provider(provider or settings.stt_provider, "STT_PROVIDER")
+    eleven_key = settings.elevenlabs_api_key.strip()
+    sarvam_key = settings.stt_api_key.strip()
+    builders: dict[str, Callable[[], Transcriber | None]] = {
+        "elevenlabs": lambda: ElevenLabsStt(api_key=eleven_key) if eleven_key else None,
+        "sarvam": lambda: SarvamStt(api_key=sarvam_key) if sarvam_key else None,
+    }
+    return _pick("STT", chosen, builders, fallback)
+
+
+def make_tts(
+    settings: BotSettings, provider: str | None = None, *, fallback: bool = True
+) -> Speaker | None:
+    """Text-to-speech from settings, or None (voice out off) if no provider has a key.
+
+    ElevenLabs also needs at least one voice ID. A missing language uses the other's voice.
+    """
+    chosen = speech_provider(provider or settings.tts_provider, "TTS_PROVIDER")
+    eleven_key = settings.elevenlabs_api_key.strip()
+    voices = {"en": settings.elevenlabs_voice_en, "kn": settings.elevenlabs_voice_kn}
+    has_voice = any(v.strip() for v in voices.values())
+    sarvam_key = (settings.tts_api_key or settings.stt_api_key).strip()
+    builders: dict[str, Callable[[], Speaker | None]] = {
+        "elevenlabs": lambda: (
+            ElevenLabsTts(api_key=eleven_key, voices=voices) if eleven_key and has_voice else None
+        ),
+        "sarvam": lambda: SarvamTts(api_key=sarvam_key) if sarvam_key else None,
+    }
+    return _pick("TTS", chosen, builders, fallback)
+
+
 def secrets_of(settings: BotSettings) -> list[str]:
     """Values to blank if one ever reaches a log line."""
     return [
@@ -97,6 +155,7 @@ def secrets_of(settings: BotSettings) -> list[str]:
         settings.vonage_api_secret,
         settings.vonage_signature_secret,
         settings.anthropic_api_key,
+        settings.elevenlabs_api_key,
         settings.stt_api_key,
         settings.tts_api_key,
     ]
