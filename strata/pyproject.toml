@@ -26,6 +26,9 @@ packages = ["src/strata"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# tests import examples/make_history.py; plain `pytest` (as in CI) does not put the
+# project folder on sys.path, `python -m pytest` does.
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
