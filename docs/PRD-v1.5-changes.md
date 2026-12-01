@@ -139,6 +139,7 @@ If the approver has not acted within a new policy key `approver_reminder_minutes
 - Last: a second dummy store, only if Zepto's published MCP tools differ enough from Swiggy's to prove something. ONDC stays a roadmap line (no shopping MCP; joining needs the Participant Portal and Beckn).
 
 ## 11B. Model backup (1 Dec, Arya)
+- **Model: Claude Haiku 5.5 by default** (1 Dec, was Opus 5.5, too slow). Set by `LLM_MODEL`. Sonnet if Haiku matches items worse on Farzin's notes. A wrong item shows in the read-back before Confirm; the gate checks every fact.
 - The bot's model is Claude. With `GEMINI_API_KEY` set, a Claude call that fails (API error or no answer in 20 s) goes to Gemini, and Claude is skipped for 60 s. A refusal does not fall back. Tools, checks and rules 1 to 11 are unchanged: the model still supplies no checked fact.
 - Privacy: when the backup is used, the asker's transcript and the search results also go to Google. Say so if asked.
 

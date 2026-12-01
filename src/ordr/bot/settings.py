@@ -49,7 +49,7 @@ class BotSettings(BaseSettings):
     store_app_url: str = ""
 
     anthropic_api_key: str = ""
-    llm_model: str = "claude-opus-5-5"
+    llm_model: str = "claude-haiku-5-5"
     # Backup model, used only when the Claude call fails. Empty key: no backup
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"

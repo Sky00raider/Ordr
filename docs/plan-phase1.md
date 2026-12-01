@@ -64,7 +64,7 @@ Checked against the code. These go before row 6 for Niranjan and alongside P0 fo
 | Niranjan | Store app as a PWA plus Telegram Mini App button for Open in store (PRD section 9) | Merged (#54). Not yet tried on a phone |
 | Joel | Fixed https address for the store app (8004): named Cloudflare tunnel or static ngrok domain. **Needed by the PWA** | To do |
 | Joel | Test sheet on two phones over Telegram, with Farzin. Meta appeal follow-up. One real Vonage voice test after merge (about 10 messages) | To do |
-| Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku vs current model | To do |
+| Arya | ElevenLabs vs Sarvam on Farzin's notes (`eval --stt-provider`), voice note to read-back time, Haiku (now the default) vs Sonnet on matching | To do |
 | Arya | Voice notes play on Android and iPhone over Telegram, Open in store link taps on Telegram | To do |
 | Farzin | 20+ voice notes with consent and `expected.json` (Drive, never git), Kannada wording check, demo script (`docs/demo-script.md`) | To do |
 

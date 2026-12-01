@@ -70,7 +70,7 @@ Until N7 is ready, Arya works against a fake gate that returns fixed responses i
 | Database | SQLite, WAL mode | No setup, real transactions | None | Built in |
 | Validation | Pydantic 2 | Strict inputs | None | Run |
 | WhatsApp | Meta Cloud API test number | Real WhatsApp buttons | Twilio sandbox, then Telegram | To verify. 90 min limit |
-| LLM | Claude Opus 5.5 (`claude-opus-5-5`), official `anthropic` SDK | Strong tool use and language handling | Set by `LLM_MODEL` | **Needs API credit.** Not covered by Claude Pro |
+| LLM | Claude Haiku 5.5 (`claude-haiku-5-5`) by default since 1 Dec (was Opus 5.5), official `anthropic` SDK. Gemini as backup | Fast enough for a live chat; the gate checks every fact, so a weaker model cannot buy anything wrong | Set by `LLM_MODEL` | **Needs API credit.** Not covered by Claude Pro |
 | Speech-to-text | ElevenLabs Scribe (default); Sarvam `saaras:v4`, `kn-IN` and `en-IN` (fallback) | Both list Kannada | The other provider | Quality not tested on our notes |
 | Text-to-speech | ElevenLabs, a Kannada-capable model (default); Sarvam `bulbul:v4-flash`, `kn-IN` (fallback) | Both list Kannada | The other provider, then text only | Quality not tested on our notes |
 | Audio convert | `imageio-ffmpeg` | WhatsApp voice messages need OGG with Opus | Send as plain audio | To verify |
@@ -88,7 +88,7 @@ Rough estimate, not measured: one order is about 4 model calls, 12k tokens in an
 | `claude-opus-5-5` (default) | $4 / $20 | About $0.08 |
 | `claude-haiku-5-5` | $0.10 / $0.50 (prompts up to 100k tokens) | About $0.002 |
 
-Start with Opus. Switching to Haiku is a team decision, after both are run on Farzin's test set. Gemini's free tier is not recommended: users report about 20 requests a day on Flash, which is about 5 orders (an old report, not rechecked).
+Default is Haiku since 1 Dec (Opus was too slow for a live chat). If Haiku matches items worse on Farzin's test set, try `claude-sonnet-5-5`. Gemini's free tier is not recommended: users report about 20 requests a day on Flash, which is about 5 orders (an old report, not rechecked).
 
 **Backup model:** with `GEMINI_API_KEY` set, a failed Claude call goes to Gemini (`GEMINI_MODEL`) through `generateContent` (`src/ordr/bot/gemini.py`). The loop, tools and checks are the same. Gemini has no strict tool mode, so only the bot's and the gate's own input checks apply. Not yet run on Farzin's test set.
 

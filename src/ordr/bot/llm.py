@@ -41,7 +41,7 @@ from ordr.untrusted import question_problem
 
 log = logging.getLogger("ordr.bot.llm")
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_ROUNDS = 8
 TOTAL_SECONDS = 60.0
 REQUEST_SECONDS = 50.0
