@@ -84,6 +84,10 @@ class Policy(BaseModel):
     # "Did everything arrive?" goes to the asker this long after the store says DELIVERED
     # (PRD v1.5 s. 9D). 10 in policy.json; shorter for a demo. 0 asks at the next sweep.
     arrival_check_minutes: int = Field(default=10, ge=0)
+    # Opt-in Emergency Cash on Delivery when all approvers time out. 0 = disabled (default).
+    emergency_cod_cap_paise: int = Field(default=0, ge=0)
+    emergency_cod_after_minutes: int = Field(default=15, ge=1)
+    emergency_cod_daily_limit: int = Field(default=1, ge=1)
 
     @model_validator(mode="after")
     def _reminder_before_expiry(self) -> "Policy":

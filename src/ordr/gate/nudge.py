@@ -32,6 +32,8 @@ NUDGE_END_HOUR_IST = 11
 NUDGE_MAX_ITEMS = 4
 NUDGE_NAMES = 3
 NUDGE_EVENT = "daily_nudge"
+CADENCE_OPTIONS = ("daily", "weekdays", "off")
+TIME_OPTIONS = (7, 8, 18)
 
 
 def _refuse(code: str) -> Exception:
@@ -52,6 +54,10 @@ class DailyNudge:
         self.actions = actions
         self.db = actions.db
         actions.register_prompt(PromptKind.NUDGE, self._press)
+        actions.register_prompt(PromptKind.DAILY_MENU, self._menu_press)
+        actions.register_prompt(PromptKind.DAILY_SCHEDULE, self._schedule_press)
+        actions.register_prompt(PromptKind.DAILY_TIME, self._time_press)
+        actions.register_prompt(PromptKind.DAILY_SAVE, self._save_press)
 
     def _now(self) -> datetime:
         return self.actions.gate.clock()
@@ -60,13 +66,23 @@ class DailyNudge:
     def _day_ist(now: datetime) -> str:
         return now.astimezone(IST).strftime("%Y-%m-%d")
 
+    def _routine_or_memory_items(
+        self, conn: sqlite3.Connection, member_id: str
+    ) -> list[dict[str, Any]]:
+        routine = gdb.get_daily_routine(conn, member_id)
+        if routine is not None and routine["cadence"] != "off":
+            saved = json.loads(routine["items_json"])
+            if isinstance(saved, list) and saved:
+                return saved[:NUDGE_MAX_ITEMS]
+        return gdb.memory_items_for(conn, member_id, limit=NUDGE_MAX_ITEMS)
+
     def _send_one(
         self, conn: sqlite3.Connection, member: sqlite3.Row, now: datetime, *, manual: bool
     ) -> bool:
         if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
             return False
         member_id = member["member_id"]
-        items = gdb.memory_items_for(conn, member_id, limit=NUDGE_MAX_ITEMS)
+        items = self._routine_or_memory_items(conn, member_id)
         if not items:
             return False
         prompt_id = gdb.create_prompt(conn, member_id, PromptKind.NUDGE, {"items": items}, now)
@@ -91,13 +107,11 @@ class DailyNudge:
         return True
 
     def sweep(self) -> list[str]:
-        """Send at most one morning nudge per active asker with item memory."""
+        """Send at most one morning/scheduled nudge per active asker."""
         from ordr.gate.actions import _open_mandates
 
         now = self._now()
         ist_now = now.astimezone(IST)
-        if not (NUDGE_START_HOUR_IST <= ist_now.hour < NUDGE_END_HOUR_IST):
-            return []
         day = self._day_ist(now)
         sent: list[str] = []
         for asker in gdb.active_askers(self.db.conn()):
@@ -108,6 +122,16 @@ class DailyNudge:
                     if fresh is None or gdb.nudged_on(conn, member_id, day):
                         continue
                     if _open_mandates(conn, member_id):
+                        continue
+                    routine = gdb.get_daily_routine(conn, member_id)
+                    if routine is not None:
+                        if routine["cadence"] == "off":
+                            continue
+                        if routine["cadence"] == "weekdays" and ist_now.weekday() >= 5:
+                            continue
+                        if ist_now.hour != routine["hour_ist"]:
+                            continue
+                    elif not (NUDGE_START_HOUR_IST <= ist_now.hour < NUDGE_END_HOUR_IST):
                         continue
                     if self._send_one(conn, fresh, now, manual=False):
                         sent.append(member_id)
@@ -153,11 +177,208 @@ class DailyNudge:
             items = json.loads(prompt["payload_json"]).get("items")
             if not isinstance(items, list) or not items:
                 raise _refuse("not_found")
-            return "nudge_yes", {"_nudge_order": (member_id, items)}
+            return "nudge_yes", {"_nudge_order": (member_id, items, False)}
+        if action is Action.NUDGE_ADD:
+            items = json.loads(prompt["payload_json"]).get("items")
+            if not isinstance(items, list) or not items:
+                raise _refuse("not_found")
+            return "nudge_add", {"_nudge_order": (member_id, items, True)}
         raise _refuse("not_found")
 
-    async def build_order(self, member_id: str, items: list[dict[str, Any]]) -> dict[str, Any]:
-        """After Yes commits: re-search every item fresh (rule 5) and call normal prepare_order."""
+    def ask_daily(self, number: str) -> dict[str, Any]:
+        """Show the asker's custom daily routine (or offer to save from item memory)."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return {"ok": False, "code": "not_found"}
+        me = member["member_id"]
+        now = self._now()
+        with self.db.tx() as conn:
+            routine = gdb.get_daily_routine(conn, me)
+            if routine is not None:
+                items = json.loads(routine["items_json"])
+                names = [_display_name(i) for i in items[:NUDGE_NAMES]]
+                pid = gdb.create_prompt(conn, me, PromptKind.DAILY_MENU, {}, now)
+                gdb.enqueue_to(
+                    conn,
+                    me,
+                    "daily_menu",
+                    {
+                        "prompt_id": pid,
+                        "items": names,
+                        "more": max(0, len(items) - NUDGE_NAMES),
+                        "cadence": routine["cadence"],
+                        "hour_ist": routine["hour_ist"],
+                    },
+                )
+                return {"ok": True, "code": "asked"}
+            mem = gdb.memory_items_for(conn, me, limit=NUDGE_MAX_ITEMS)
+            if mem:
+                names = [_display_name(i) for i in mem[:NUDGE_NAMES]]
+                pid = gdb.create_prompt(conn, me, PromptKind.DAILY_SAVE, {"items": mem}, now)
+                gdb.enqueue_to(
+                    conn,
+                    me,
+                    "daily_confirm",
+                    {"prompt_id": pid, "items": names, "more": max(0, len(mem) - NUDGE_NAMES)},
+                )
+                return {"ok": True, "code": "asked"}
+            gdb.enqueue_to(conn, me, "daily_empty", {})
+        return {"ok": True, "code": "asked"}
+
+    def propose_daily(self, number: str, raw_items: Any) -> dict[str, Any]:
+        """Validate items against the 15-min search cache (Rule 5) and send a Save prompt."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return {"ok": False, "code": "not_found"}
+        if not isinstance(raw_items, list) or not 1 <= len(raw_items) <= 6:
+            return {"ok": False, "code": "bad_options"}
+        now = self._now()
+        from datetime import timedelta
+
+        cutoff = gdb.iso(
+            now - timedelta(minutes=self.actions.gate.policy.search_result_ttl_minutes)
+        )
+        hid = member["household_id"]
+        me = member["member_id"]
+        with self.db.tx() as conn:
+            validated: list[dict[str, Any]] = []
+            for raw in raw_items:
+                if not isinstance(raw, dict):
+                    return {"ok": False, "code": "bad_options"}
+                sku, spin = raw.get("sku_id"), raw.get("spin_id")
+                qty = raw.get("qty", 1)
+                if (
+                    not isinstance(sku, str)
+                    or not isinstance(spin, str)
+                    or not isinstance(qty, int)
+                    or isinstance(qty, bool)
+                    or not 1 <= qty <= 10
+                ):
+                    return {"ok": False, "code": "bad_options"}
+                seen = conn.execute(
+                    "SELECT payload_json FROM search_results WHERE household_id = ? "
+                    "AND sku_id = ? AND spin_id = ? AND seen_at >= ?",
+                    (hid, sku, spin, cutoff),
+                ).fetchone()
+                if seen is None:
+                    return {"ok": False, "code": "item_not_from_search"}
+                prod = json.loads(seen["payload_json"])
+                if prod.get("in_stock") is not True:
+                    return {"ok": False, "code": "out_of_stock"}
+                validated.append(
+                    {
+                        "sku_id": sku,
+                        "spin_id": spin,
+                        "name": str(prod.get("name", "")),
+                        "pack": str(prod.get("pack", "")),
+                        "qty": qty,
+                        "heard_as": str(prod.get("name", "")),
+                    }
+                )
+            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_SAVE, {"items": validated}, now)
+            names = [_display_name(i) for i in validated[:NUDGE_NAMES]]
+            gdb.enqueue_to(
+                conn,
+                me,
+                "daily_confirm",
+                {"prompt_id": pid, "items": names, "more": max(0, len(validated) - NUDGE_NAMES)},
+            )
+        return {"ok": True, "code": "asked", "prompt_id": pid}
+
+    def _menu_press(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        now = self._now()
+        if action is Action.DAILY_CLEAR:
+            gdb.delete_daily_routine(conn, me, now)
+            gdb.enqueue_to(conn, me, "daily_cleared", {})
+            return "daily_cleared", {}
+        if action is Action.DAILY_SCHEDULE:
+            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_SCHEDULE, {}, now)
+            gdb.enqueue_to(conn, me, "daily_pick_cadence", {"prompt_id": pid})
+            return "asked", {}
+        if action is Action.DAILY_TIME:
+            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_TIME, {}, now)
+            gdb.enqueue_to(conn, me, "daily_pick_time", {"prompt_id": pid})
+            return "asked", {}
+        raise _refuse("not_found")
+
+    def _schedule_press(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        if not isinstance(option, int) or not 0 <= option < len(CADENCE_OPTIONS):
+            raise _refuse("not_found")
+        routine = gdb.get_daily_routine(conn, me)
+        if routine is None:
+            raise _refuse("not_current")
+        cadence = CADENCE_OPTIONS[option]
+        gdb.upsert_daily_routine(
+            conn,
+            member_id=me,
+            household_id=routine["household_id"],
+            items=json.loads(routine["items_json"]),
+            cadence=cadence,
+            hour_ist=routine["hour_ist"],
+            now=self._now(),
+        )
+        gdb.enqueue_to(
+            conn, me, "daily_saved", {"cadence": cadence, "hour_ist": routine["hour_ist"]}
+        )
+        return "daily_updated", {}
+
+    def _time_press(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        if not isinstance(option, int) or not 0 <= option < len(TIME_OPTIONS):
+            raise _refuse("not_found")
+        routine = gdb.get_daily_routine(conn, me)
+        if routine is None:
+            raise _refuse("not_current")
+        hour = TIME_OPTIONS[option]
+        gdb.upsert_daily_routine(
+            conn,
+            member_id=me,
+            household_id=routine["household_id"],
+            items=json.loads(routine["items_json"]),
+            cadence=routine["cadence"],
+            hour_ist=hour,
+            now=self._now(),
+        )
+        gdb.enqueue_to(conn, me, "daily_saved", {"cadence": routine["cadence"], "hour_ist": hour})
+        return "daily_updated", {}
+
+    def _save_press(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        if action is Action.DAILY_CANCEL:
+            gdb.enqueue_to(conn, me, "kept", {})
+            return "daily_cancelled", {}
+        if action is Action.DAILY_SAVE:
+            items = json.loads(prompt["payload_json"]).get("items") or []
+            member = gdb.get_member(conn, me)
+            if not items or member is None:
+                raise _refuse("not_found")
+            existing = gdb.get_daily_routine(conn, me)
+            cadence = existing["cadence"] if existing and existing["cadence"] != "off" else "daily"
+            hour = existing["hour_ist"] if existing else 8
+            gdb.upsert_daily_routine(
+                conn,
+                member_id=me,
+                household_id=member["household_id"],
+                items=items,
+                cadence=cadence,
+                hour_ist=hour,
+                now=self._now(),
+            )
+            gdb.enqueue_to(conn, me, "daily_saved", {"cadence": cadence, "hour_ist": hour})
+            return "daily_saved", {}
+        raise _refuse("not_found")
+
+    async def build_order(
+        self, member_id: str, items: list[dict[str, Any]], *, open_add: bool = False
+    ) -> dict[str, Any]:
+        """After Yes or Add more commits: re-search every item fresh (rule 5) and call normal
+        prepare_order. If `open_add` is True, also open the 10-min Add item window immediately."""
         member = gdb.get_member(self.db.conn(), member_id)
         if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
             return {}
@@ -182,7 +403,13 @@ class DailyNudge:
         except (StoreUnavailable, GateError):
             self._tell_unavailable(member_id)
             return {}
-        return {"mandate_id": out["mandate_id"]} if isinstance(out.get("mandate_id"), str) else {}
+        mandate_id = out.get("mandate_id")
+        if isinstance(mandate_id, str) and mandate_id:
+            if open_add:
+                await self.actions._add_more(mandate_id, member_id)
+                return {"mandate_id": mandate_id, "adding": True}
+            return {"mandate_id": mandate_id}
+        return {}
 
     def _tell_unavailable(self, member_id: str) -> None:
         with self.db.tx() as conn:

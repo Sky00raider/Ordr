@@ -596,18 +596,18 @@ async def test_parent_voice_note_empty_or_stt_error_never_reaches_llm(seen):
     assert channel.texts(PARENT)[-1] == texts.TRY_AGAIN["en"]
 
 
-async def test_kid_voice_note_never_downloads_or_reaches_stt(seen):
+async def test_kid_voice_note_routes_commands_and_never_reaches_llm(seen):
     from bot_fakes import FakeTranscriber
 
-    stt = FakeTranscriber()
+    stt = FakeTranscriber("approve it")
     channel = FakeChannel()
     pipeline = Pipeline(
         seen=seen, gate=FakeGate(), channel=channel, llm=ForbiddenReplier(), stt=stt
     )
     await pipeline.handle(Incoming(message_id="v6", number=KID, audio=b"", audio_id="media_kid"))
-    assert channel.downloads == []
-    assert stt.calls == []
-    assert channel.texts(KID) == [texts.KID_TEXT["en"]]
+    assert channel.downloads == ["media_kid"]
+    assert len(stt.calls) == 1
+    assert channel.texts(KID) == ["I heard: approve it", texts.KID_TEXT["en"]]
 
 
 async def test_parent_voice_note_without_stt_sends_voice_soon(seen):

@@ -243,6 +243,8 @@ def busy_ports(ports: dict[int, str], is_busy: Callable[[int], bool]) -> list[st
 class Household:
     approver: MemberSpec
     askers: list[MemberSpec] = field(default_factory=list)
+    backup_approver: MemberSpec | None = None
+    backup_store_account: str | None = None
 
 
 def _member(raw: Any, where: str, voice_default: bool) -> MemberSpec:
@@ -284,11 +286,19 @@ def load_household(path: Path = HOUSEHOLD_FILE) -> Household:
     if len(askers_raw) > gdb.MAX_ASKERS:
         raise StartError(f"{path}: at most {gdb.MAX_ASKERS} askers")
     approver = _member(raw["approver"], "the approver", voice_default=False)
+    backup_raw = raw.get("backup_approver")
+    backup: MemberSpec | None = None
+    backup_acct: str | None = None
+    if backup_raw is not None:
+        if isinstance(backup_raw, dict) and "store_account" in backup_raw:
+            backup_acct = str(backup_raw["store_account"]).strip() or None
+            backup_raw = {k: v for k, v in backup_raw.items() if k != "store_account"}
+        backup = _member(backup_raw, "the backup approver", voice_default=False)
     askers = [_member(a, f"asker {i}", voice_default=True) for i, a in enumerate(askers_raw, 1)]
-    numbers = [approver.number] + [a.number for a in askers]
+    numbers = [approver.number] + ([backup.number] if backup else []) + [a.number for a in askers]
     if len(set(numbers)) != len(numbers):
         raise StartError(f"{path}: each number can be used once")
-    return Household(approver, askers)
+    return Household(approver, askers, backup, backup_acct)
 
 
 def db_files(db_path: Path) -> list[Path]:
@@ -326,6 +336,8 @@ async def reset_store_and_household(settings: Settings, household: Household) ->
             StoreClient(settings.store_mcp_url),
             approver=household.approver,
             askers=household.askers,
+            backup_approver=household.backup_approver,
+            backup_store_account=household.backup_store_account,
         )
     except SetupError as exc:
         raise StartError(f"setup refused: {exc}") from None

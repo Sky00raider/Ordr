@@ -8,6 +8,7 @@ Responses use the docs' envelope, {"success": true, "data": {...}}. The logic is
 Demo switches are not tools. They are a local HTTP route, POST /demo/switch.
 """
 
+import inspect
 from collections.abc import Callable
 from typing import Any
 
@@ -42,21 +43,24 @@ def search_products(addressId: str, query: str) -> dict:
 
 
 @mcp.tool
-def update_cart(selectedAddressId: str, items: list[dict]) -> dict:
+def update_cart(selectedAddressId: str, items: list[dict], account: str | None = None) -> dict:
     """Replaces the whole cart."""
-    return _run(STORE.update_cart, selectedAddressId, items)
+    kw = {"account": account} if account is not None else {}
+    return _run(STORE.update_cart, selectedAddressId, items, **kw)
 
 
 @mcp.tool
-def get_cart() -> dict:
+def get_cart(account: str | None = None) -> dict:
     """Current cart and bill."""
-    return _run(STORE.get_cart)
+    kw = {"account": account} if account is not None else {}
+    return _run(STORE.get_cart, **kw)
 
 
 @mcp.tool
-def clear_cart() -> dict:
+def clear_cart(account: str | None = None) -> dict:
     """Empty the cart."""
-    return _run(STORE.clear_cart)
+    kw = {"account": account} if account is not None else {}
+    return _run(STORE.clear_cart, **kw)
 
 
 @mcp.tool
@@ -72,10 +76,22 @@ def checkout(
     intentApp: str | None = None,
     generateUPIQR: bool | None = None,
     confirmDuplicate: bool | None = None,
+    account: str | None = None,
 ) -> dict:
     """Buys whatever is in the cart. Takes no items, like the documented tool."""
+    kw = (
+        {"account": account}
+        if account is not None and "account" in inspect.signature(STORE.checkout).parameters
+        else {}
+    )
     return _run(
-        STORE.checkout, addressId, paymentMethod, intentApp, generateUPIQR, confirmDuplicate
+        STORE.checkout,
+        addressId,
+        paymentMethod,
+        intentApp,
+        generateUPIQR,
+        confirmDuplicate,
+        **kw,
     )
 
 
@@ -92,9 +108,15 @@ def confirm_order(orderId: str, paasId: str) -> dict:
 
 
 @mcp.tool
-def get_orders(count: int = 10, orderType: str | None = None, activeOnly: bool = False) -> dict:
+def get_orders(
+    count: int = 10,
+    orderType: str | None = None,
+    activeOnly: bool = False,
+    account: str | None = None,
+) -> dict:
     """Past and pending orders."""
-    return _run(STORE.get_orders, count, orderType, activeOnly)
+    kw = {"account": account} if account is not None else {}
+    return _run(STORE.get_orders, count, orderType, activeOnly, **kw)
 
 
 @mcp.tool

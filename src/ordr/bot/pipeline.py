@@ -184,7 +184,7 @@ class Pipeline:
             elif kind is not None:
                 await self._ask(number, kind, _lang(member), _speak(member))
             elif member["role"] == "kid":
-                await self._kid_message(inc, number, _lang(member))
+                await self._kid_message(inc, number, _lang(member), _speak(member))
             else:
                 await self._parent_message(
                     inc,
@@ -253,6 +253,10 @@ class Pipeline:
                 mandate_id = result.get("mandate_id")
                 if isinstance(mandate_id, str) and mandate_id:
                     self.llm.track(number, mandate_id)
+            elif inc.action is Action.NUDGE_ADD:
+                mandate_id = result.get("mandate_id")
+                if isinstance(mandate_id, str) and mandate_id:
+                    self.llm.adding(number, mandate_id)
             return  # otherwise the gate writes what comes next into its outbox
         if inc.action in (Action.PICK, Action.SAY_AGAIN) and code in (
             "expired",
@@ -291,27 +295,46 @@ class Pipeline:
 
     # ----- the kid ----------------------------------------------------------------------
 
-    async def _kid_message(self, inc: Incoming, number: str, lang: str) -> None:
+    async def _kid_message(
+        self, inc: Incoming, number: str, lang: str, speak: bool = False
+    ) -> None:
+        text = inc.text
+        if (inc.audio is not None or inc.audio_id is not None) and self.stt is not None:
+            transcript = await self._transcribe(inc, number, lang, speak=speak)
+            if transcript is None:
+                return
+            await self._say(number, texts.pick(texts.I_HEARD, lang).format(transcript=transcript))
+            if texts.is_help(transcript):
+                await self._help(number, "kid", lang, speak)
+                return
+            if texts.is_share(transcript):
+                await self._share(number, "kid", lang, speak)
+                return
+            kind = texts.ask_kind(transcript)
+            if kind is not None and kind not in texts.ASKER_ONLY:
+                await self._ask(number, kind, lang, speak=speak)
+                return
+            text = transcript
         if inc.contact is not None or (
-            inc.text is not None and inc.text.strip() and inc.text.strip().lower() != "log"
+            text is not None and text.strip() and text.strip().lower() != "log"
         ):
             try:
-                result = await self.gate.command(number, text=inc.text, contact=inc.contact)
+                result = await self.gate.command(number, text=text, contact=inc.contact)
             except GateUnavailable:
-                await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+                await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
                 return
             if not isinstance(result, dict) or result.get("code") == "not_command":
-                await self._say(number, texts.pick(texts.KID_TEXT, lang))
+                await self._say(number, texts.pick(texts.KID_TEXT, lang), lang=lang, speak=speak)
             return  # anything else: the gate's outbox replies
-        if inc.text is not None and inc.text.strip().lower() == "log":
+        if text is not None and text.strip().lower() == "log":
             try:
-                text = await self.gate.log(number)
+                log_text = await self.gate.log(number)
             except GateUnavailable:
-                await self._say(number, texts.pick(texts.GATE_DOWN, lang))
+                await self._say(number, texts.pick(texts.GATE_DOWN, lang), lang=lang, speak=speak)
                 return
-            await self._say(number, _newest(text))
+            await self._say(number, _newest(log_text))
             return
-        await self._say(number, texts.pick(texts.KID_TEXT, lang))
+        await self._say(number, texts.pick(texts.KID_TEXT, lang), lang=lang, speak=speak)
 
     # ----- the parent -------------------------------------------------------------------
 
@@ -408,11 +431,17 @@ class Pipeline:
             await self._ask(number, "lang", lang, speak=speak)
         elif kind == "voice":
             await self._ask(number, "voice", lang, speak=speak)
+        elif kind == "urgent":
+            await self._ask(number, "urgent", lang, speak=speak)
+        elif kind == "share":
+            await self._share(number, "parent", lang, speak)
+        elif kind == "daily":
+            await self._ask(number, "daily", lang, speak=speak)
 
     async def _help(self, number: str, role: str, lang: str, speak: bool) -> None:
-        """Every command for this role, code-written. Spoken too for a voice-on asker."""
+        """Every command for this role, code-written. Spoken too when voice is on."""
         table = texts.HELP_APPROVER if role == "kid" else texts.HELP_ASKER
-        await self._say(number, texts.pick(table, lang), lang=lang, speak=speak and role != "kid")
+        await self._say(number, texts.pick(table, lang), lang=lang, speak=speak)
 
     async def _share(self, number: str, role: str, lang: str, speak: bool) -> None:
         """Home page link to share Ordr, code-written. No rewards (PRD v1.5 s. 9E)."""
@@ -420,7 +449,7 @@ class Pipeline:
             number,
             texts.share_text(lang, self.home_page_url),
             lang=lang,
-            speak=speak and role != "kid",
+            speak=speak,
         )
 
     async def _reorder(
@@ -594,7 +623,7 @@ def _lang(member: dict) -> str:
 
 
 def _speak(member: dict) -> bool:
-    return member.get("role") == "parent" and bool(member.get("voice"))
+    return bool(member.get("voice"))
 
 
 def _newest(text: str) -> str:

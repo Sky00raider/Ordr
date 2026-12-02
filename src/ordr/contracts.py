@@ -54,7 +54,7 @@ TRANSITIONS: dict[State, frozenset[State]] = {
         {State.HANDED_OFF, State.PARENT_CONFIRMED, State.ABORTED, State.EXPIRED}
     ),
     State.APPROVED: frozenset({State.COMMITTING, State.BLOCKED, State.ABORTED, State.EXPIRED}),
-    State.COMMITTING: frozenset({State.PLACED_PENDING_PAYMENT, State.NEEDS_REVIEW}),
+    State.COMMITTING: frozenset({State.PLACED_PENDING_PAYMENT, State.PAID, State.NEEDS_REVIEW}),
     State.PLACED_PENDING_PAYMENT: frozenset({State.PAID, State.UNPAID, State.NEEDS_REVIEW}),
 }
 
@@ -78,6 +78,8 @@ class Action(StrEnum):
     ADD_MORE = "add_more"  # the asker's "Add item" on the read-back (PRD v1.5 s. 5)
     CHANGE = "change"  # the asker's "Change" after Confirm, before approval (s. 9E)
     URGENT = "urgent"  # the asker marks a waiting order urgent: the card again, once
+    SWITCH_APPROVER = "switch_approver"  # shift a waiting order to the backup approver
+    EMERGENCY_COD = "emergency_cod"  # opt-in low-cap Cash on Delivery when all approvers time out
     APPROVE = "approve"
     OPEN_IN_STORE = "open_in_store"
     REJECT = "reject"
@@ -111,9 +113,18 @@ class Action(StrEnum):
     PROBLEM_REASON = "problem_reason"  # carries `option`, the index in PROBLEM_REASONS
     PROBLEM_SEND = "problem_send"
     NOTED = "noted"
-    # Daily nudge (PRD v1.5 s. 9E / 11A): Yes builds a normal order, Not today does nothing
+    # Daily nudge and custom routine (PRD v1.5 s. 9E / 11A)
     NUDGE_YES = "nudge_yes"
+    NUDGE_ADD = "nudge_add"
     NUDGE_NO = "nudge_no"
+    PICK_APPROVER = "pick_approver"  # carries `option`: preferred approver index
+    DAILY_SCHEDULE = "daily_schedule"
+    DAILY_TIME = "daily_time"
+    DAILY_CLEAR = "daily_clear"
+    DAILY_SET_CADENCE = "daily_set_cadence"  # carries `option`: 0=daily, 1=weekdays, 2=off
+    DAILY_SET_TIME = "daily_set_time"  # carries `option`: 0=7am, 1=8am, 2=6pm
+    DAILY_SAVE = "daily_save"
+    DAILY_CANCEL = "daily_cancel"
 
 
 class PromptKind(StrEnum):
@@ -133,7 +144,12 @@ class PromptKind(StrEnum):
     PROBLEM_REASON = "problem_reason"  # what is wrong: one option per reason
     PROBLEM_SEND = "problem_send"  # Send, or answered by a voice note or photo
     PROBLEM_NOTED = "problem_noted"  # the approver's Noted on a problem report
-    NUDGE = "nudge"  # daily nudge from item memory: Yes / Not today (PRD v1.5 s. 9E)
+    NUDGE = "nudge"  # daily nudge from item memory or custom routine (PRD v1.5 s. 9E)
+    APPROVER = "approver"  # pick preferred approver
+    DAILY_MENU = "daily_menu"  # view daily routine: Schedule / Time / Clear
+    DAILY_SCHEDULE = "daily_schedule"  # pick cadence
+    DAILY_TIME = "daily_time"  # pick hour
+    DAILY_SAVE = "daily_save"  # confirm saving items to daily routine
 
 
 _ORDER_ACTIONS = (
@@ -142,6 +158,8 @@ _ORDER_ACTIONS = (
     Action.ADD_MORE,
     Action.CHANGE,
     Action.URGENT,
+    Action.SWITCH_APPROVER,
+    Action.EMERGENCY_COD,
     Action.APPROVE,
     Action.OPEN_IN_STORE,
     Action.REJECT,
@@ -157,7 +175,16 @@ _ORDER_ACTIONS = (
 # Order buttons: who may press them. The mandate in `ref` must be this member's household's.
 ACTION_ROLES: dict[Action, Role] = {
     action: Role.PARENT
-    if action in (Action.CONFIRM, Action.STOP, Action.ADD_MORE, Action.CHANGE, Action.URGENT)
+    if action
+    in (
+        Action.CONFIRM,
+        Action.STOP,
+        Action.ADD_MORE,
+        Action.CHANGE,
+        Action.URGENT,
+        Action.SWITCH_APPROVER,
+        Action.EMERGENCY_COD,
+    )
     else Role.KID
     for action in _ORDER_ACTIONS
 }
@@ -185,7 +212,16 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.PROBLEM_SEND: PromptKind.PROBLEM_SEND,
     Action.NOTED: PromptKind.PROBLEM_NOTED,
     Action.NUDGE_YES: PromptKind.NUDGE,
+    Action.NUDGE_ADD: PromptKind.NUDGE,
     Action.NUDGE_NO: PromptKind.NUDGE,
+    Action.PICK_APPROVER: PromptKind.APPROVER,
+    Action.DAILY_SCHEDULE: PromptKind.DAILY_MENU,
+    Action.DAILY_TIME: PromptKind.DAILY_MENU,
+    Action.DAILY_CLEAR: PromptKind.DAILY_MENU,
+    Action.DAILY_SET_CADENCE: PromptKind.DAILY_SCHEDULE,
+    Action.DAILY_SET_TIME: PromptKind.DAILY_TIME,
+    Action.DAILY_SAVE: PromptKind.DAILY_SAVE,
+    Action.DAILY_CANCEL: PromptKind.DAILY_SAVE,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -195,7 +231,15 @@ NOTE_KINDS = frozenset({PromptKind.PROBLEM_SEND})
 # Buttons that carry an `option`: the index into the prompt's stored options. Labels for these
 # are written by code from stored data (a product, an asker's label), never fixed.
 OPTION_ACTIONS = frozenset(
-    {Action.PICK, Action.REMOVE_MEMBER, Action.PROBLEM_ITEM, Action.PROBLEM_REASON}
+    {
+        Action.PICK,
+        Action.REMOVE_MEMBER,
+        Action.PROBLEM_ITEM,
+        Action.PROBLEM_REASON,
+        Action.PICK_APPROVER,
+        Action.DAILY_SET_CADENCE,
+        Action.DAILY_SET_TIME,
+    }
 )
 # What can be wrong with a delivered item (PRD v1.5 s. 9D), in button order. The labels are in
 # gate.messages. Only this code goes to the approver and the audit log.
@@ -223,6 +267,8 @@ LABELS: dict[Action, str] = {
     Action.ADD_MORE: "➕ Add item",
     Action.CHANGE: "✏ Change",
     Action.URGENT: "⚡ Urgent",
+    Action.SWITCH_APPROVER: "📨 Send to backup",
+    Action.EMERGENCY_COD: "💵 Cash on delivery",
     Action.APPROVE: "✅ Approve and pay",
     Action.OPEN_IN_STORE: "🛒 Open in store",
     Action.REJECT: "❌ Reject",
@@ -250,7 +296,13 @@ LABELS: dict[Action, str] = {
     Action.PROBLEM_SEND: "✅ Send",
     Action.NOTED: "✅ Noted",
     Action.NUDGE_YES: "✅ Yes",
+    Action.NUDGE_ADD: "➕ Add more",
     Action.NUDGE_NO: "❌ Not today",
+    Action.DAILY_SCHEDULE: "📅 Schedule",
+    Action.DAILY_TIME: "⏰ Time",
+    Action.DAILY_CLEAR: "🗑 Clear",
+    Action.DAILY_SAVE: "✅ Save daily",
+    Action.DAILY_CANCEL: "❌ Cancel",
 }
 LABELS_KN: dict[Action, str] = {
     Action.CONFIRM: "✅ ಸರಿ, ಮುಂದುವರಿಸಿ",
@@ -258,6 +310,8 @@ LABELS_KN: dict[Action, str] = {
     Action.ADD_MORE: "➕ ಇನ್ನೂ ಸೇರಿಸಿ",
     Action.CHANGE: "✏ ಬದಲಿಸಿ",
     Action.URGENT: "⚡ ತುರ್ತು",
+    Action.SWITCH_APPROVER: "📨 ಬ್ಯಾಕಪ್ ಕಳುಹಿಸಿ",
+    Action.EMERGENCY_COD: "💵 ನಗದು ಪಾವತಿ",
     Action.APPROVE: "✅ ಒಪ್ಪಿ, ಪಾವತಿಸಿ",
     Action.OPEN_IN_STORE: "🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ",
     Action.REJECT: "❌ ತಿರಸ್ಕರಿಸಿ",
@@ -287,7 +341,13 @@ LABELS_KN: dict[Action, str] = {
     Action.NOTED: "✅ ನೋಡಿದೆ",
     # TODO(Farzin): check daily nudge button labels (PRD v1.5 s. 9E)
     Action.NUDGE_YES: "✅ ಹೌದು",
+    Action.NUDGE_ADD: "➕ ಇನ್ನೂ ಸೇರಿಸಿ",
     Action.NUDGE_NO: "❌ ಇಂದು ಬೇಡ",
+    Action.DAILY_SCHEDULE: "📅 ವೇಳಾಪಟ್ಟಿ",
+    Action.DAILY_TIME: "⏰ ಸಮಯ",
+    Action.DAILY_CLEAR: "🗑 ಅಳಿಸಿ",
+    Action.DAILY_SAVE: "✅ ಉಳಿಸಿ",
+    Action.DAILY_CANCEL: "❌ ರದ್ದು",
 }
 DUPLICATE_LABELS: dict[Action, str] = {
     Action.CONFIRM: "🔁 Order again",

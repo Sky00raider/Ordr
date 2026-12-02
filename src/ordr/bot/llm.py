@@ -100,7 +100,17 @@ ASK_CHOICE_TOOL: dict[str, Any] = {
 # Bot-side step, like ask_choice: not an Ordr MCP tool, so rule 4 holds (PRD v1.5 s. 9E). The
 # model only names what the message is about. Code answers: tracking and settings from the gate,
 # the problem report by buttons, help as fixed text. No item, reason or order ID goes through it.
-ROUTES = ("where_is_order", "problem_after_delivery", "help", "my_settings", "language", "voice")
+ROUTES = (
+    "where_is_order",
+    "problem_after_delivery",
+    "help",
+    "my_settings",
+    "language",
+    "voice",
+    "urgent",
+    "share",
+    "daily",
+)
 ROUTE_TOOL: dict[str, Any] = {
     "name": "route_request",
     "description": (
@@ -108,7 +118,9 @@ ROUTE_TOOL: dict[str, Any] = {
         "order is or when it comes. problem_after_delivery: something is missing, wrong, "
         "damaged or did not come. help: asks what Ordr can do or how to use it. my_settings: "
         "asks about their settings or who pays. language / voice: wants to change "
-        "language or voice notes. Ordr answers in its own words."
+        "language or voice notes. urgent: says a waiting order is urgent or an "
+        "emergency. share: wants to share Ordr or invite a friend. daily: wants to view, pause, "
+        "or change their daily list or subscription schedule. Ordr answers in its own words."
     ),
     "input_schema": {
         "type": "object",
@@ -198,9 +210,10 @@ ask ONE short question about them. Then call prepare_order once with the complet
 confirmed, paid or on its way. Never state a price or a total.
 - If the message is not a grocery request but asks where an order is, reports something \
 missing, wrong, damaged or not delivered (for example "where is the atta", "the milk did not \
-come"), asks for help or how to use Ordr, asks about settings or the delivery address, or wants \
-to change language or voice notes, call route_request with the matching kind, on its own, and \
-stop. Never answer these yourself.
+come"), asks for help or how to use Ordr, asks about settings or the delivery address, wants \
+to change language or voice notes, says a waiting order is urgent or an emergency, wants to \
+share Ordr with a friend, or asks about their daily list or subscription schedule, call \
+route_request with the matching kind, on its own, and stop. Never answer these yourself.
 - Groceries and household essentials only. Medicines, alcohol, cigarettes, tobacco, electronics \
 and anything else that is not groceries: say in one short line that you cannot help with that, \
 then ask what else they need, as one question ending in ?.

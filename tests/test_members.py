@@ -52,8 +52,10 @@ def test_one_approver_per_household(db):
     with db.tx() as conn:
         hid = home(conn)
         add(conn, hid, Role.KID, "2001")
-    with pytest.raises(MemberError) as exc, db.tx() as conn:
+    with db.tx() as conn:
         add(conn, hid, Role.KID, "2002")
+    with pytest.raises(MemberError) as exc, db.tx() as conn:
+        add(conn, hid, Role.KID, "2003")
     assert exc.value.code == "approver_exists"
 
 

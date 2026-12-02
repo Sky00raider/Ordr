@@ -43,7 +43,7 @@ def later(w, seconds: float) -> None:
 
 
 def tracking(w, kind: str | None = None) -> list[dict]:
-    kinds = {"delivery_status", "delivery_line", "track_none", "track_unknown"}
+    kinds = {"delivery_status", "delivery_line", "track_none", "track_unknown", "track_fallback"}
     return [m for m in w.outbox(kind) if m["kind"] in kinds]
 
 
@@ -408,7 +408,7 @@ async def test_where_with_the_store_down_says_so(w):
 
     w.on_call("get_delivery_status", replace=down)
     assert (await w.actions.where_is(PARENT))["code"] == "unknown"
-    assert [m["kind"] for m in tracking(w)] == ["track_unknown"]
+    assert [m["kind"] for m in tracking(w)] == ["track_fallback"]
 
 
 async def test_where_is_for_askers_only(w):

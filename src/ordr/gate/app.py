@@ -67,6 +67,7 @@ FRESH_STATE: dict[str, State] = {
     "still_waiting": State.PARENT_CONFIRMED,
     "replace_cart": State.WAITING_FOR_CART,
     "payment": State.PLACED_PENDING_PAYMENT,
+    "emergency_cod_offer": State.PARENT_CONFIRMED,
     "handoff_warn": State.HANDOFF_WARNED,  # Fill cart / Cancel
 }
 
@@ -138,6 +139,10 @@ async def sweep_forever(actions: Actions, seconds: float) -> None:
             actions.sweep_reminders()
         except Exception as exc:
             log.error("reminder sweep failed: %s", type(exc).__name__)
+        try:
+            actions.sweep_emergency_cod()
+        except Exception as exc:
+            log.error("emergency COD sweep failed: %s", type(exc).__name__)
         try:
             actions.after.sweep()
         except Exception as exc:

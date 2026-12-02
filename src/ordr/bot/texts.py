@@ -223,6 +223,14 @@ ASK_WORDS = {
     "emergency": "urgent",
     "ಅರ್ಜೆಂಟ್": "urgent",
     "ತುರ್ತು": "urgent",
+    # Askers only: pick preferred approver or manage daily routine.
+    "approver": "approver",
+    "ಒಪ್ಪಿಗೆದಾರ": "approver",
+    "daily": "daily",
+    "daily list": "daily",
+    "daily order": "daily",
+    "subscription": "daily",
+    "ದೈನಂದಿನ ಪಟ್ಟಿ": "daily",
     # Any member: what Ordr knows about them (PRD v1.5 s. 9E). Read only.
     "settings": "settings",
     "my settings": "settings",
@@ -232,7 +240,7 @@ ASK_WORDS = {
     "ಸೆಟ್ಟಿಂಗ್": "settings",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget", "problem", "urgent"})
+ASKER_ONLY = frozenset({"forget", "problem", "urgent", "approver", "daily"})
 # A photo outside a problem report (PRD v1.5 s. 9D). TODO(Farzin): check the Kannada.
 PHOTO_NOT_NOW = {
     "en": 'I use photos only for a problem with a delivered order. To report one, say "problem".',

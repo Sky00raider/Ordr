@@ -171,6 +171,19 @@ def _values(states: Sequence[State]) -> list[str]:
     return [s.value for s in states]
 
 
+def store_for(
+    store: StoreClient, account: str | None, primary_account: str | None = None
+) -> StoreClient:
+    """Scope `store` to `account` only when it differs from the household's primary account."""
+    if (
+        not account
+        or (primary_account is not None and account == primary_account)
+        or not hasattr(store, "for_account")
+    ):
+        return store
+    return store.for_account(account)
+
+
 class Gate:
     def __init__(
         self,
@@ -268,10 +281,17 @@ class Gate:
         household = self._household(self.db.conn(), caller)
         if self.before_prepare is not None:
             await self.before_prepare()
-        account = household["store_account"]
+        member = gdb.get_member(self.db.conn(), caller.member_id)
+        target = (
+            gdb.target_approver_for(self.db.conn(), household["id"], member)
+            if member is not None
+            else None
+        )
+        account = gdb.approver_store_account(household, target)
+        approver_id = target["member_id"] if target is not None else None
         async with self.account_lock(account):
             gdb.expire_due(self.db, self.clock())
-            await self._end_pause_if_empty(household)
+            await self._end_pause_if_empty(household, account)
             plan = None
             if merge_add and caller.via != VIA_AGENT:
                 plan = add_plan(
@@ -284,14 +304,27 @@ class Gate:
                 self._check_search(household, plan.fresh)
                 wrote = await self._try_add(household, caller, plan)
             try:
-                mandate_id, held = self._reserve(household, caller, request, plan=plan)
+                mandate_id, held = self._reserve(
+                    household,
+                    caller,
+                    request,
+                    plan=plan,
+                    approver_id=approver_id,
+                    store_account=account,
+                )
             except BaseException:
                 if wrote:  # the old read-back must stay exactly as it was
                     await self._put_back(household, caller, plan)
                 raise
             if not held:
                 try:
-                    live = None if wrote else await self.store.get_cart()
+                    live = (
+                        None
+                        if wrote
+                        else await store_for(
+                            self.store, account, household["store_account"]
+                        ).get_cart()
+                    )
                     if not wrote and not self._is_ours(account, live):
                         self._ask_kid(household, caller.member_id, mandate_id, live)
                         return {"mandate_id": mandate_id, "status": "waiting_for_kid"}
@@ -313,6 +346,8 @@ class Gate:
         request: list[dict],
         *,
         plan: "AddPlan | None" = None,
+        approver_id: str | None = None,
+        store_account: str | None = None,
     ) -> tuple[str, bool]:
         """Check item IDs, replace the caller's own open draft, reserve the row. One transaction.
 
@@ -338,11 +373,12 @@ class Gate:
                 request, added = again.merged, again.added
             else:
                 _search_check(conn, household["id"], request, now, self.policy)
+            account = store_account or household["store_account"]
             blocking = conn.execute(
                 f"SELECT id, household_id, asker_id, state, reviewed_at FROM mandates "  # noqa: S608
                 f"WHERE store_account = ? AND (state IN ({_marks(list(gdb.OPEN_STATES))}) "
                 "OR (state = 'NEEDS_REVIEW' AND reviewed_at IS NULL))",
-                (household["store_account"], *_values(sorted(gdb.OPEN_STATES))),
+                (account, *_values(sorted(gdb.OPEN_STATES))),
             ).fetchall()
             # An unreviewed NEEDS_REVIEW holds new orders, never refuses them (PRD v1.5 s. 9E,
             # 2 Dec): nothing goes in the store cart, and the queue releases nothing until the
@@ -375,7 +411,6 @@ class Gate:
             # Replacing your own draft keeps your turn. Otherwise wait behind anyone held, and
             # while releases are paused after "Not now" (at most one Replace prompt per pause).
             replaced_own = bool(blocking) and not others
-            account = household["store_account"]
             held = (
                 review
                 or others
@@ -401,6 +436,8 @@ class Gate:
                     ttl=timedelta(minutes=self.policy.mandate_ttl_minutes),
                     now=now,
                     held=held,
+                    approver_id=approver_id,
+                    store_account=account,
                 )
             except gdb.OrderAlreadyOpen as exc:
                 raise GateError("order_already_open", "unique index") from exc
@@ -599,11 +636,13 @@ class Gate:
         request = json.loads(row["request_json"])["items"]
         with self.db.tx() as conn:  # from here the store cart may hold this order's items
             append_audit(conn, row["household_id"], mandate_id, CART_FILLED, {}, self.clock())
+        account = row["store_account"]
+        store = store_for(self.store, account, household["store_account"])
         try:
-            await self.store.update_cart(
+            await store.update_cart(
                 household["address_id"], [(i["sku_id"], i["spin_id"], i["qty"]) for i in request]
             )
-            cart = await self.store.get_cart()
+            cart = await store.get_cart()
             problem = compare_cart(request, cart, household)
             if problem == "below_minimum":  # its own words: adding items fixes it
                 raise GateError("below_minimum", problem)
@@ -942,19 +981,19 @@ class Gate:
                     why = "changed"
         return None, why
 
-    async def _end_pause_if_empty(self, household: sqlite3.Row) -> None:
+    async def _end_pause_if_empty(self, household: sqlite3.Row, account: str | None = None) -> None:
         """If releases are paused and the store cart is now empty, end the pause. Caller holds
         the account lock."""
-        account = household["store_account"]
-        if not gdb.releases_paused(self.db.conn(), account, self.clock()):
+        acct = account or household["store_account"]
+        if not gdb.releases_paused(self.db.conn(), acct, self.clock()):
             return
         try:
-            live = await self.store.get_cart()
+            live = await store_for(self.store, acct, household["store_account"]).get_cart()
         except StoreUnavailable:
             return
         if not live.lines:
             with self.db.tx() as conn:
-                gdb.end_pause(conn, household["id"], account, self.clock())
+                gdb.end_pause(conn, household["id"], acct, self.clock())
 
     # ----- leftover carts (test sheet 1 Dec, bug 1) ----------------------------------------
 
@@ -1005,7 +1044,10 @@ class Gate:
         row = self._untidy(store_account)
         if row is None:
             return
-        live = await self.store.get_cart()
+        hh = gdb.get_household(self.db.conn(), row["household_id"])
+        primary = hh["store_account"] if hh is not None else None
+        store = store_for(self.store, store_account, primary)
+        live = await store.get_cart()
         wrote: Counter[tuple[str, str]] = Counter()
         for i in json.loads(row["request_json"])["items"]:
             wrote[(i["sku_id"], i["spin_id"])] += i["qty"]

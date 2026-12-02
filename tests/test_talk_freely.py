@@ -269,6 +269,9 @@ async def test_problem_word_before_delivery_answers_with_tracking(seen):
         ("my_settings", [(BOT_PARENT, "settings")], []),
         ("language", [(BOT_PARENT, "lang")], []),
         ("voice", [(BOT_PARENT, "voice")], []),
+        ("urgent", [(BOT_PARENT, "urgent")], []),
+        ("daily", [(BOT_PARENT, "daily")], []),
+        ("share", [], []),
         ("help", [], []),
     ],
 )
@@ -280,6 +283,9 @@ async def test_a_routed_message_goes_to_code(seen, kind, asks, wheres):
     assert gate.wheres == wheres
     if kind == "help":
         assert channel.texts(BOT_PARENT) == [texts.HELP_ASKER["en"]]
+    if kind == "share":
+        assert len(channel.texts(BOT_PARENT)) == 1
+        assert "Ordr" in channel.texts(BOT_PARENT)[0]
 
 
 def make_llm(script):
@@ -318,3 +324,31 @@ def test_the_route_tool_takes_only_a_kind():
     assert set(schema["properties"]) == {"kind"}
     assert schema["additionalProperties"] is False
     assert tuple(schema["properties"]["kind"]["enum"]) == ROUTES
+
+
+async def test_approver_voice_note_routes_commands_without_llm(seen):
+    from tests.bot_fakes import KID as BOT_KID
+    from tests.bot_fakes import FakeTranscriber
+
+    replier = FakeReplier(answer="should never run")
+    stt = FakeTranscriber(transcript="help")
+    pipeline, gate, channel = pipe(seen, llm=replier, stt=stt)
+    await pipeline.handle(
+        Incoming(message_id="k1", number=BOT_KID, audio=b"OggS", audio_type="audio/ogg")
+    )
+    assert replier.calls == []
+    assert any(texts.HELP_APPROVER["en"] in t for t in channel.texts(BOT_KID))
+
+    stt.transcript = "my settings"
+    await pipeline.handle(
+        Incoming(message_id="k2", number=BOT_KID, audio=b"OggS", audio_type="audio/ogg")
+    )
+    assert replier.calls == []
+    assert (BOT_KID, "settings") in gate.asks
+
+    stt.transcript = "yes"
+    await pipeline.handle(
+        Incoming(message_id="k3", number=BOT_KID, audio=b"OggS", audio_type="audio/ogg")
+    )
+    assert replier.calls == []
+    assert any(texts.KID_TEXT["en"] in t for t in channel.texts(BOT_KID))
