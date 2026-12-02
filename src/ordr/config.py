@@ -51,6 +51,10 @@ class Settings(BaseSettings):
     # tunnelled. Judge screen: read-only demo view, 127.0.0.1 only, never tunnelled.
     home_port: int = 8008
     judge_port: int = 8007
+    # Observability (python -m ordr.web.metrics). Each process records its requests in this
+    # file; empty turns recording off. The dashboard is read-only and bound to 127.0.0.1.
+    metrics_db_path: str = "metrics.db"
+    metrics_port: int = 8009
     # The chat link for the home page and its QR code: https://t.me/... or https://wa.me/...
     # Empty: no link and no QR code.
     bot_link: str = ""

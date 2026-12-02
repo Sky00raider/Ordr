@@ -46,6 +46,11 @@ def main(argv: list[str] | None = None) -> None:
     except StartupError as exc:
         print(f"The bot cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
+    if not args.whoami:
+        from ordr import metrics
+        from ordr.config import Settings
+
+        metrics.enable(Settings().metrics_db_path)
     try:
         if args.whoami:
             asyncio.run(whoami(settings.telegram_bot_token))

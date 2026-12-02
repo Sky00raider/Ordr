@@ -39,8 +39,10 @@ The channel's signature check happens before this (see `app.py`).
 
 import asyncio
 import logging
+import time
 from typing import Protocol
 
+from ordr import metrics
 from ordr.bot import texts
 from ordr.bot.channel import AudioTooLarge, ChannelError, needs_list
 from ordr.bot.gate_client import GateApi, GateUnavailable
@@ -124,12 +126,29 @@ class Pipeline:
         await self.lanes.drain()
 
     async def handle(self, incoming: Incoming) -> None:
-        """Handle one verified message. Never raises. Logs one timing line (no text)."""
+        """Handle one verified message. Never raises. Logs one timing line (no text).
+        Records one metrics event: kind, time taken, failed or not, and a hashed number."""
+        kind = _in_kind(incoming)
+        start = time.perf_counter()
+        status = 200
         try:
-            with tracing(Trace("in", _in_kind(incoming))):
+            with tracing(Trace("in", kind)):
                 await self._handle(incoming)
         except Exception as exc:  # one bad message must not stop the bot. No details: PII
+            status = 500
             log.error("message handling failed: %s", type(exc).__name__)
+        finally:
+            number = (incoming.number or "").strip()
+            metrics.record(
+                service="bot",
+                method="MSG",
+                route=kind,
+                detail=incoming.action.value if incoming.action is not None else "",
+                status=status,
+                ms=(time.perf_counter() - start) * 1000.0,
+                actor=metrics.actor_key("chat", number) if number else None,
+                kind="message",
+            )
 
     async def _handle(self, inc: Incoming) -> None:
         number = (inc.number or "").strip()

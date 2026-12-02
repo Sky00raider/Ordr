@@ -35,6 +35,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ordr.gate import db as gdb
 from ordr.gate.server import add_tools, get_gate
 from ordr.gate.service import VIA_AGENT, AccessDenied, Caller, Gate, GateError, caller_for
+from ordr.metrics import MetricsMiddleware
 
 KEY_CALLS_PER_MINUTE = 60  # HTTP requests per key: MCP sends a few per tool call
 FAILED_PER_MINUTE = 50  # failed keys, all callers together, before the lockout
@@ -244,5 +245,6 @@ def create_agent_app(gate: Gate, *, clock: Callable[[], float] = time.monotonic)
     )
     app.state.limits = Limits(clock)
     app.add_middleware(BearerAuth, gate=gate, limits=app.state.limits)
+    app.add_middleware(MetricsMiddleware, service="agent")  # outermost: counts refusals too
     app.mount("/", mcp_app)
     return app

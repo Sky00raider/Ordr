@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ordr Observability</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f6f4; --surface: #ffffff; --line: #e4e4e0; --grid: #ececea;
+  --text: #191919; --text-2: #666666; --text-3: #8a8a86;
+  --s-ok: #257de0; --s-err: #ec4647; --s-avg: #257de0; --s-p95: #f47230;
+  --good: #008a17; --bad: #c62828; --flash: #fff6d6;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111111; --surface: #191919; --line: #2c2c2c; --grid: #262626;
+    --text: #efefef; --text-2: #9c9c9c; --text-3: #777777;
+    --s-ok: #338ced; --s-err: #eb6263; --s-avg: #338ced; --s-p95: #e76624;
+    --good: #0aac23; --bad: #eb6263; --flash: #3a3218;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111111; --surface: #191919; --line: #2c2c2c; --grid: #262626;
+  --text: #efefef; --text-2: #9c9c9c; --text-3: #777777;
+  --s-ok: #338ced; --s-err: #eb6263; --s-avg: #338ced; --s-p95: #e76624;
+  --good: #0aac23; --bad: #eb6263; --flash: #3a3218;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 40px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; color: var(--text-2); text-transform: uppercase; letter-spacing: .04em; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 1.6s infinite; }
+.dot.off { background: var(--bad); animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--good) 60%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+.controls { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 13px; color: var(--text-2); }
+select, button { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+label.toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.tile .label { color: var(--text-2); font-size: 13px; }
+.tile .value { font-size: 30px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; letter-spacing: -0.02em; }
+.tile .value small { font-size: 14px; font-weight: 500; color: var(--text-2); margin-left: 3px; }
+.tile .sub { color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tile .sub b { color: var(--text); font-weight: 600; }
+.bad-text { color: var(--bad) !important; }
+.charts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-2); margin: -4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.legend i.line { height: 2px; border-radius: 1px; vertical-align: 3px; width: 14px; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: 190px; overflow: visible; }
+.chart text { fill: var(--text-3); font-size: 11px; font-family: var(--font); }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12); white-space: nowrap; display: none; z-index: 2; }
+.tip b { font-variant-numeric: tabular-nums; }
+.tables { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; margin-bottom: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 600; color: var(--text-2); font-size: 12px; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+td { padding: 5px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.num, th.num { text-align: right; }
+td.route { font-family: var(--mono); font-size: 12px; word-break: break-all; }
+.muted { color: var(--text-3); }
+.pill { display: inline-block; padding: 0 6px; border-radius: 9px; font-size: 11.5px; border: 1px solid var(--line); color: var(--text-2); }
+.st-ok { color: var(--good); font-weight: 600; }
+.st-bad { color: var(--bad); font-weight: 600; }
+tr.new td { animation: flash 2.2s ease-out; }
+@keyframes flash { from { background: var(--flash); } to { background: transparent; } }
+.log-wrap { max-height: 460px; overflow-y: auto; }
+.empty { color: var(--text-3); padding: 18px 0; text-align: center; }
+.flow { margin-bottom: 12px; }
+.flow-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; }
+.step { display: grid; grid-template-columns: 130px 1fr 74px; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
+.step .track { height: 14px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+.step .fill { height: 100%; background: var(--s-ok); border-radius: 0 4px 4px 0; transition: width .4s; }
+.step .n { text-align: right; font-variant-numeric: tabular-nums; }
+.step .n small { color: var(--text-3); margin-left: 4px; }
+.flow-times { display: flex; flex-wrap: wrap; gap: 8px 24px; margin-top: 14px; font-size: 13px; }
+.flow-times .label, .now .label { display: block; color: var(--text-2); font-size: 12px; }
+.flow-times b { font-variant-numeric: tabular-nums; }
+.now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.now { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.now b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.now .hint { color: var(--text-3); font-size: 11.5px; }
+.now.alert { border-color: var(--bad); }
+.now.alert b { color: var(--bad); }
+table.small { margin-top: 8px; }
+footer { color: var(--text-3); font-size: 12px; margin-top: 8px; }
+footer code { font-family: var(--mono); }
+@media (max-width: 900px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .charts, .tables, .flow-grid { grid-template-columns: 1fr; }
+  .step { grid-template-columns: 110px 1fr 64px; }
+}
+@media (max-width: 420px) { .tile .value { font-size: 24px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Ordr observability</h1>
+    <span class="live"><span class="dot" id="dot"></span><span id="updated">connecting</span></span>
+    <div class="controls">
+      <label>Window
+        <select id="window">
+          <option value="5">5 min</option>
+          <option value="15" selected>15 min</option>
+          <option value="60">60 min</option>
+        </select>
+      </label>
+      <label class="toggle"><input type="checkbox" id="polls"> Count page refreshes</label>
+      <button id="pause" type="button">Pause</button>
+    </div>
+  </header>
+
+  <section class="tiles">
+    <div class="card tile">
+      <div class="label">Requests per minute</div>
+      <div class="value" id="rpm">0</div>
+      <div class="sub">last 60 s · <b id="win-req">0</b> in window (<span id="win-rpm">0</span>/min avg)</div>
+    </div>
+    <div class="card tile">
+      <div class="label">Errors</div>
+      <div class="value" id="err">0<small>/min</small></div>
+      <div class="sub">error rate <b id="err-rate">0%</b> · <b id="win-err">0</b> failed in window</div>
+    </div>
+    <div class="card tile">
+      <div class="label">Latency, average</div>
+      <div class="value" id="avg">0<small>ms</small></div>
+      <div class="sub">P95 <b id="p95">0 ms</b> · P99 <b id="p99">0 ms</b> (window)</div>
+    </div>
+    <div class="card tile">
+      <div class="label">Active now</div>
+      <div class="value"><span id="users">0</span><small>users</small> <span id="devices">0</span><small>devices</small></div>
+      <div class="sub">users: chat members · devices: browsers, last 5 min</div>
+    </div>
+  </section>
+
+  <section class="card flow" id="flow">
+    <h2>Order flow <span class="muted" id="flow-note"></span></h2>
+    <div class="flow-grid">
+      <div>
+        <div id="funnel"></div>
+        <div class="flow-times">
+          <div><span class="label">Confirm to approval</span><b id="t-approve">none yet</b></div>
+          <div><span class="label">Approval to paid</span><b id="t-paid">none yet</b></div>
+          <div><span class="label">"Did everything arrive?"</span><b id="arrivals">none yet</b></div>
+        </div>
+      </div>
+      <div>
+        <div class="now-grid">
+          <div class="now" id="n-review"><span class="label">Needs review</span><b>0</b><span class="hint">should stay 0</span></div>
+          <div class="now" id="n-wait"><span class="label">Waiting for approver</span><b>0</b><span class="hint"></span></div>
+          <div class="now" id="n-queue"><span class="label">Queue (held orders)</span><b>0</b><span class="hint"></span></div>
+          <div class="now" id="n-outbox"><span class="label">Messages not sent yet</span><b>0</b><span class="hint">gate outbox</span></div>
+        </div>
+        <table class="small"><thead><tr><th>Gate refusals and blocks</th><th class="num">Count</th></tr></thead><tbody id="refusals"></tbody></table>
+        <table class="small"><thead><tr><th>Other endings</th><th class="num">Count</th></tr></thead><tbody id="ends"></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="card">
+      <h2>Requests per minute</h2>
+      <div class="legend"><span><i style="background:var(--s-ok)"></i>Succeeded</span><span><i style="background:var(--s-err)"></i>Failed</span></div>
+      <div class="chart" id="traffic"></div>
+    </div>
+    <div class="card">
+      <h2>Latency per minute (ms)</h2>
+      <div class="legend"><span><i class="line" style="background:var(--s-avg)"></i>Average</span><span><i class="line" style="background:var(--s-p95)"></i>P95</span></div>
+      <div class="chart" id="latency"></div>
+    </div>
+  </section>
+
+  <section class="tables">
+    <div class="card">
+      <h2>By service</h2>
+      <table><thead><tr><th>Service</th><th class="num">Req</th><th class="num">Err</th><th class="num">Avg ms</th><th class="num">P95 ms</th></tr></thead>
+      <tbody id="services"></tbody></table>
+      <h2 style="margin-top:18px">Top routes</h2>
+      <table><thead><tr><th>Route</th><th class="num">Req</th><th class="num">Err</th><th class="num">P95 ms</th></tr></thead>
+      <tbody id="routes"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Live request log</h2>
+      <div class="log-wrap">
+        <table><thead><tr><th>Time</th><th>Service</th><th>Request</th><th class="num">Status</th><th class="num">ms</th></tr></thead>
+        <tbody id="log"></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    Every number is computed from requests the running Ordr processes handled (store, store app, gate, agent endpoint,
+    bot messages, home page), recorded by middleware into <code>metrics.db</code>. Nothing is typed in or simulated.
+    <span id="since"></span> Prometheus format: <a href="/metrics">/metrics</a>.
+  </footer>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var paused = false, lastId = null, seen = new Set(), first = true;
+
+  function fmt(n) { return n >= 1000 ? (n / 1000).toFixed(1) + "k" : String(Math.round(n * 10) / 10); }
+  function ms(n) { return n >= 1000 ? (n / 1000).toFixed(2) + " s" : Math.round(n) + " ms"; }
+  function hhmm(t) { var d = new Date(t * 1000); return d.toTimeString().slice(0, 5); }
+  function hms(t) { var d = new Date(t * 1000); return d.toTimeString().slice(0, 8); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+  function niceMax(v) { if (v <= 0) return 1; var p = Math.pow(10, Math.floor(Math.log10(v))); var m = [1, 2, 2.5, 5, 10].find(function (x) { return x * p >= v; }); return m * p; }
+
+  function axes(svgW, H, padL, padB, max, ticks) {
+    var out = "";
+    for (var i = 0; i <= ticks; i++) {
+      var v = max * i / ticks, y = H - padB - (H - padB - 8) * i / ticks;
+      out += '<line x1="' + padL + '" x2="' + svgW + '" y1="' + y + '" y2="' + y + '" stroke="var(--grid)" stroke-width="1"/>';
+      out += '<text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end">' + fmt(v) + "</text>";
+    }
+    return out;
+  }
+
+  function tipFor(el) {
+    var t = el.querySelector(".tip");
+    if (!t) { t = document.createElement("div"); t.className = "tip"; el.appendChild(t); }
+    return t;
+  }
+
+  function traffic(series) {
+    var el = $("traffic"), W = el.clientWidth || 500, H = 190, padL = 34, padB = 20;
+    var n = series.length, max = niceMax(Math.max.apply(null, series.map(function (s) { return s.requests; }).concat([4])));
+    var bw = (W - padL) / n, gap = Math.min(6, bw * 0.25), svg = axes(W, H, padL, padB, max, 4);
+    var plotH = H - padB - 8;
+    series.forEach(function (s, i) {
+      var x = padL + i * bw + gap / 2, w = Math.max(2, bw - gap);
+      var okH = plotH * (s.requests - s.errors) / max, errH = plotH * s.errors / max, base = H - padB;
+      if (okH > 0) svg += bar(x, base - okH, w, okH, "var(--s-ok)", errH <= 0);
+      if (errH > 0) svg += bar(x, base - okH - errH - (okH > 0 ? 2 : 0), w, errH, "var(--s-err)", true);
+      if (i % Math.ceil(n / 6) === 0 || i === n - 1) svg += '<text x="' + (x + w / 2) + '" y="' + (H - 4) + '" text-anchor="middle">' + hhmm(s.t) + "</text>";
+      svg += '<rect class="hit" data-i="' + i + '" x="' + (padL + i * bw) + '" y="0" width="' + bw + '" height="' + (H - padB) + '" fill="transparent"/>';
+    });
+    el.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none">' + svg + "</svg>";
+    hover(el, series, function (s) {
+      return "<b>" + hhmm(s.t) + "</b><br>" + s.requests + " requests<br>" + s.errors + " failed (" + s.error_rate + "%)";
+    });
+  }
+
+  function bar(x, y, w, h, color, roundTop) {
+    var r = Math.min(4, w / 2, h);
+    if (!roundTop || r < 1) return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + color + '"/>';
+    return '<path d="M' + x + "," + (y + h) + "V" + (y + r) + "Q" + x + "," + y + " " + (x + r) + "," + y + "H" + (x + w - r) + "Q" + (x + w) + "," + y + " " + (x + w) + "," + (y + r) + "V" + (y + h) + 'Z" fill="' + color + '"/>';
+  }
+
+  function latency(series) {
+    var el = $("latency"), W = el.clientWidth || 500, H = 190, padL = 40, padB = 20;
+    var n = series.length, vals = series.map(function (s) { return s.p95_ms; });
+    var max = niceMax(Math.max.apply(null, vals.concat([10]))), plotH = H - padB - 8;
+    var step = (W - padL) / Math.max(1, n - 1), svg = axes(W, H, padL, padB, max, 4);
+    function line(key, color) {
+      var d = "", dots = "";
+      series.forEach(function (s, i) {
+        if (!s.requests) return;
+        var x = padL + i * step, y = H - padB - plotH * s[key] / max;
+        d += (d && series[i - 1] && series[i - 1].requests ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
+        dots += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="' + color + '" stroke="var(--surface)" stroke-width="2"/>';
+      });
+      return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="2" stroke-linejoin="round"/>' + dots;
+    }
+    svg += line("avg_ms", "var(--s-avg)") + line("p95_ms", "var(--s-p95)");
+    series.forEach(function (s, i) {
+      var x = padL + i * step;
+      if (i % Math.ceil(n / 6) === 0 || i === n - 1) svg += '<text x="' + x + '" y="' + (H - 4) + '" text-anchor="middle">' + hhmm(s.t) + "</text>";
+      svg += '<rect class="hit" data-i="' + i + '" x="' + (x - step / 2) + '" y="0" width="' + step + '" height="' + (H - padB) + '" fill="transparent"/>';
+    });
+    el.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none">' + svg + "</svg>";
+    hover(el, series, function (s) {
+      return s.requests ? "<b>" + hhmm(s.t) + "</b><br>avg " + ms(s.avg_ms) + "<br>P95 " + ms(s.p95_ms) : "<b>" + hhmm(s.t) + "</b><br>no requests";
+    });
+  }
+
+  function hover(el, series, text) {
+    var tip = tipFor(el);
+    el.querySelectorAll(".hit").forEach(function (r) {
+      r.addEventListener("mousemove", function (e) {
+        var s = series[+r.dataset.i], box = el.getBoundingClientRect();
+        tip.innerHTML = text(s); tip.style.display = "block";
+        var x = e.clientX - box.left + 12; if (x + tip.offsetWidth > box.width) x -= tip.offsetWidth + 24;
+        tip.style.left = x + "px"; tip.style.top = Math.max(0, e.clientY - box.top - 30) + "px";
+      });
+      r.addEventListener("mouseleave", function () { tip.style.display = "none"; });
+    });
+  }
+
+  function describe(r) {
+    var m = r.method === "MSG" ? "chat " + r.route + (r.detail ? " (" + r.detail + ")" : "") : r.method + " " + r.route;
+    if (r.detail && r.method !== "MSG") m += " · " + r.detail;
+    return m;
+  }
+
+  function render(d) {
+    var lm = d.last_minute, w = d.window;
+    $("rpm").textContent = lm.requests;
+    $("win-req").textContent = w.requests; $("win-rpm").textContent = w.rpm;
+    $("err").innerHTML = lm.errors + "<small>/min</small>";
+    $("err").classList.toggle("bad-text", lm.errors > 0);
+    $("err-rate").textContent = w.error_rate + "%"; $("win-err").textContent = w.errors;
+    $("avg").innerHTML = Math.round(w.avg_ms) + "<small>ms</small>";
+    $("p95").textContent = ms(w.p95_ms); $("p99").textContent = ms(w.p99_ms);
+    $("users").textContent = d.active.users; $("devices").textContent = d.active.devices;
+
+    traffic(d.series); latency(d.series); orderFlow(d.flow || {});
+
+    $("services").innerHTML = d.services.length ? d.services.map(function (s) {
+      return "<tr><td>" + esc(s.key[0]) + '</td><td class="num">' + s.requests + '</td><td class="num' + (s.errors ? " st-bad" : "") + '">' + s.errors +
+        '</td><td class="num">' + Math.round(s.avg_ms) + '</td><td class="num">' + Math.round(s.p95_ms) + "</td></tr>";
+    }).join("") : '<tr><td colspan="5" class="empty">No requests in this window yet</td></tr>';
+
+    $("routes").innerHTML = d.routes.length ? d.routes.map(function (s) {
+      var k = s.key, label = k[1] === "MSG" ? "chat " + k[2] + (k[3] ? " (" + k[3] + ")" : "") : k[1] + " " + k[2] + (k[3] ? " · " + k[3] : "");
+      return '<tr><td class="route"><span class="pill">' + esc(k[0]) + "</span> " + esc(label) + '</td><td class="num">' + s.requests +
+        '</td><td class="num' + (s.errors ? " st-bad" : "") + '">' + s.errors + '</td><td class="num">' + Math.round(s.p95_ms) + "</td></tr>";
+    }).join("") : '<tr><td colspan="4" class="empty">No requests in this window yet</td></tr>';
+
+    var rows = d.recent.map(function (r) {
+      var key = r.ts + "|" + r.service + "|" + r.route + "|" + r.ms, isNew = !first && !seen.has(key);
+      return { key: key, html: "<tr" + (isNew ? ' class="new"' : "") + '><td class="muted">' + hms(r.ts) + "</td><td>" + esc(r.service) +
+        '</td><td class="route">' + esc(describe(r)) + '</td><td class="num ' + (r.ok ? "st-ok" : "st-bad") + '">' + (r.method === "MSG" ? (r.ok ? "done" : "failed") : r.status + (r.ok || r.status >= 400 ? "" : " err")) +
+        '</td><td class="num">' + Math.round(r.ms) + "</td></tr>" };
+    });
+    seen = new Set(rows.map(function (r) { return r.key; }));
+    $("log").innerHTML = rows.length ? rows.map(function (r) { return r.html; }).join("") : '<tr><td colspan="5" class="empty">Waiting for the first request. Use the store app or message the bot.</td></tr>';
+    first = false;
+
+    var hidden = d.include_polls ? "" : (d.polls_hidden ? d.polls_hidden + " page refreshes in this window are not counted (tick the box to count them). " : "");
+    $("since").textContent = hidden + (d.recording_since ? d.recorded_total + " requests recorded since " + new Date(d.recording_since * 1000).toLocaleString() + "." : "");
+  }
+
+  function secs(s) {
+    if (s === null || s === undefined) return "none yet";
+    if (s < 60) return Math.round(s) + " s";
+    if (s < 3600) return Math.floor(s / 60) + " min " + Math.round(s % 60) + " s";
+    return (s / 3600).toFixed(1) + " h";
+  }
+  function nowBox(id, value, hint, alert) {
+    var el = $(id); el.querySelector("b").textContent = value;
+    if (hint !== null) el.querySelector(".hint").textContent = hint;
+    el.classList.toggle("alert", !!alert);
+  }
+  function countRows(list, key, empty) {
+    return list.length ? list.map(function (r) {
+      return '<tr><td class="route">' + esc(r[key]) + '</td><td class="num">' + r.count + "</td></tr>";
+    }).join("") : '<tr><td colspan="2" class="muted">' + empty + "</td></tr>";
+  }
+  function orderFlow(f) {
+    if (!f.available) {
+      $("flow-note").textContent = "· the gate's database is not there yet. Start the gate (python -m ordr.start).";
+      return;
+    }
+    $("flow-note").textContent = "· from the gate's audit log, this window";
+    var top = Math.max(1, f.funnel[0].count);
+    $("funnel").innerHTML = f.funnel.map(function (s) {
+      var pct = s.of_previous === null ? "" : "<small>" + s.of_previous + "%</small>";
+      return '<div class="step"><span>' + esc(s.label) + '</span><div class="track"><div class="fill" style="width:' +
+        (100 * s.count / top).toFixed(1) + '%"></div></div><span class="n">' + s.count + pct + "</span></div>";
+    }).join("");
+    var ca = f.confirm_to_approve, ap = f.approve_to_paid, n = f.now;
+    $("t-approve").textContent = ca.count ? "median " + secs(ca.median_s) + ", slowest " + secs(ca.max_s) : "none yet";
+    $("t-paid").textContent = ap.count ? "median " + secs(ap.median_s) + ", slowest " + secs(ap.max_s) : "none yet";
+    var a = f.arrivals; $("arrivals").textContent = (a.all_ok + a.problem) ? a.all_ok + " all fine, " + a.problem + " with a problem" : "none yet";
+    nowBox("n-review", n.needs_review, null, n.needs_review > 0);
+    nowBox("n-wait", n.waiting_for_approver, n.oldest_wait_s === null ? "nobody waiting" : "oldest " + secs(n.oldest_wait_s), n.oldest_wait_s > 600);
+    nowBox("n-queue", n.queue_total, "largest " + n.queue_max + " of " + n.queue_limit + " per approver", n.queue_max >= n.queue_limit);
+    nowBox("n-outbox", n.outbox_unsent, null, n.outbox_unsent > 10);
+    $("refusals").innerHTML = countRows(f.refusals, "code", "No refusals in this window");
+    $("ends").innerHTML = countRows(f.ends, "label", "None in this window");
+  }
+
+  function tick() {
+    if (paused) return;
+    var url = "/api/summary?window=" + $("window").value + ($("polls").checked ? "&polls=1" : "");
+    fetch(url, { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { render(d); $("dot").classList.remove("off"); $("updated").textContent = "live · updated " + hms(d.now); })
+      .catch(function () { $("dot").classList.add("off"); $("updated").textContent = "dashboard offline, retrying"; });
+  }
+
+  $("pause").addEventListener("click", function () {
+    paused = !paused; this.textContent = paused ? "Resume" : "Pause";
+    $("dot").classList.toggle("off", paused); if (!paused) tick(); else $("updated").textContent = "paused";
+  });
+  $("window").addEventListener("change", tick);
+  $("polls").addEventListener("change", tick);
+  window.addEventListener("resize", tick);
+  tick(); setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>

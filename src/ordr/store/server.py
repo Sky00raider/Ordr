@@ -170,4 +170,14 @@ if __name__ == "__main__":
         mode = "Razorpay test mode" if razorpay else "simulated UPI"
         print(f"Store app: http://127.0.0.1:{settings.store_app_port}/  (cart: /cart)")
         print(f"Payment page: /pay/<paasId>, {mode}")
-    mcp.run(transport="http", host="127.0.0.1", port=8001)
+    from starlette.middleware import Middleware
+
+    from ordr import metrics
+
+    metrics.enable(settings.metrics_db_path)
+    mcp.run(
+        transport="http",
+        host="127.0.0.1",
+        port=8001,
+        middleware=[Middleware(metrics.MetricsMiddleware, service="store-mcp")],
+    )

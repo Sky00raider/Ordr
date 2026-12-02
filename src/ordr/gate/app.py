@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from ordr import metrics
 from ordr.config import Settings
 from ordr.contracts import MAX_OPTIONS, PromptKind, Role, State
 from ordr.gate import db as gdb
@@ -662,6 +663,7 @@ def create_app(
     app.state.actions = actions
     app.state.settings = settings
     app.add_middleware(InternalAuth, token=settings.internal_token.strip().encode("utf-8"))
+    app.add_middleware(metrics.MetricsMiddleware, service="gate")  # outermost: counts refusals too
     app.include_router(router, prefix="/internal")
     app.mount("/", mcp_app)  # last, so /internal is matched first. MCP is at /mcp
     return app
@@ -694,6 +696,7 @@ def main() -> None:
     try:
         settings = Settings()
         app = create_app(settings)
+        metrics.enable(settings.metrics_db_path)
     except StartupError as exc:
         print(f"The gate cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
