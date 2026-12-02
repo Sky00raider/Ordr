@@ -483,6 +483,36 @@ async def internal_choice(
     return actions.choice(x_ordr_number or "", body.question, options)
 
 
+class DailyItemIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    sku_id: Annotated[str, Field(min_length=1, max_length=200)]
+    spin_id: Annotated[str, Field(min_length=1, max_length=200)]
+    qty: Annotated[int, Field(ge=1, le=10)] = 1
+
+
+class DailyListIn(BaseModel):
+    """Items an asker wants on their daily list. IDs only: names come from the search cache."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    items: Annotated[list[DailyItemIn], Field(min_length=1, max_length=6)]
+
+
+@router.post("/daily_list")
+async def internal_daily_list(
+    body: DailyListIn,
+    request: Request,
+    x_ordr_number: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """The asker's "make this my daily list". The gate checks every item against this
+    household's recent searches (rule 5) and sends Save / Cancel. Nothing is saved until the
+    asker taps Save (rule 2)."""
+    actions: Actions = request.app.state.actions
+    items = [item.model_dump() for item in body.items]
+    return actions.save_daily_list(x_ordr_number or "", items)
+
+
 @router.post("/ask")
 async def internal_ask(
     body: AskIn,

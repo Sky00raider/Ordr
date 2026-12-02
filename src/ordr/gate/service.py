@@ -71,11 +71,14 @@ from ordr.untrusted import clean_product_text
 
 @dataclass(frozen=True)
 class Limits:
-    """A household's caps in paise. `cod` 0 means cash on delivery is off."""
+    """A household's caps in paise. `cod` 0 means cash on delivery is off, `daily` 0 means
+    no daily cap. `reminder` is minutes before the approver is reminded of a card."""
 
     per_order: int
     monthly: int
     cod: int
+    daily: int = 0
+    reminder: int = 10
 
 
 log = logging.getLogger(__name__)
@@ -530,10 +533,13 @@ class Gate:
             return True
         except GateError as exc:
             if exc.code == "over_cap":
-                monthly = exc.reason == "per_month"
-                why = "over_cap_month" if monthly else "over_cap_order"
                 caps = self.limits(self.db.conn(), household["id"])
-                cap = caps.monthly if monthly else caps.per_order
+                if exc.reason == "per_month":
+                    why, cap = "over_cap_month", caps.monthly
+                elif exc.reason == "per_day":
+                    why, cap = "over_cap_day", caps.daily
+                else:
+                    why, cap = "over_cap_order", caps.per_order
         except StoreUnavailable:
             pass
         except BaseException:
@@ -679,17 +685,27 @@ class Gate:
     def limits(self, conn: sqlite3.Connection, household_id: str) -> Limits:
         """The household's caps: the approver's own (PRD v1.5 s. 9E), else policy.json."""
         row = gdb.get_limits(conn, household_id)
+        reminder = self.policy.approver_reminder_minutes
         if row is None:
             return Limits(
                 self.policy.per_order_cap_paise,
                 self.policy.monthly_cap_paise,
                 self.policy.emergency_cod_cap_paise,
+                0,
+                reminder,
             )
-        return Limits(row["per_order_cap_paise"], row["monthly_cap_paise"], row["cod_cap_paise"])
+        return Limits(
+            row["per_order_cap_paise"],
+            row["monthly_cap_paise"],
+            row["cod_cap_paise"],
+            row["daily_cap_paise"] or 0,
+            row["reminder_minutes"] or reminder,
+        )
 
     def _check_caps(self, row: sqlite3.Row, cart: Cart, now: datetime) -> int:
         """The caps and the size check on a cart the store read back. Returns the price ceiling.
-        Writes nothing. Raises over_cap (reason per_order or per_month) or order_too_large."""
+        Writes nothing. Raises over_cap (reason per_order, per_day or per_month) or
+        order_too_large."""
         # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
         # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
         caps = self.limits(self.db.conn(), row["household_id"])
@@ -716,8 +732,13 @@ class Gate:
             raise GateError("order_too_large", type(exc).__name__) from exc
         with self.db.tx() as conn:
             left = caps.monthly - self.spent_this_month(conn, row, now)
+            day_left = caps.daily - self.spent_today(conn, row, now) if caps.daily else None
         if cart.total_paise > left:
             raise GateError("over_cap", "per_month")
+        if day_left is not None:
+            if cart.total_paise > day_left:
+                raise GateError("over_cap", "per_day")
+            left = min(left, day_left)
         # Only ever lowers the ceiling, so the cards checked above still fit.
         return min(max_total, left)
 
@@ -829,6 +850,16 @@ class Gate:
         local = now.astimezone(IST)
         start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         end = (start + timedelta(days=32)).replace(day=1)
+        return self._spent_between(conn, row, start, end)
+
+    def spent_today(self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> int:
+        """Ceilings of this account's orders created today (IST calendar day)."""
+        start = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
+        return self._spent_between(conn, row, start, start + timedelta(days=1))
+
+    def _spent_between(
+        self, conn: sqlite3.Connection, row: sqlite3.Row, start: datetime, end: datetime
+    ) -> int:
         total = conn.execute(
             "SELECT COALESCE(SUM(max_total_paise), 0) FROM mandates WHERE store_account = ? "
             f"AND id != ? AND state IN ({_marks(MONTH_STATES)}) "  # noqa: S608

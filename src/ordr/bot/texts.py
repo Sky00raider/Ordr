@@ -42,7 +42,9 @@ HELP_APPROVER = {
     "Typing yes or no never approves anything.\n"
     "- add: invite someone to order (send their contact). remove: take someone off.\n"
     "- language, voice, my settings, share: settings or a link to share Ordr.\n"
-    "- limits: your caps and emergency cash on delivery. add backup: a second approver.\n"
+    "- limits: your caps per order, day and month, the reminder time and emergency cash on "
+    "delivery. add backup: a second approver.\n"
+    "- daily: see, pause or retime each asker's daily list.\n"
     "- log: the latest entries of the audit log.\n"
     "- connect AI: a key for your own AI assistant to fill orders for you.",
     "kn": "ನೀವು ಮಾಡಬಹುದಾದವು:\n"
@@ -51,7 +53,9 @@ HELP_APPROVER = {
     "- add (ಸೇರಿಸಿ): ಆರ್ಡರ್ ಮಾಡಲು ಯಾರನ್ನಾದರೂ ಸೇರಿಸಿ (ಅವರ ಸಂಪರ್ಕ ಕಾರ್ಡ್ ಕಳುಹಿಸಿ). "
     "remove (ತೆಗೆದುಹಾಕಿ): ಯಾರನ್ನಾದರೂ ತೆಗೆಯಿರಿ.\n"
     "- ಭಾಷೆ, ಧ್ವನಿ, ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್, ಹಂಚಿಕೊಳ್ಳಿ: ಸೆಟ್ಟಿಂಗ್ಸ್ ಅಥವಾ Ordr ಹಂಚಿಕೊಳ್ಳಲು ಲಿಂಕ್.\n"
-    "- limits (ಮಿತಿ): ನಿಮ್ಮ ಮಿತಿಗಳು, ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ. add backup: ಎರಡನೇ ಒಪ್ಪಿಗೆದಾರರು.\n"
+    "- limits (ಮಿತಿ): ಆರ್ಡರ್, ದಿನ, ತಿಂಗಳ ಮಿತಿ, ನೆನಪಿನ ಸಮಯ, ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ. "
+    "add backup: ಎರಡನೇ ಒಪ್ಪಿಗೆದಾರರು.\n"
+    "- ದೈನಂದಿನ ಪಟ್ಟಿ: ಪ್ರತಿಯೊಬ್ಬರ ದೈನಂದಿನ ಪಟ್ಟಿ ನೋಡಿ, ನಿಲ್ಲಿಸಿ ಅಥವಾ ಸಮಯ ಬದಲಿಸಿ.\n"
     "- log: ಆಡಿಟ್ ಲಾಗ್‌ನ ಕೊನೆಯ ಸಾಲುಗಳು.\n"
     "- connect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಂದ ಆರ್ಡರ್ ಪಟ್ಟಿ ಮಾಡಲು ಒಂದು ಕೀ.",
 }
@@ -230,6 +234,8 @@ ASK_WORDS = {
     "ಒಪ್ಪಿಗೆದಾರ": "approver",
     "daily": "daily",
     "daily list": "daily",
+    "daily lists": "daily",
+    "routines": "daily",
     "daily order": "daily",
     "subscription": "daily",
     "ದೈನಂದಿನ ಪಟ್ಟಿ": "daily",
@@ -242,7 +248,7 @@ ASK_WORDS = {
     "ಸೆಟ್ಟಿಂಗ್": "settings",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget", "problem", "urgent", "approver", "daily"})
+ASKER_ONLY = frozenset({"forget", "problem", "urgent", "approver"})
 # A photo outside a problem report (PRD v1.5 s. 9D). TODO(Farzin): check the Kannada.
 PHOTO_NOT_NOW = {
     "en": 'I use photos only for a problem with a delivered order. To report one, say "problem".',

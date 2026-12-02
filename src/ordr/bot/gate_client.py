@@ -52,6 +52,8 @@ class GateApi(Protocol):
 
     async def nudge(self, number: str | None = None) -> dict[str, Any]: ...
 
+    async def save_daily(self, number: str, items: list[dict[str, Any]]) -> dict[str, Any]: ...
+
 
 class HttpGate:
     def __init__(self, base_url: str, token: str, client: httpx.AsyncClient | None = None) -> None:
@@ -175,6 +177,12 @@ class HttpGate:
                 number=number,
                 json={"question": question, "options": options},
             )
+        )
+
+    async def save_daily(self, number: str, items: list[dict[str, Any]]) -> dict[str, Any]:
+        """Ask the gate to offer these searched items as the asker's daily list (Save tap)."""
+        return _json(
+            await self._request("POST", "/daily_list", number=number, json={"items": items})
         )
 
     async def nudge(self, number: str | None = None) -> dict[str, Any]:

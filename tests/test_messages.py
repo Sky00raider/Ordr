@@ -171,15 +171,32 @@ def payload(kind: str, **more) -> dict:
         },
         "daily_menu": {
             "prompt_id": "p1",
+            "label": "Amma",
             "items": ["Nandini Toned Milk"],
             "more": 0,
             "cadence": "daily",
             "hour_ist": 8,
         },
         "daily_confirm": {"prompt_id": "p1", "items": ["Nandini Toned Milk"], "more": 0},
-        "daily_pick_cadence": {"prompt_id": "p1"},
-        "daily_pick_time": {"prompt_id": "p1"},
-        "daily_saved": {"cadence": "daily", "hour_ist": 8},
+        "daily_pick_cadence": {"prompt_id": "p1", "label": "Amma"},
+        "daily_pick_time": {"prompt_id": "p1", "label": "Amma"},
+        "daily_saved": {"cadence": "daily", "hour_ist": 8, "label": "Amma"},
+        "daily_changed_by": {"approver_label": "Ravi", "cadence": "weekdays", "hour_ist": 18},
+        "daily_cleared_by": {"approver_label": "Ravi"},
+        "routines_pick": {
+            "prompt_id": "p1",
+            "askers": [
+                {
+                    "label": "Amma",
+                    "items": ["Nandini Toned Milk", "Bread"],
+                    "more": 0,
+                    "cadence": "daily",
+                    "hour_ist": 8,
+                },
+                {"label": "Cook"},
+            ],
+        },
+        "routines_none": {},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 

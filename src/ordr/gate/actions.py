@@ -136,6 +136,7 @@ from ordr.gate.messages import (
     store_url_problem,
 )
 from ordr.gate.nudge import DailyNudge
+from ordr.gate.routines import ApproverRoutines
 from ordr.gate.service import (
     IST,
     Gate,
@@ -289,10 +290,17 @@ PromptHandler = Callable[
 LIMITS_WORDS = frozenset({"limits", "limit", "caps", "my limits", "ಮಿತಿ"})
 BACKUP_WORDS = frozenset({"add backup", "backup", "add approver", "add backup approver"})
 # Rupees, inclusive. Cash on delivery 0 is off.
-LIMIT_RANGE = {"per_order": (100, 10_000), "monthly": (100, 50_000), "cod": (0, 1_000)}
+# Rupees, except `reminder`, which is minutes. A daily cap of 0 ("day off") means none.
+LIMIT_RANGE = {
+    "per_order": (100, 10_000),
+    "monthly": (100, 50_000),
+    "cod": (0, 1_000),
+    "daily": (0, 20_000),
+    "reminder": (5, 30),
+}
 _LIMIT_RE = re.compile(
-    r"^(order|per order|month|monthly|cash|cod)(?: cap| limit)?(?: to)?\s*(?:rs\.?|₹)?\s*"
-    r"(\d{1,6}|off)$"
+    r"^(order|per order|month|monthly|cash|cod|day|daily|per day|reminder|remind)"
+    r"(?: cap| limit| after)?(?: to)?\s*(?:rs\.?|₹)?\s*(\d{1,6}|off)(?:\s*(?:min|mins|minutes))?$"
 )
 _LIMIT_WHICH = {
     "order": "per_order",
@@ -301,6 +309,11 @@ _LIMIT_WHICH = {
     "monthly": "monthly",
     "cash": "cod",
     "cod": "cod",
+    "day": "daily",
+    "daily": "daily",
+    "per day": "daily",
+    "reminder": "reminder",
+    "remind": "reminder",
 }
 
 
@@ -311,7 +324,7 @@ def _parse_limit(word: str) -> tuple[str, int] | None:
         return None
     which = _LIMIT_WHICH[found.group(1)]
     if found.group(2) == "off":
-        return (which, 0) if which == "cod" else None
+        return (which, 0) if which in ("cod", "daily") else None
     return which, int(found.group(2))
 
 
@@ -525,6 +538,7 @@ class Actions:
         self.register_prompt(PromptKind.LIMITS, self._limits_press)
         self.after = AfterDelivery(self)  # registers the after-delivery prompts
         self.nudge = DailyNudge(self)  # registers the daily nudge prompt
+        self.routines = ApproverRoutines(self)  # the approver's view of the daily lists
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -712,6 +726,10 @@ class Actions:
                 gdb.enqueue_to(conn, approver["member_id"], "agent_disconnected", told)
             return "key_ended", {}
         raise PromptRefused("not_found")
+
+    def save_daily_list(self, number: str, items: Any) -> dict[str, Any]:
+        """The bot's `save_daily_list` step. See `DailyNudge.propose_daily`. Never raises."""
+        return self._guard("daily list", lambda: self.nudge.propose_daily(number, items))
 
     # ----- tap choices (PRD v1.5 s. 5) --------------------------------------------------
 
@@ -1015,21 +1033,34 @@ class Actions:
                     "order_cap": caps.per_order,
                     "month_cap": caps.monthly,
                     "cod_cap": caps.cod,
+                    "day_cap": caps.daily,
+                    "reminder": caps.reminder,
                     "backup": backup,
                 },
             )
         return _result("asked")
 
     def _propose_limit(self, me: str, hid: str, which: str, rupees: int) -> dict[str, Any]:
-        """ "order cap 2000", "month cap 8000", "cash cap 300", "cash off": code reads the
-        words. Nothing changes until the approver taps Save (rule 2)."""
+        """ "order cap 2000", "month cap 8000", "cash cap 300", "cash off", "day cap 1000",
+        "day off", "reminder 15": code reads the words. Nothing changes until the approver taps
+        Save (rule 2). `rupees` is minutes for the reminder."""
         with self.db.tx() as conn:
             caps = self.gate.limits(conn, hid)
-            new = {"per_order": caps.per_order, "monthly": caps.monthly, "cod": caps.cod}
-            new[which] = rupees * 100
+            new = {
+                "per_order": caps.per_order,
+                "monthly": caps.monthly,
+                "cod": caps.cod,
+                "daily": caps.daily,
+                "reminder": caps.reminder,
+            }
+            new[which] = rupees if which == "reminder" else rupees * 100
             low, high = LIMIT_RANGE[which]
             problem = None
-            if not low <= rupees <= high:
+            if which == "reminder" and not (
+                low <= rupees <= high and rupees < self.gate.policy.mandate_ttl_minutes
+            ):
+                problem = "reminder_range"
+            elif which != "reminder" and not low <= rupees <= high:
                 problem = "range"
             elif new["monthly"] < new["per_order"]:
                 problem = "month_below_order"
@@ -1053,6 +1084,8 @@ class Actions:
                     "order_cap": new["per_order"],
                     "month_cap": new["monthly"],
                     "cod_cap": new["cod"],
+                    "day_cap": new["daily"],
+                    "reminder": new["reminder"],
                 },
             )
         return _result("asked")
@@ -1076,15 +1109,24 @@ class Actions:
                 per_order=int(new["per_order"]),
                 monthly=int(new["monthly"]),
                 cod=int(new["cod"]),
+                daily=int(new.get("daily", 0)),
+                reminder=int(new["reminder"]) if new.get("reminder") else None,
                 now=self._now(),
             )
         except sqlite3.IntegrityError:
             raise PromptRefused("not_current") from None
+        caps = self.gate.limits(conn, member["household_id"])
         gdb.enqueue_to(
             conn,
             me,
             "limits_saved",
-            {"order_cap": new["per_order"], "month_cap": new["monthly"], "cod_cap": new["cod"]},
+            {
+                "order_cap": caps.per_order,
+                "month_cap": caps.monthly,
+                "cod_cap": caps.cod,
+                "day_cap": caps.daily,
+                "reminder": caps.reminder,
+            },
         )
         return "limits_saved", {}
 
@@ -2220,6 +2262,8 @@ class Actions:
         spent = self.gate.spent_this_month(conn, row, self._now())
         if spent + ceiling > caps.monthly:
             raise _Blocked("over_cap", {"cap": "per_month"})
+        if caps.daily and self.gate.spent_today(conn, row, self._now()) + ceiling > caps.daily:
+            raise _Blocked("over_cap", {"cap": "per_day"})
         if UPI not in policy.allowed_payment:
             raise _Blocked("payment_not_allowed")
 
@@ -2692,11 +2736,16 @@ class Actions:
         Never a second reminder (`gdb.mark_reminded`), never a state change, never an approval.
         Each mandate in its own transaction, so one failure does not stop the rest."""
         now = self._now()
-        after = timedelta(minutes=self.gate.policy.approver_reminder_minutes)
-        due = gdb.reminders_due(self.db.conn(), now, after)
+        # Every card past the shortest allowed delay, then each against its household's own.
+        conn = self.db.conn()
+        shortest = min(self.gate.policy.approver_reminder_minutes, LIMIT_RANGE["reminder"][0])
+        due = gdb.reminders_due(conn, now, timedelta(minutes=shortest))
         sent: list[str] = []
         for entry in due:
             try:
+                own = self.gate.limits(conn, entry["household_id"]).reminder
+                if not gdb.reminder_due(conn, entry["id"], now, timedelta(minutes=own)):
+                    continue
                 if self._remind(entry["id"], now):
                     sent.append(entry["id"])
             except Exception as exc:  # no details: they could hold a label

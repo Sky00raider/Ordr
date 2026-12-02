@@ -34,6 +34,9 @@ NUDGE_NAMES = 3
 NUDGE_EVENT = "daily_nudge"
 CADENCE_OPTIONS = ("daily", "weekdays", "off")
 TIME_OPTIONS = (7, 8, 18)
+# A routine's nudge may go from its hour until this many hours later, once a day. A gate that
+# was down or busy at the exact hour still sends it (before 2 Dec it had to be that hour).
+ROUTINE_WINDOW_HOURS = 3
 
 
 def _refuse(code: str) -> Exception:
@@ -129,7 +132,8 @@ class DailyNudge:
                             continue
                         if routine["cadence"] == "weekdays" and ist_now.weekday() >= 5:
                             continue
-                        if ist_now.hour != routine["hour_ist"]:
+                        start = routine["hour_ist"]
+                        if not start <= ist_now.hour < start + ROUTINE_WINDOW_HOURS:
                             continue
                     elif not (NUDGE_START_HOUR_IST <= ist_now.hour < NUDGE_END_HOUR_IST):
                         continue
@@ -188,6 +192,8 @@ class DailyNudge:
     def ask_daily(self, number: str) -> dict[str, Any]:
         """Show the asker's custom daily routine (or offer to save from item memory)."""
         member = gdb.member_for_number(self.db.conn(), number)
+        if gdb.is_active(member) and member["role"] == Role.KID.value:
+            return self.actions.routines.ask_routines(number)
         if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
             return {"ok": False, "code": "not_found"}
         me = member["member_id"]
@@ -285,21 +291,65 @@ class DailyNudge:
             )
         return {"ok": True, "code": "asked", "prompt_id": pid}
 
+    def _owner(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str
+    ) -> tuple[str, dict[str, Any]]:
+        """Whose list this prompt is about, and what the presser's messages need.
+
+        The asker's own prompts carry nothing: the list is theirs. The approver's carry `for`,
+        an asker of the same household (checked again at every tap)."""
+        target = json.loads(prompt["payload_json"]).get("for")
+        if target is None:
+            return me, {}
+        presser = gdb.get_member(conn, me)
+        owner = gdb.get_member(conn, target)
+        if (
+            not gdb.is_active(presser)
+            or presser["role"] != Role.KID.value
+            or not gdb.is_active(owner)
+            or owner["role"] != Role.PARENT.value
+            or owner["household_id"] != presser["household_id"]
+        ):
+            raise _refuse("not_current")
+        return target, {"label": owner["label"], "_approver_label": presser["label"]}
+
+    def _tell_owner(
+        self,
+        conn: sqlite3.Connection,
+        owner: str,
+        me: str,
+        extra: dict[str, Any],
+        kind: str,
+        payload: dict[str, Any],
+    ) -> None:
+        """When the approver changed an asker's list, the asker is told who and what."""
+        if owner != me:
+            gdb.enqueue_to(
+                conn, owner, kind, {"approver_label": extra["_approver_label"], **payload}
+            )
+
+    @staticmethod
+    def _shown(extra: dict[str, Any]) -> dict[str, Any]:
+        return {k: v for k, v in extra.items() if not k.startswith("_")}
+
     def _menu_press(
         self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
     ) -> tuple[str, dict[str, Any]]:
         now = self._now()
+        owner, extra = self._owner(conn, prompt, me)
+        follow = {"for": owner} if owner != me else {}
         if action is Action.DAILY_CLEAR:
-            gdb.delete_daily_routine(conn, me, now)
-            gdb.enqueue_to(conn, me, "daily_cleared", {})
+            gdb.delete_daily_routine(conn, owner, now)
+            gdb.enqueue_to(conn, me, "daily_cleared", self._shown(extra))
+            self._tell_owner(conn, owner, me, extra, "daily_cleared_by", {})
             return "daily_cleared", {}
         if action is Action.DAILY_SCHEDULE:
-            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_SCHEDULE, {}, now)
-            gdb.enqueue_to(conn, me, "daily_pick_cadence", {"prompt_id": pid})
+            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_SCHEDULE, follow, now)
+            gdb.enqueue_to(conn, me, "daily_pick_cadence", {"prompt_id": pid, **self._shown(extra)})
             return "asked", {}
         if action is Action.DAILY_TIME:
-            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_TIME, {}, now)
-            gdb.enqueue_to(conn, me, "daily_pick_time", {"prompt_id": pid})
+            pid = gdb.create_prompt(conn, me, PromptKind.DAILY_TIME, follow, now)
+            gdb.enqueue_to(conn, me, "daily_pick_time", {"prompt_id": pid, **self._shown(extra)})
             return "asked", {}
         raise _refuse("not_found")
 
@@ -308,22 +358,23 @@ class DailyNudge:
     ) -> tuple[str, dict[str, Any]]:
         if not isinstance(option, int) or not 0 <= option < len(CADENCE_OPTIONS):
             raise _refuse("not_found")
-        routine = gdb.get_daily_routine(conn, me)
+        owner, extra = self._owner(conn, prompt, me)
+        routine = gdb.get_daily_routine(conn, owner)
         if routine is None:
             raise _refuse("not_current")
         cadence = CADENCE_OPTIONS[option]
         gdb.upsert_daily_routine(
             conn,
-            member_id=me,
+            member_id=owner,
             household_id=routine["household_id"],
             items=json.loads(routine["items_json"]),
             cadence=cadence,
             hour_ist=routine["hour_ist"],
             now=self._now(),
         )
-        gdb.enqueue_to(
-            conn, me, "daily_saved", {"cadence": cadence, "hour_ist": routine["hour_ist"]}
-        )
+        saved = {"cadence": cadence, "hour_ist": routine["hour_ist"]}
+        gdb.enqueue_to(conn, me, "daily_saved", {**saved, **self._shown(extra)})
+        self._tell_owner(conn, owner, me, extra, "daily_changed_by", saved)
         return "daily_updated", {}
 
     def _time_press(
@@ -331,20 +382,23 @@ class DailyNudge:
     ) -> tuple[str, dict[str, Any]]:
         if not isinstance(option, int) or not 0 <= option < len(TIME_OPTIONS):
             raise _refuse("not_found")
-        routine = gdb.get_daily_routine(conn, me)
+        owner, extra = self._owner(conn, prompt, me)
+        routine = gdb.get_daily_routine(conn, owner)
         if routine is None:
             raise _refuse("not_current")
         hour = TIME_OPTIONS[option]
         gdb.upsert_daily_routine(
             conn,
-            member_id=me,
+            member_id=owner,
             household_id=routine["household_id"],
             items=json.loads(routine["items_json"]),
             cadence=routine["cadence"],
             hour_ist=hour,
             now=self._now(),
         )
-        gdb.enqueue_to(conn, me, "daily_saved", {"cadence": routine["cadence"], "hour_ist": hour})
+        saved = {"cadence": routine["cadence"], "hour_ist": hour}
+        gdb.enqueue_to(conn, me, "daily_saved", {**saved, **self._shown(extra)})
+        self._tell_owner(conn, owner, me, extra, "daily_changed_by", saved)
         return "daily_updated", {}
 
     def _save_press(

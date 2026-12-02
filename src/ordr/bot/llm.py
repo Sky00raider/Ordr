@@ -66,6 +66,40 @@ ASKER_OPEN, ASKER_CLOSE = "<asker_message>", "</asker_message>"
 _ASKER_TAG = re.compile(r"<\s*/?\s*asker_message\s*>", re.IGNORECASE)
 
 ChoiceCreator = Callable[[str, str, list[dict[str, str]]], Awaitable[dict[str, Any]]]
+DailySaver = Callable[[str, list[dict[str, Any]]], Awaitable[dict[str, Any]]]
+MAX_DAILY_ITEMS = 6
+
+# Bot-side step, like ask_choice: not an Ordr MCP tool, so rule 4 holds. The gate checks every
+# ID against this household's searches (rule 5) and asks the asker to tap Save. Never orders.
+SAVE_DAILY_TOOL: dict[str, Any] = {
+    "name": "save_daily_list",
+    "description": (
+        "Offer items from search_products results as the parent's daily list, the things they "
+        "want Ordr to suggest every day. Ordr asks the parent to tap Save. It orders nothing."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": MAX_DAILY_ITEMS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "sku_id": {"type": "string"},
+                        "spin_id": {"type": "string"},
+                        "qty": {"type": "integer"},
+                    },
+                    "required": ["sku_id", "spin_id", "qty"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["items"],
+        "additionalProperties": False,
+    },
+}
 
 ASK_CHOICE_TOOL: dict[str, Any] = {
     "name": "ask_choice",
@@ -119,8 +153,9 @@ ROUTE_TOOL: dict[str, Any] = {
         "damaged or did not come. help: asks what Ordr can do or how to use it. my_settings: "
         "asks about their settings or who pays. language / voice: wants to change "
         "language or voice notes. urgent: says a waiting order is urgent or an "
-        "emergency. share: wants to share Ordr or invite a friend. daily: wants to view, pause, "
-        "or change their daily list or subscription schedule. Ordr answers in its own words."
+        "emergency. share: wants to share Ordr or invite a friend. daily: wants to see, pause "
+        "or change the schedule or time of their daily list (not which items are on it). Ordr "
+        "answers in its own words."
     ),
     "input_schema": {
         "type": "object",
@@ -214,6 +249,12 @@ come"), asks for help or how to use Ordr, asks about settings or the delivery ad
 to change language or voice notes, says a waiting order is urgent or an emergency, wants to \
 share Ordr with a friend, or asks about their daily list or subscription schedule, call \
 route_request with the matching kind, on its own, and stop. Never answer these yourself.
+- If the parent wants items as their daily list, daily order or subscription (for example \
+"set 2 milk and 1 bread as my daily order", "add curd to my daily list"), and the \
+save_daily_list tool is available: search each item, settle unclear items as usual, then call \
+save_daily_list once with the complete list (exact sku_id, spin_id and qty), on its own, and \
+stop. It replaces their old daily list, so to add an item include the old ones they name. Never \
+call prepare_order for a daily list request.
 - Groceries and household essentials only. Medicines, alcohol, cigarettes, tobacco, electronics \
 and anything else that is not groceries: say in one short line that you cannot help with that, \
 then ask what else they need, as one question ending in ?.
@@ -317,6 +358,7 @@ class Llm:
         clock: Callable[[], float] = time.monotonic,
         report: Callable[[str, str], Awaitable[None]] | None = None,
         create_choice: ChoiceCreator | None = None,
+        save_daily: DailySaver | None = None,
     ) -> None:
         """`report(number, why)` writes a `question_blocked` audit row. Optional, never raises
         into the turn."""
@@ -327,6 +369,7 @@ class Llm:
         self.lang = lang
         self.clock = clock
         self.create_choice = create_choice
+        self.save_daily = save_daily
         self._conversations: dict[str, _Conversation] = {}
 
     # ----- public -----------------------------------------------------------------------
@@ -430,6 +473,8 @@ class Llm:
             model_tools = [_strict(tool) for tool in definitions]
             if self.create_choice is not None:
                 model_tools.append(ASK_CHOICE_TOOL)
+            if self.save_daily is not None:
+                model_tools.append(SAVE_DAILY_TOOL)
             model_tools.append(ROUTE_TOOL)
             # Once the model has tried a tap question this turn, it may not also prepare an
             # order: that would ask and guess at once (test sheet 1 Dec, bug 2).
@@ -472,6 +517,33 @@ class Llm:
                         if route in ROUTES:
                             return _Outcome(None, None, route=route)
                         return _Outcome(texts.pick(texts.NOT_UNDERSTOOD, lang), None)
+                    daily_call = (
+                        next((c for c in calls if c.name == "save_daily_list"), None)
+                        if self.save_daily is not None
+                        else None
+                    )
+                    if daily_call is not None:
+                        error = await self._run_save_daily(number, daily_call)
+                        if error is None:
+                            # The gate sends Save / Cancel. Not an order: the order talk
+                            # stays as it was, so this turn is not kept.
+                            return _Outcome(None, None)
+                        messages.append({"role": "assistant", "content": response.content})
+                        messages.append(
+                            {
+                                "role": "user",
+                                "content": [
+                                    {
+                                        "type": "tool_result",
+                                        "tool_use_id": c.id,
+                                        "content": json.dumps({"error": error}),
+                                        "is_error": True,
+                                    }
+                                    for c in calls
+                                ],
+                            }
+                        )
+                        continue
                     # Keep the model's turn exactly as it came, thinking blocks included.
                     messages.append({"role": "assistant", "content": response.content})
                     choice_call = (
@@ -567,6 +639,30 @@ class Llm:
                     return _Outcome(texts.pick(texts.SAY_ORDER_AGAIN, lang), None, reset=True)
                 return _Outcome(reply, messages, asked=True)
         return again  # too many rounds
+
+    async def _run_save_daily(self, number: str, call: Any) -> str | None:
+        """None if the gate sent the Save prompt, else the error for the model to fix."""
+        assert self.save_daily is not None
+        raw = _arguments(call.input).get("items")
+        if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_DAILY_ITEMS:
+            return "items must have 1 to 6 entries"
+        clean: list[dict[str, Any]] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                return "each item must be an object"
+            sku, spin, qty = item.get("sku_id"), item.get("spin_id"), item.get("qty", 1)
+            if not isinstance(sku, str) or not sku or not isinstance(spin, str) or not spin:
+                return "each item needs sku_id and spin_id from search results"
+            if not isinstance(qty, int) or isinstance(qty, bool) or not 1 <= qty <= 10:
+                return "qty must be 1 to 10"
+            clean.append({"sku_id": sku, "spin_id": spin, "qty": qty})
+        try:
+            res = await self.save_daily(number, clean)
+        except Exception:  # the gate is down: the bot's fixed text covers it
+            return "ordr_unavailable"
+        if isinstance(res, dict) and res.get("ok"):
+            return None
+        return str(res.get("code") if isinstance(res, dict) else "internal")
 
     async def _run_ask_choice(self, number: str, call: Any) -> tuple[str, str | None]:
         assert self.create_choice is not None

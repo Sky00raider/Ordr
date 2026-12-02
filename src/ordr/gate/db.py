@@ -100,6 +100,7 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.DAILY_TIME: timedelta(hours=24),
     PromptKind.DAILY_SAVE: timedelta(minutes=15),
     PromptKind.LIMITS: timedelta(minutes=15),
+    PromptKind.ROUTINES: timedelta(minutes=30),
 }
 MAX_ASKERS = 5
 MAX_APPROVERS = 2
@@ -170,6 +171,23 @@ BEGIN SELECT RAISE(ABORT, '{name}: column is fixed'); END;
 """
 
 
+PROMPT_COLUMNS = "prompt_id, member_id, kind, payload_json, created_at, expires_at, used_at"
+
+
+def _prompts_table(name: str) -> str:
+    """The prompts table. Its CHECK lists every PromptKind, so a new kind needs
+    `_rebuild_prompts` on an old database."""
+    return f"""CREATE TABLE IF NOT EXISTS {name} (
+    prompt_id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(member_id),
+    kind TEXT NOT NULL CHECK (kind IN ({_kind_list()})),
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+)"""
+
+
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS households (
     id TEXT PRIMARY KEY,
@@ -220,15 +238,7 @@ WHEN NEW.role = '{Role.PARENT.value}' AND NEW.status IN ('invited', 'active') AN
     SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
     AND role = '{Role.PARENT.value}' AND status IN ('invited', 'active')) >= {MAX_ASKERS}
 BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
-CREATE TABLE IF NOT EXISTS prompts (
-    prompt_id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL REFERENCES members(member_id),
-    kind TEXT NOT NULL CHECK (kind IN ({_kind_list()})),
-    payload_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT
-);
+{_prompts_table("prompts")};
 CREATE TRIGGER IF NOT EXISTS prompt_fixed BEFORE UPDATE ON prompts
 WHEN NEW.prompt_id IS NOT OLD.prompt_id OR NEW.member_id IS NOT OLD.member_id
   OR NEW.kind IS NOT OLD.kind OR NEW.payload_json IS NOT OLD.payload_json
@@ -310,6 +320,8 @@ CREATE TABLE IF NOT EXISTS household_limits (
     monthly_cap_paise INTEGER NOT NULL CHECK (monthly_cap_paise >= per_order_cap_paise),
     cod_cap_paise INTEGER NOT NULL
         CHECK (cod_cap_paise >= 0 AND cod_cap_paise <= per_order_cap_paise),
+    daily_cap_paise INTEGER NOT NULL DEFAULT 0 CHECK (daily_cap_paise >= 0),
+    reminder_minutes INTEGER CHECK (reminder_minutes IS NULL OR reminder_minutes > 0),
     updated_at TEXT NOT NULL,
     updated_by TEXT NOT NULL REFERENCES members(member_id)
 );
@@ -419,7 +431,44 @@ _NEW_COLUMNS = {
         ("preferred_approver_id", "TEXT REFERENCES members(member_id)"),
     ),
     "mandates": (("approver_id", "TEXT REFERENCES members(member_id)"),),
+    # 2 Dec, later: the approver's per-day cap (0 = none) and reminder delay (NULL = policy)
+    "household_limits": (
+        ("daily_cap_paise", "INTEGER NOT NULL DEFAULT 0 CHECK (daily_cap_paise >= 0)"),
+        (
+            "reminder_minutes",
+            "INTEGER CHECK (reminder_minutes IS NULL OR reminder_minutes > 0)",
+        ),
+    ),
 }
+
+
+def _rebuild_prompts(conn: sqlite3.Connection) -> None:
+    """An old `prompts` table whose CHECK lacks a PromptKind refuses every prompt of that kind
+    (daily lists, approver choice, limits, ...), shown only as "error". Copy it into a table
+    with the current CHECK, in one transaction. Rows are kept. `prompt_fixed` goes with the old
+    table; the schema makes it again."""
+    row = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'prompts'")
+    old = row.fetchone()
+    if old is None or all(f"'{kind.value}'" in old[0] for kind in PromptKind):
+        return
+    conn.execute("PRAGMA foreign_keys=OFF")  # only works outside a transaction
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute("DROP TABLE IF EXISTS prompts_new")
+            conn.execute(_prompts_table("prompts_new"))
+            conn.execute(
+                f"INSERT INTO prompts_new ({PROMPT_COLUMNS}) "  # noqa: S608
+                f"SELECT {PROMPT_COLUMNS} FROM prompts"
+            )
+            conn.execute("DROP TABLE prompts")
+            conn.execute("ALTER TABLE prompts_new RENAME TO prompts")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
 
 
 def _add_new_columns(conn: sqlite3.Connection) -> None:
@@ -446,6 +495,7 @@ class Database:
         self._all: list[sqlite3.Connection] = []
         self._guard = threading.Lock()
         _add_new_columns(self.conn())
+        _rebuild_prompts(self.conn())
         self.conn().executescript(SCHEMA)
 
     def conn(self) -> sqlite3.Connection:
@@ -985,27 +1035,40 @@ def set_limits(
     per_order: int,
     monthly: int,
     cod: int,
+    daily: int = 0,
+    reminder: int | None = None,
     now: datetime | None = None,
 ) -> None:
     """Save the approver's caps (paise) in one statement, with an audit row. The table checks
-    monthly >= per order and 0 <= cash on delivery <= per order."""
+    monthly >= per order and 0 <= cash on delivery <= per order. `daily` 0 is no daily cap;
+    `reminder` None is policy.json's reminder delay."""
     assert conn.in_transaction, "limits change inside a transaction"
     stamp = iso(now or utc_now())
     conn.execute(
         "INSERT INTO household_limits (household_id, per_order_cap_paise, monthly_cap_paise, "
-        "cod_cap_paise, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) "
+        "cod_cap_paise, daily_cap_paise, reminder_minutes, updated_at, updated_by) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT(household_id) DO UPDATE SET "
         "per_order_cap_paise = excluded.per_order_cap_paise, "
         "monthly_cap_paise = excluded.monthly_cap_paise, cod_cap_paise = excluded.cod_cap_paise, "
+        "daily_cap_paise = excluded.daily_cap_paise, "
+        "reminder_minutes = excluded.reminder_minutes, "
         "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
-        (household_id, per_order, monthly, cod, stamp, by),
+        (household_id, per_order, monthly, cod, daily, reminder, stamp, by),
     )
     append_audit(
         conn,
         household_id,
         None,
         "limits_changed",
-        {"by": by, "per_order": per_order, "monthly": monthly, "cod": cod},
+        {
+            "by": by,
+            "per_order": per_order,
+            "monthly": monthly,
+            "cod": cod,
+            "daily": daily,
+            "reminder": reminder,
+        },
         now,
     )
 
@@ -1825,6 +1888,13 @@ def reminders_due(conn: sqlite3.Connection, now: datetime, after: timedelta) -> 
         "ORDER BY c.ts, m.rowid",
         (State.PARENT_CONFIRMED.value, iso(now - after)),
     ).fetchall()
+
+
+def reminder_due(
+    conn: sqlite3.Connection, mandate_id: str, now: datetime, after: timedelta
+) -> bool:
+    """True if `reminders_due` would list this card with this delay (a household's own)."""
+    return any(r["id"] == mandate_id for r in reminders_due(conn, now, after))
 
 
 def mark_reminded(conn: sqlite3.Connection, mandate_id: str, now: datetime) -> bool:

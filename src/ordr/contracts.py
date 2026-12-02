@@ -126,6 +126,8 @@ class Action(StrEnum):
     DAILY_SAVE = "daily_save"
     DAILY_CANCEL = "daily_cancel"
     # The approver's own limits (PRD v1.5 s. 9E): typed words only propose, Save applies
+    # The approver picks an asker to see and change their daily list
+    ROUTINE_ASKER = "routine_asker"  # carries `option`: index of the asker in the prompt
     LIMITS_SAVE = "limits_save"
     LIMITS_CANCEL = "limits_cancel"
 
@@ -154,6 +156,7 @@ class PromptKind(StrEnum):
     DAILY_TIME = "daily_time"  # pick hour
     DAILY_SAVE = "daily_save"  # confirm saving items to daily routine
     LIMITS = "limits"  # the approver's proposed caps: Save / Cancel
+    ROUTINES = "routines"  # the approver picks whose daily list to see
 
 
 _ORDER_ACTIONS = (
@@ -226,6 +229,7 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.DAILY_SET_TIME: PromptKind.DAILY_TIME,
     Action.DAILY_SAVE: PromptKind.DAILY_SAVE,
     Action.DAILY_CANCEL: PromptKind.DAILY_SAVE,
+    Action.ROUTINE_ASKER: PromptKind.ROUTINES,
     Action.LIMITS_SAVE: PromptKind.LIMITS,
     Action.LIMITS_CANCEL: PromptKind.LIMITS,
 }
@@ -245,6 +249,7 @@ OPTION_ACTIONS = frozenset(
         Action.PICK_APPROVER,
         Action.DAILY_SET_CADENCE,
         Action.DAILY_SET_TIME,
+        Action.ROUTINE_ASKER,
     }
 )
 # What can be wrong with a delivered item (PRD v1.5 s. 9D), in button order. The labels are in
