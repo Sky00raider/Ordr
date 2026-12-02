@@ -364,7 +364,9 @@ async def test_a_self_order_gets_one_message_to_the_approver(own):
     assert [m["stage"] for m in updates] == ["PACKED", "OUT_FOR_DELIVERY", "DELIVERED"]
     assert own.to_parent() == []
     text = render("delivery_status", Role.KID, updates[0], lang="en", phrase="blue mango").text
-    assert text.startswith("Your order is packed.") and "blue mango" in text
+    assert (
+        text.startswith("Your order is packed.") and "blue mango" not in text
+    )  # status: no phrase
 
 
 # ----- "where is my order" in the gate --------------------------------------------------------

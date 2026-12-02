@@ -313,7 +313,7 @@ def test_every_message_fits_and_is_well_formed(kind, role, lang, more):
             assert action is Action.STOP
         else:
             assert messages.ACTION_ROLES[action] is role
-    assert (PHRASE in out.text) is (role is Role.KID)
+    assert (PHRASE in out.text) is (role is Role.KID and kind in messages.PHRASE_KINDS)
 
 
 def test_kannada_messages_are_in_kannada_and_english_ones_are_not():
@@ -582,10 +582,9 @@ def test_kannada_parent_messages_say_manevaru_not_magu():
 
 
 def test_text_that_can_never_fit_is_refused_not_cut():
-    giant = {"mandate_id": "m1", "code": "not_available"}
     giant_phrase = "word " * 400
     with pytest.raises(MessageTooLong):
-        render("order_failed", Role.KID, giant, lang="en", phrase=giant_phrase)
+        render("payment", Role.KID, payload("payment"), lang="en", phrase=giant_phrase)
 
 
 def test_unknown_things_have_no_generic_fallback():
@@ -845,3 +844,11 @@ def test_a_row_without_a_label_still_renders_with_a_role_word():
     assert show("rejected", Role.PARENT).text.startswith("Your approver rejected")
     assert show("sent_to_kid", Role.PARENT).text.startswith("Sent to your approver for")
     assert show("stopped", Role.KID).text.startswith("The person who asked stopped")
+
+
+def test_safe_phrase_only_on_approve_cart_and_pay_messages():
+    """PRD v1.5 s. 9E (2 Dec): the phrase guards the messages that ask the approver to
+    approve, change their store cart or pay. Status and help go without it."""
+    assert {"kid_card", "payment"} <= messages.PHRASE_KINDS
+    assert PHRASE in show("kid_card", Role.KID, "en").text
+    assert PHRASE not in show("edit_how", Role.KID, "en").text

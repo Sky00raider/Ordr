@@ -8,7 +8,8 @@ Rules kept here:
 - Money is whole paise, shown as rupees by integer arithmetic. A float is refused.
 - Product names are shown as the store gives them, except that whitespace is collapsed (a name
   must not be able to start a new line). Only a receipt cuts a name over 100 characters.
-- The safe-phrase is added to kid messages here, at render time. It is never in the payload.
+- The safe-phrase is added here, at render time, to the approver messages in PHRASE_KINDS
+  (approve, cart, pay). It is never in the payload.
 - The body is at most 1024 characters. A read-back, sent-to-kid, kid card or payment message
   never hides or shortens an item line or the address: if it does not fit, MessageTooLong is
   raised, and `check_fits` makes the gate refuse such a cart before it is prepared. Only a
@@ -2156,6 +2157,23 @@ BUILDERS = {
 }
 assert set(BUILDERS) == set(KIND_ROLES)
 
+# The approver messages that carry the safe phrase (PRD v1.4.2 s. 6, trimmed 2 Dec, s. 9E):
+# the ones that ask them to approve, change their store cart, pay or take an agent key. A fake
+# "pay here" link is
+# the scam it guards against. Status, receipts, help and the rest go without it.
+PHRASE_KINDS = frozenset(
+    {
+        "kid_card",
+        "payment",
+        "replace_cart",
+        "handoff_ready",
+        "handoff_differs",
+        "handoff_warn",
+        "agent_ask",
+    }
+)
+assert PHRASE_KINDS <= {kind for kind, roles in KIND_ROLES.items() if Role.KID in roles}
+
 
 # ----- entry -------------------------------------------------------------------------------
 
@@ -2170,7 +2188,7 @@ def render(
 ) -> Rendered:
     """Text, buttons and the speak flag for one outbox row. Raises on anything unexpected.
 
-    `phrase` is added to kid messages only, and is required for them.
+    `phrase` is required for kid messages and shown on PHRASE_KINDS only.
     """
     if lang not in LANGS:
         raise MissingTemplate(f"language {lang}")
@@ -2181,7 +2199,8 @@ def render(
         phrase = " ".join(phrase.split())
         if not phrase:
             raise ValueError("kid messages need the safe-phrase")
-        footer = _t(lang, "phrase", phrase=phrase)
+        if kind in PHRASE_KINDS:
+            footer = _t(lang, "phrase", phrase=phrase)
     duplicate = payload.get("is_duplicate") is True
     draft, default = BUILDERS[kind](payload, role, lang, duplicate)
     if kind in OPTION_KINDS:
