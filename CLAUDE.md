@@ -33,7 +33,7 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 - Demo store is a dummy Swiggy Instamart: Swiggy's documented tool names, made-up products. Label it "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders. Live access pending." No Swiggy logo, colours or badge.
 - Hoped-for vendors: Swiggy Instamart, Zepto. Access is pending. ONDC is a roadmap line only (no shopping MCP). A second dummy store is last priority.
 - Groceries and essentials only. No prescription medicines.
-- Safe-phrase kept on the approver's messages. Two caps, fixed at setup: Rs 1,500 per order, Rs 6,000 per month (placeholders).
+- Safe-phrase kept on the approver's approve, pay, cart and key messages (PRD v1.5 s. 9E). Two caps, fixed at setup: Rs 1,500 per order, Rs 6,000 per month (placeholders).
 - No emergency wallet or auto-pay: urgent flag, earlier reminder, backup approver instead. Sponsored items only as a labelled first tap choice for vague requests (PRD v1.5 s. 9E).
 - Dropped: Flatmate Gate. Roadmap: Razorpay, live vendors, cross-store checks.
 

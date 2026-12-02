@@ -291,7 +291,7 @@ async def test_a_held_self_order_has_stop_for_the_approver_only(w):
     assert (kind, to, held["self"]) == ("held", "kid", True)
     for lang in LANGS:
         shown = render("held", Role.KID, held, lang=lang, phrase=PHRASE)
-        assert [a for a, _ in shown.buttons] == [Action.STOP] and PHRASE in shown.text
+        assert [a for a, _ in shown.buttons] == [Action.STOP] and PHRASE not in shown.text
     assert await w.code("stop", own, PARENT) == "not_found"  # not the asker's order
     assert await w.code("stop", own, STRANGER) == "not_found"
     assert await w.code("stop", askers) == "not_found"  # the approver cannot Stop others

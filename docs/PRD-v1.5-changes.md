@@ -229,6 +229,10 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - The gate adds `approver_label` or `asker_label` to those payloads (service.py, actions.py, and the needs_review message in db.py's `transition`). No table change. A row without a label says "Your approver" or "The person who asked".
 - Left as before: error-code texts (`order_failed`), setup and join texts, `handoff_warn`, `stopped_parent_dnp`, and `bot/texts.py`.
 
+**Safe phrase trimmed (2 Dec, team call)**
+- The safe phrase now shows only on the approver messages that ask them to act on money, their cart or a key: the approval card (with its reminder and urgent versions), the payment message, replace cart, the Open in store hand-off messages, and the agent key ask (`messages.PHRASE_KINDS`). Status, receipts, delivery, queue, help and settings go without it. Askers never see it (unchanged).
+- Why: the payment page link (s. 9B) is the message a fake would copy, so the phrase stays there. Elsewhere it was one more line with no action behind it.
+
 **Rejected or roadmap**
 - **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.
