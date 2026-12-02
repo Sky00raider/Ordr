@@ -17,25 +17,23 @@ NOT_UNDERSTOOD = {
 HELP_ASKER = {
     "en": "What you can say or type:\n"
     "- Your groceries, by voice note or text. Example: 2 packets of milk and 5 kg atta.\n"
-    "- On the list I send: Confirm, Add item or Stop. After Confirm you can still Stop until it "
-    "is approved.\n"
+    "- On the list I send: Confirm, Add item or Stop. After Confirm you can Change, send "
+    "urgent, or Stop until it is approved.\n"
     "- where is my order: what is happening with it.\n"
     "- problem: something missing, wrong or damaged after delivery.\n"
     "- the usual: your usual brand. same as last time: your last order again.\n"
     "- forget: clear the brands I remember for you.\n"
-    "- language, voice: change your language or voice notes.\n"
-    "- my settings: your name, language, approver and delivery address.\n"
+    "- language, voice, my settings, share: settings or a link to share Ordr.\n"
     "Nothing is bought until your family approver approves and pays.",
     "kn": "ನೀವು ಹೇಳಬಹುದಾದ ಅಥವಾ ಟೈಪ್ ಮಾಡಬಹುದಾದವು:\n"
     "- ನಿಮ್ಮ ದಿನಸಿ, ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ. ಉದಾಹರಣೆ: 2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು.\n"
-    "- ನಾನು ಕಳುಹಿಸುವ ಪಟ್ಟಿಯಲ್ಲಿ: Confirm, Add item ಅಥವಾ Stop. Confirm ನಂತರವೂ ಒಪ್ಪಿಗೆ ಸಿಗುವವರೆಗೆ Stop "
-    "ಮಾಡಬಹುದು.\n"
+    "- ನಾನು ಕಳುಹಿಸುವ ಪಟ್ಟಿಯಲ್ಲಿ: Confirm, Add item ಅಥವಾ Stop. Confirm ನಂತರವೂ Change ಮಾಡಬಹುದು, "
+    "urgent (ತುರ್ತು) ಕಳುಹಿಸಬಹುದು ಅಥವಾ ಒಪ್ಪಿಗೆ ಸಿಗುವವರೆಗೆ Stop ಮಾಡಬಹುದು.\n"
     "- ಆರ್ಡರ್ ಎಲ್ಲಿದೆ: ನಿಮ್ಮ ಆರ್ಡರ್ ಸ್ಥಿತಿ ಏನಿದೆ.\n"
     "- ಸಮಸ್ಯೆ: ತಲುಪಿದ ನಂತರ ಏನಾದರೂ ಕಾಣೆಯಾಗಿದ್ದರೆ, ತಪ್ಪಾಗಿದ್ದರೆ ಅಥವಾ ಹಾಳಾಗಿದ್ದರೆ.\n"
     "- ಎಂದಿನದು: ನಿಮ್ಮ ಎಂದಿನ ಬ್ರ್ಯಾಂಡ್. ಹಿಂದಿನ ಸಲದ ಹಾಗೆ: ಕೊನೆಯ ಆರ್ಡರ್ ಮತ್ತೆ.\n"
     "- ಮರೆತುಬಿಡಿ: ನಾನು ನೆನಪಿಟ್ಟ ಬ್ರ್ಯಾಂಡ್‌ಗಳನ್ನು ಅಳಿಸಿ.\n"
-    "- ಭಾಷೆ, ಧ್ವನಿ: ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶ ಬದಲಿಸಿ.\n"
-    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಹೆಸರು, ಭಾಷೆ, ಒಪ್ಪುವವರು ಮತ್ತು ವಿಳಾಸ.\n"
+    "- ಭಾಷೆ, ಧ್ವನಿ, ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್, ಹಂಚಿಕೊಳ್ಳಿ: ಸೆಟ್ಟಿಂಗ್ಸ್ ಅಥವಾ Ordr ಹಂಚಿಕೊಳ್ಳಲು ಲಿಂಕ್.\n"
     "ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುವವರೆಗೆ ಏನನ್ನೂ ಖರೀದಿಸುವುದಿಲ್ಲ.",
 }
 HELP_APPROVER = {
@@ -43,8 +41,7 @@ HELP_APPROVER = {
     "- On each order card: Approve and pay, Open in store, or Reject. Then Pay or Don't pay. "
     "Typing yes or no never approves anything.\n"
     "- add: invite someone to order (send their contact). remove: take someone off.\n"
-    "- language, voice: change your language or voice notes.\n"
-    "- my settings: your household, delivery address and spending limits.\n"
+    "- language, voice, my settings, share: settings or a link to share Ordr.\n"
     "- log: the latest entries of the audit log.\n"
     "- connect AI: a key for your own AI assistant to fill orders for you.",
     "kn": "ನೀವು ಮಾಡಬಹುದಾದವು:\n"
@@ -52,8 +49,7 @@ HELP_APPROVER = {
     "ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.\n"
     "- add (ಸೇರಿಸಿ): ಆರ್ಡರ್ ಮಾಡಲು ಯಾರನ್ನಾದರೂ ಸೇರಿಸಿ (ಅವರ ಸಂಪರ್ಕ ಕಾರ್ಡ್ ಕಳುಹಿಸಿ). "
     "remove (ತೆಗೆದುಹಾಕಿ): ಯಾರನ್ನಾದರೂ ತೆಗೆಯಿರಿ.\n"
-    "- ಭಾಷೆ, ಧ್ವನಿ: ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶ ಬದಲಿಸಿ.\n"
-    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಮನೆ, ವಿಳಾಸ ಮತ್ತು ಖರ್ಚಿನ ಮಿತಿ.\n"
+    "- ಭಾಷೆ, ಧ್ವನಿ, ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್, ಹಂಚಿಕೊಳ್ಳಿ: ಸೆಟ್ಟಿಂಗ್ಸ್ ಅಥವಾ Ordr ಹಂಚಿಕೊಳ್ಳಲು ಲಿಂಕ್.\n"
     "- log: ಆಡಿಟ್ ಲಾಗ್‌ನ ಕೊನೆಯ ಸಾಲುಗಳು.\n"
     "- connect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಂದ ಆರ್ಡರ್ ಪಟ್ಟಿ ಮಾಡಲು ಒಂದು ಕೀ.",
 }
@@ -411,6 +407,37 @@ def is_greeting(text: str | None) -> bool:
         return False
     word = " ".join(text.split()).strip(".!?").lower()
     return word in GREETING_WORDS
+
+
+BARE_CONFIRM_WORDS = frozenset(
+    {
+        "yes",
+        "ok",
+        "okay",
+        "confirm",
+        "confirmed",
+        "go ahead",
+        "looks good",
+        "done",
+        "ಹೌದು",
+        "ಸರಿ",
+        "ಓಕೆ",
+    }
+)
+# Shown immediately if an asker types yes/ok instead of tapping Confirm on an open PREPARED list.
+# TODO(Farzin): check Kannada bare-confirm wording.
+TAP_CONFIRM_HINT = {
+    "en": "Please tap the Confirm button on the order list above (or Add item / Stop).",
+    "kn": "ದಯವಿಟ್ಟು ಮೇಲಿನ ಪಟ್ಟಿಯಲ್ಲಿರುವ Confirm ಬಟನ್ ಒತ್ತಿ (ಅಥವಾ Add item / Stop ಒತ್ತಿ).",
+}
+
+
+def is_bare_confirm(text: str | None) -> bool:
+    """True for bare confirmation words typed while a PREPARED order waits for Confirm."""
+    if text is None:
+        return False
+    word = " ".join(text.split()).strip(".!?").lower()
+    return word in BARE_CONFIRM_WORDS
 
 
 # What prepare_order's error codes mean for the parent. One entry per code in TRD section 6.

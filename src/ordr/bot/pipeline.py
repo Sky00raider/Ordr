@@ -296,6 +296,15 @@ class Pipeline:
 
     # ----- the parent -------------------------------------------------------------------
 
+    async def _has_prepared(self, number: str) -> bool:
+        fn = getattr(self.gate, "has_prepared", None)
+        if fn is None:
+            return False
+        try:
+            return bool(await fn(number))
+        except GateUnavailable:
+            return False
+
     async def _parent_message(
         self,
         inc: Incoming,
@@ -328,6 +337,11 @@ class Pipeline:
         else:
             text = (inc.text or "").strip()
             if not text:
+                return
+            if texts.is_bare_confirm(text) and await self._has_prepared(number):
+                await self._say(
+                    number, texts.pick(texts.TAP_CONFIRM_HINT, lang), lang=lang, speak=speak
+                )
                 return
         if texts.is_greeting(text):
             await self._say(number, texts.pick(texts.WELCOME_ASKER, lang), lang=lang, speak=speak)

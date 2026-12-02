@@ -1767,6 +1767,7 @@ class Actions:
                         "paas_id": placed.paas_id,
                     },
                     now=now,
+                    review_url=self._order_url(placed.order_id),
                 )
             else:
                 card = _card(row)
@@ -2132,18 +2133,35 @@ class Actions:
                 return _result("not_found")
             me = member["member_id"]
             now = self._now()
-            row = gdb.latest_paid(self.db.conn(), me, now, TRACK_WINDOW)
+            paid_rows = gdb.recent_paid(self.db.conn(), me, now, TRACK_WINDOW)
+            row = paid_rows[0] if paid_rows else None
             sends: list[tuple[str, dict[str, Any]]] = []
             code = "none"
-            if row is not None:
+            if len(paid_rows) == 1:
                 try:
-                    delivery = await self._delivery(row)
-                    sends.append(("delivery_status", _track_body(row, delivery)))
+                    delivery = await self._delivery(paid_rows[0])
+                    sends.append(("delivery_status", _track_body(paid_rows[0], delivery)))
                     code = "status"
                 except StoreUnavailable as exc:
                     log.warning("delivery status unclear: %s", exc)
                     sends.append(("track_unknown", {}))
                     code = "unknown"
+            elif paid_rows:
+                resolved: list[tuple[sqlite3.Row, Delivery]] = []
+                for paid_row in paid_rows:
+                    try:
+                        resolved.append((paid_row, await self._delivery(paid_row)))
+                    except StoreUnavailable as exc:
+                        log.warning("delivery status unclear: %s", exc)
+                if not resolved:
+                    sends.append(("track_unknown", {}))
+                    code = "unknown"
+                else:
+                    in_flight = [(r, d) for r, d in resolved if d.stage != "DELIVERED"]
+                    to_show = in_flight if in_flight else [resolved[0]]
+                    for r, d in to_show:
+                        sends.append(("delivery_status", _track_body(r, d)))
+                    code = "status"
             # A newer order that is not paid (or none paid at all): say where it stands, from
             # the gate's own state. Never the model.
             with self.db.tx() as conn:
