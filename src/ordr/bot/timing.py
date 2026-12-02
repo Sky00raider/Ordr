@@ -21,6 +21,8 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator
 from typing import Any
 
+from ordr import metrics
+
 log = logging.getLogger("ordr.bot.timing")
 
 _SAFE = re.compile(r"[a-z][a-z0-9_.]{0,40}")
@@ -87,6 +89,10 @@ class Trace:
         self._logged = True
         if self.steps:
             log.info(self.line())
+            try:  # the same fixed step names and milliseconds, for the dashboard
+                metrics.record_trace(self.label, self.steps, _ms(self.clock() - self.start))
+            except Exception as exc:  # timing must never break sending
+                log.warning("timing not recorded: %s", type(exc).__name__)
         for done in self.on_done:
             try:
                 done(self)
@@ -158,10 +164,11 @@ class OrderClock:
             if self.clock() - at > self.TTL:
                 return
             parts = ["timing order", f"from={source}"]
-            if "send.text" in trace.marks:
-                parts.append(f"readback_text={_ms(trace.marks['send.text'] - at)}ms")
-            if "send.voice" in trace.marks:
-                parts.append(f"readback_voice={_ms(trace.marks['send.voice'] - at)}ms")
+            for mark, which in (("send.text", "readback_text"), ("send.voice", "readback_voice")):
+                if mark in trace.marks:
+                    ms = _ms(trace.marks[mark] - at)
+                    parts.append(f"{which}={ms}ms")
+                    metrics.record_readback(source, which, ms)
             log.info(" ".join(parts))
 
         return done

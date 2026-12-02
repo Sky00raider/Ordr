@@ -887,6 +887,6 @@ def main() -> None:
     from ordr.config import Settings
 
     settings = Settings()
-    metrics.enable(settings.metrics_db_path)
+    metrics.enable(settings.metrics_db_path, "home")
     app = create_home_app(settings.bot_link, caps=load_caps(settings.policy_path))
     uvicorn.run(app, host=HOST, port=settings.home_port, access_log=False)

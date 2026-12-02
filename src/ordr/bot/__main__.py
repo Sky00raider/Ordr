@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> None:
         from ordr import metrics
         from ordr.config import Settings
 
-        metrics.enable(Settings().metrics_db_path)
+        metrics.enable(Settings().metrics_db_path, "bot")
     try:
         if args.whoami:
             asyncio.run(whoami(settings.telegram_bot_token))

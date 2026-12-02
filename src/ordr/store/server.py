@@ -174,7 +174,7 @@ if __name__ == "__main__":
 
     from ordr import metrics
 
-    metrics.enable(settings.metrics_db_path)
+    metrics.enable(settings.metrics_db_path, "store")
     mcp.run(
         transport="http",
         host="127.0.0.1",

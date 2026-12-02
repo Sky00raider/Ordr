@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
@@ -28,8 +29,13 @@ PAGE = Path(__file__).parent / "static" / "metrics.html"
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 
 
-def create_metrics_app(db_path: str | Path, ordr_db: str | Path | None = None) -> Starlette:
-    """`db_path`: the metrics file. `ordr_db`: the gate's database, None for no order panel."""
+def create_metrics_app(
+    db_path: str | Path,
+    ordr_db: str | Path | None = None,
+    services: list[tuple[str, list[int]]] | None = None,
+) -> Starlette:
+    """`db_path`: the metrics file. `ordr_db`: the gate's database, None for no order panel.
+    `services`: (name, ports) to show as up or down, None for no status row."""
     path = Path(db_path)
     page = PAGE.read_bytes()
 
@@ -42,7 +48,7 @@ def create_metrics_app(db_path: str | Path, ordr_db: str | Path | None = None) -
     async def index(request: Request) -> Response:
         return Response(page, media_type="text/html; charset=utf-8", headers=HEADERS)
 
-    async def summary(request: Request) -> Response:
+    def summary(request: Request) -> Response:  # sync: port checks run in a thread
         try:
             window = int(request.query_params.get("window", "15"))
         except ValueError:
@@ -51,6 +57,7 @@ def create_metrics_app(db_path: str | Path, ordr_db: str | Path | None = None) -
         con = open_db()
         try:
             body = metrics.summary(con, window_min=window, include_polls=polls)
+            body["status"] = metrics.service_status(con, services) if services else []
         finally:
             con.close()
         body["flow"] = order_flow(body["window_min"])
@@ -74,6 +81,14 @@ def create_metrics_app(db_path: str | Path, ordr_db: str | Path | None = None) -
     )
 
 
+def expected_services(settings: Any) -> list[tuple[str, list[int]]]:
+    """The processes python -m ordr.start runs, plus the home page, and the ports each opens."""
+    store = [8001] + ([settings.store_app_port] if settings.store_app_port else [])
+    gate = [8002] + ([settings.agent_port] if settings.agent_port else [])
+    bot = {"meta": [8003], "vonage": [8003], "console": [8006]}.get(settings.channel, [])
+    return [("store", store), ("gate", gate), ("bot", bot), ("home", [settings.home_port])]
+
+
 def main() -> None:
     import uvicorn
 
@@ -82,7 +97,7 @@ def main() -> None:
     settings = Settings()
     db = settings.metrics_db_path or "metrics.db"
     print(f"Observability dashboard: http://{HOST}:{settings.metrics_port}/  (reading {db})")
-    app = create_metrics_app(db, settings.db_path)
+    app = create_metrics_app(db, settings.db_path, expected_services(settings))
     uvicorn.run(app, host=HOST, port=settings.metrics_port, access_log=False)
 
 

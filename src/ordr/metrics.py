@@ -18,8 +18,11 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import queue
+import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -42,10 +45,17 @@ CREATE TABLE IF NOT EXISTS events (
     ok      INTEGER NOT NULL,   -- 0 for status >= 400, an MCP error, or a failed message
     ms      REAL NOT NULL,      -- time to handle, milliseconds
     actor   TEXT,               -- anonymous user or device key, NULL for service calls
-    kind    TEXT NOT NULL       -- page, api, mcp, poll, message
+    kind    TEXT NOT NULL       -- page, api, mcp, poll, message; step and readback are bot
+                                -- timings, not requests (TIMING_KINDS)
 );
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS heartbeats (
+    service TEXT PRIMARY KEY,   -- store, gate, bot, home
+    pid     INTEGER NOT NULL,
+    started REAL NOT NULL,
+    ts      REAL NOT NULL       -- last beat, unix seconds
+);
 """
 
 KEEP_SECONDS = 24 * 3600
@@ -53,6 +63,11 @@ BODY_PEEK = 64 * 1024  # bytes of an MCP request or response read for the method
 POLL_HEADER = b"x-ordr-poll"
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "testclient"}
 SERVICE_AGENTS = ("python-httpx", "httpx", "python-requests", "aiohttp", "mcp")
+HEARTBEAT_SECONDS = 5.0
+STALE_SECONDS = 15.0  # no heartbeat for this long: the process is down
+TIMING_KINDS = ("step", "readback")  # bot timings: kept out of every request count
+CODE_SEP = " => "  # detail of a refused tool call: "tools/call prepare_order => over_cap"
+ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{1,39}")  # the gate's short codes: item_not_from_search
 
 
 @dataclass(frozen=True)
@@ -80,8 +95,10 @@ def connect(path: str | Path) -> sqlite3.Connection:
 class Recorder:
     """Writes events on one background thread, so a request never waits on the disk."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, service: str = "") -> None:
         self.path = Path(path)
+        self.service = service  # non-empty: write a heartbeat for it every HEARTBEAT_SECONDS
+        self.started = time.time()
         self._queue: queue.Queue[Event | None] = queue.Queue(maxsize=50_000)
         con = connect(self.path)
         con.execute("DELETE FROM events WHERE ts < ?", (time.time() - KEEP_SECONDS,))
@@ -111,10 +128,29 @@ class Recorder:
         self._queue.put(_Flush(done))  # type: ignore[arg-type]
         done.wait(timeout)
 
+    def _beat(self, con: sqlite3.Connection) -> None:
+        try:
+            con.execute(
+                "INSERT INTO heartbeats (service, pid, started, ts) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT(service) DO UPDATE SET pid = excluded.pid,"
+                " started = excluded.started, ts = excluded.ts",
+                (self.service, os.getpid(), self.started, time.time()),
+            )
+            con.commit()
+        except sqlite3.Error as exc:
+            log.warning("heartbeat not written: %s", type(exc).__name__)
+
     def _run(self) -> None:
         con = connect(self.path)
+        next_beat = 0.0
         while True:
-            first = self._queue.get()
+            if self.service and time.monotonic() >= next_beat:
+                self._beat(con)
+                next_beat = time.monotonic() + HEARTBEAT_SECONDS
+            try:
+                first = self._queue.get(timeout=HEARTBEAT_SECONDS if self.service else None)
+            except queue.Empty:
+                continue
             batch = [first]
             while len(batch) < 500:
                 try:
@@ -161,13 +197,14 @@ _recorder: Recorder | None = None
 _salt = secrets.token_bytes(16)
 
 
-def enable(path: str | Path) -> Recorder | None:
-    """Start recording to `path`. Empty path: stay off."""
+def enable(path: str | Path, service: str = "") -> Recorder | None:
+    """Start recording to `path`. Empty path: stay off. `service`: this process's name for
+    the dashboard's up/down row (store, gate, bot, home); it writes a heartbeat every 5 s."""
     global _recorder
     if not str(path).strip():
         return None
-    if _recorder is None or _recorder.path != Path(path):
-        _recorder = Recorder(path)
+    if _recorder is None or _recorder.path != Path(path) or _recorder.service != service:
+        _recorder = Recorder(path, service)
     return _recorder
 
 
@@ -275,7 +312,9 @@ class MetricsMiddleware:
         detail, tool_error = ("", False)
         if is_mcp:
             detail = mcp_detail(bytes(state["req"]))
-            tool_error = mcp_failed(bytes(state["res"]))
+            tool_error, code = mcp_error(bytes(state["res"]))
+            if code:
+                detail = f"{detail}{CODE_SEP}{code}"
         if is_mcp:
             kind = "mcp"
         elif headers.get(POLL_HEADER) == b"1":
@@ -364,18 +403,28 @@ def mcp_detail(raw: bytes) -> str:
     return ""
 
 
-def mcp_failed(raw: bytes) -> bool:
-    """True when the MCP answer is a JSON-RPC error or a tool result with isError."""
+def mcp_error(raw: bytes) -> tuple[bool, str]:
+    """(failed, code). Failed: a JSON-RPC error or a tool result with isError. Code: the
+    error text when it is one of the gate's short codes (item_not_from_search), else "".
+    Free text (a store message, a person's words) never becomes a code."""
     for msg in _json_messages(raw):
         for item in msg if isinstance(msg, list) else [msg]:
             if not isinstance(item, dict):
                 continue
             if item.get("error"):
-                return True
+                return True, ""
             result = item.get("result")
             if isinstance(result, dict) and result.get("isError") is True:
-                return True
-    return False
+                text = ""
+                content = result.get("content")
+                if isinstance(content, list) and content and isinstance(content[0], dict):
+                    text = str(content[0].get("text", "")).strip()
+                return True, text if ERROR_CODE.fullmatch(text) else ""
+    return False, ""
+
+
+def mcp_failed(raw: bytes) -> bool:
+    return mcp_error(raw)[0]
 
 
 # ----- reading, for the dashboard ---------------------------------------------------------------
@@ -420,7 +469,8 @@ def summary(
     con.row_factory = sqlite3.Row
     since = now - window_min * 60
     rows = con.execute(
-        "SELECT * FROM events WHERE ts >= ? ORDER BY ts", (min(since, now - ACTIVE_SECONDS),)
+        "SELECT * FROM events WHERE ts >= ? AND kind NOT IN ('step', 'readback') ORDER BY ts",
+        (min(since, now - ACTIVE_SECONDS),),
     ).fetchall()
     polls_hidden = 0
     if not include_polls:
@@ -457,10 +507,20 @@ def summary(
     routes = grouped(lambda r: (r["service"], r["method"], r["route"], r["detail"]))[:12]
     recent_rows = con.execute(
         "SELECT ts, service, method, route, detail, status, ok, ms, kind FROM events"
-        + ("" if include_polls else " WHERE kind != 'poll'")
+        " WHERE kind NOT IN ('step', 'readback')"
+        + ("" if include_polls else " AND kind != 'poll'")
         + " ORDER BY id DESC LIMIT 40"
     ).fetchall()
-    totals = con.execute("SELECT COUNT(*), MIN(ts) FROM events").fetchone()
+    totals = con.execute(
+        "SELECT COUNT(*), MIN(ts) FROM events WHERE kind NOT IN ('step', 'readback')"
+    ).fetchone()
+    codes: dict[tuple[str, str, str], int] = {}
+    for r in in_window:
+        if r["kind"] == "mcp" and not r["ok"]:
+            tool, _, code = r["detail"].partition(CODE_SEP)
+            tool = tool.removeprefix("tools/call ")
+            key = (r["service"], tool, code or "error, no code")
+            codes[key] = codes.get(key, 0) + 1
     return {
         "now": now,
         "window_min": window_min,
@@ -479,6 +539,11 @@ def summary(
         "recent": [dict(r) for r in recent_rows],
         "recorded_total": totals[0],
         "recording_since": totals[1],
+        "tool_errors": [
+            {"service": s, "tool": t, "code": c, "count": n}
+            for (s, t, c), n in sorted(codes.items(), key=lambda x: -x[1])
+        ],
+        "timings": timings(con, since=since, now=now),
     }
 
 
@@ -486,7 +551,9 @@ def prometheus(con: sqlite3.Connection, *, now: float | None = None) -> str:
     """Prometheus text format, last 5 minutes: counts by service and status class, latency."""
     now = time.time() if now is None else now
     con.row_factory = sqlite3.Row
-    rows = con.execute("SELECT * FROM events WHERE ts >= ?", (now - 300,)).fetchall()
+    rows = con.execute(
+        "SELECT * FROM events WHERE ts >= ? AND kind NOT IN ('step', 'readback')", (now - 300,)
+    ).fetchall()
     lines = [
         "# HELP ordr_requests_5m Requests handled in the last 5 minutes.",
         "# TYPE ordr_requests_5m gauge",
@@ -525,3 +592,149 @@ def prometheus(con: sqlite3.Connection, *, now: float | None = None) -> str:
         f'ordr_active{{what="devices"}} {devices}',
     ]
     return "\n".join(lines) + "\n"
+
+
+# ----- bot timings (PRD v1.5 s. 11D): steps of each message, and asker message to read-back ----
+
+
+def record_trace(label: str, steps: list[tuple[str, int]], total_ms: float) -> None:
+    """One row per step name of one finished bot trace (in=voice, out=readback, ...), summed
+    when a step ran more than once (three model rounds), plus a `total` row. Step names are
+    the fixed words timing.py allows; nothing else is kept."""
+    if _recorder is None:
+        return
+    summed: dict[str, int] = {}
+    for name, ms in steps:
+        summed[name] = summed.get(name, 0) + ms
+    for name, ms in summed.items():
+        record(
+            service="bot", method="STEP", route=name, detail=label, status=200, ms=ms, kind="step"
+        )
+    record(
+        service="bot",
+        method="STEP",
+        route="total",
+        detail=label,
+        status=200,
+        ms=total_ms,
+        kind="step",
+    )
+
+
+def record_readback(source: str, which: str, ms: float) -> None:
+    """Asker's message in (`source`: text or voice) to the read-back reaching them
+    (`which`: readback_text or readback_voice)."""
+    record(
+        service="bot",
+        method="ORDER",
+        route=which,
+        detail=source,
+        status=200,
+        ms=ms,
+        kind="readback",
+    )
+
+
+def timings(con: sqlite3.Connection, *, since: float, now: float) -> dict:
+    """Bot step timings and read-back times since `since`."""
+    con.row_factory = sqlite3.Row
+    rows = con.execute(
+        "SELECT route, detail, ms, kind FROM events WHERE ts >= ? AND ts <= ?"
+        " AND kind IN ('step', 'readback')",
+        (since, now + 1),
+    ).fetchall()
+    by_label: dict[str, dict[str, list[float]]] = {}
+    readback: dict[tuple[str, str], list[float]] = {}
+    for r in rows:
+        if r["kind"] == "step":
+            by_label.setdefault(r["detail"], {}).setdefault(r["route"], []).append(r["ms"])
+        else:
+            readback.setdefault((r["route"], r["detail"]), []).append(r["ms"])
+    traces = []
+    for label, steps in by_label.items():
+        totals = steps.get("total", [])
+        n = len(totals)
+        if not n:
+            continue
+        rows_out = [
+            {
+                "step": name,
+                "runs": len(ms),
+                "per_message_ms": round(sum(ms) / n, 1),
+                "p50_ms": _pct(ms, 0.5),
+                "p95_ms": _pct(ms, 0.95),
+            }
+            for name, ms in steps.items()
+            if name != "total"
+        ]
+        rows_out.sort(key=lambda x: -x["per_message_ms"])
+        traces.append(
+            {
+                "label": label,
+                "messages": n,
+                "p50_ms": _pct(totals, 0.5),
+                "p95_ms": _pct(totals, 0.95),
+                "steps": rows_out,
+            }
+        )
+    traces.sort(key=lambda x: -x["messages"])
+    return {
+        "traces": traces,
+        "readback": [
+            {
+                "which": which,
+                "source": source,
+                "count": len(ms),
+                "p50_ms": _pct(ms, 0.5),
+                "p95_ms": _pct(ms, 0.95),
+                "max_ms": round(max(ms), 1),
+            }
+            for (which, source), ms in sorted(readback.items())
+        ],
+    }
+
+
+# ----- is each service up -------------------------------------------------------------------
+
+
+def port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.2) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def service_status(
+    con: sqlite3.Connection,
+    expected: list[tuple[str, list[int]]],
+    *,
+    now: float | None = None,
+    is_open: Any = port_open,
+) -> list[dict]:
+    """Up, down or unknown for each (service, ports). Up: a heartbeat in the last 15 s.
+    A port that answers without heartbeats means it runs without metrics recording."""
+    now = time.time() if now is None else now
+    con.row_factory = sqlite3.Row
+    beats = {r["service"]: r for r in con.execute("SELECT * FROM heartbeats")}
+    out = []
+    for service, ports in expected:
+        beat = beats.get(service)
+        fresh = beat is not None and now - beat["ts"] <= STALE_SECONDS
+        open_ports = [p for p in ports if is_open(p)]
+        if fresh:
+            state = "up" if len(open_ports) == len(ports) else "degraded"
+        elif open_ports:
+            state = "up, not recording"
+        else:
+            state = "down"
+        out.append(
+            {
+                "service": service,
+                "state": state,
+                "ports": [{"port": p, "open": p in open_ports} for p in ports],
+                "uptime_s": round(now - beat["started"], 1) if fresh else None,
+                "last_beat_s": round(now - beat["ts"], 1) if beat is not None else None,
+            }
+        )
+    return out

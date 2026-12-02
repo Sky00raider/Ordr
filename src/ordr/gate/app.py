@@ -696,7 +696,7 @@ def main() -> None:
     try:
         settings = Settings()
         app = create_app(settings)
-        metrics.enable(settings.metrics_db_path)
+        metrics.enable(settings.metrics_db_path, "gate")
     except StartupError as exc:
         print(f"The gate cannot start: {exc}", file=sys.stderr)
         raise SystemExit(1) from None

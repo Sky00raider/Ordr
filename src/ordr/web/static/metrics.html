@@ -74,6 +74,25 @@ tr.new td { animation: flash 2.2s ease-out; }
 @keyframes flash { from { background: var(--flash); } to { background: transparent; } }
 .log-wrap { max-height: 460px; overflow-y: auto; }
 .empty { color: var(--text-3); padding: 18px 0; text-align: center; }
+.status { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.svc { display: inline-flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font-size: 13px; }
+.svc i { width: 9px; height: 9px; border-radius: 50%; background: var(--text-3); flex: none; }
+.svc.up i { background: var(--good); }
+.svc.warn i { background: var(--s-p95); }
+.svc.down i { background: var(--bad); }
+.svc.down { border-color: var(--bad); }
+.svc small { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.rb { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.rb div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.rb .label { display: block; color: var(--text-2); font-size: 12px; }
+.rb b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.rb small { display: block; color: var(--text-3); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.trace { margin-top: 10px; }
+.trace h3 { font-size: 13px; margin: 0 0 4px; font-weight: 600; }
+.trace h3 span { color: var(--text-2); font-weight: 400; }
+.trace .step { grid-template-columns: minmax(0, 11em) minmax(40px, 1fr) 10.5em; margin: 3px 0; font-size: 12.5px; }
+.trace .step span:first-child { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note { font-size: 12px; margin: 8px 0 0; }
 .flow { margin-bottom: 12px; }
 .flow-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 24px; }
 .step { display: grid; grid-template-columns: 130px 1fr 74px; align-items: center; gap: 10px; margin: 6px 0; font-size: 13px; }
@@ -119,6 +138,8 @@ footer code { font-family: var(--mono); }
     </div>
   </header>
 
+  <section class="status" id="status" aria-label="Services"></section>
+
   <section class="tiles">
     <div class="card tile">
       <div class="label">Requests per minute</div>
@@ -163,6 +184,20 @@ footer code { font-family: var(--mono); }
         <table class="small"><thead><tr><th>Gate refusals and blocks</th><th class="num">Count</th></tr></thead><tbody id="refusals"></tbody></table>
         <table class="small"><thead><tr><th>Other endings</th><th class="num">Count</th></tr></thead><tbody id="ends"></tbody></table>
       </div>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="card">
+      <h2>Bot reply time</h2>
+      <div class="rb" id="readback"></div>
+      <div id="traces"></div>
+    </div>
+    <div class="card">
+      <h2>Refused tool calls, by code</h2>
+      <table><thead><tr><th>Service</th><th>Tool</th><th>Code</th><th class="num">Count</th></tr></thead>
+      <tbody id="codes"></tbody></table>
+      <p class="muted note">The gate's short refusal codes (item_not_from_search, over a cap, ...). Free text from a store is not shown.</p>
     </div>
   </section>
 
@@ -316,6 +351,7 @@ footer code { font-family: var(--mono); }
     $("users").textContent = d.active.users; $("devices").textContent = d.active.devices;
 
     traffic(d.series); latency(d.series); orderFlow(d.flow || {});
+    status(d.status || []); botTimes(d.timings || {traces: [], readback: []}); toolCodes(d.tool_errors || []);
 
     $("services").innerHTML = d.services.length ? d.services.map(function (s) {
       return "<tr><td>" + esc(s.key[0]) + '</td><td class="num">' + s.requests + '</td><td class="num' + (s.errors ? " st-bad" : "") + '">' + s.errors +
@@ -380,6 +416,40 @@ footer code { font-family: var(--mono); }
     nowBox("n-outbox", n.outbox_unsent, null, n.outbox_unsent > 10);
     $("refusals").innerHTML = countRows(f.refusals, "code", "No refusals in this window");
     $("ends").innerHTML = countRows(f.ends, "label", "None in this window");
+  }
+
+  function status(list) {
+    $("status").innerHTML = list.map(function (s) {
+      var cls = s.state === "up" ? "up" : s.state === "down" ? "down" : "warn";
+      var ports = s.ports.map(function (p) { return (p.open ? "" : "✕") + p.port; }).join(" ");
+      var extra = s.state === "up" && s.uptime_s !== null ? "up " + secs(s.uptime_s) : s.state;
+      return '<span class="svc ' + cls + '" title="' + esc(s.state) + '"><i></i><b>' + esc(s.service) + "</b><small>" +
+        esc(extra) + (ports ? " · " + esc(ports) : "") + "</small></span>";
+    }).join("");
+  }
+  function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+  function msText(v) { return v >= 1000 ? (v / 1000).toFixed(1) + " s" : Math.round(v) + " ms"; }
+  function botTimes(t) {
+    var names = { readback_text: "Read-back as text", readback_voice: "Read-back as voice note" };
+    $("readback").innerHTML = t.readback.length ? t.readback.map(function (r) {
+      return "<div><span class=\"label\">" + esc(names[r.which] || r.which) + " (asker sent " + esc(r.source) + ")</span><b>" +
+        msText(r.p50_ms) + "</b><small>median · P95 " + msText(r.p95_ms) + " · " + plural(r.count, "order") + "</small></div>";
+    }).join("") : '<div><span class="label">Asker message to read-back</span><b>none yet</b><small>needs an order from the bot</small></div>';
+    $("traces").innerHTML = t.traces.length ? t.traces.slice(0, 4).map(function (tr) {
+      var top = Math.max(1, tr.steps.length ? tr.steps[0].per_message_ms : 1);
+      return '<div class="trace"><h3>' + esc(tr.label) + " <span>· " + plural(tr.messages, "message") + " · median " + msText(tr.p50_ms) +
+        ", P95 " + msText(tr.p95_ms) + "</span></h3>" + tr.steps.slice(0, 7).map(function (s) {
+          return '<div class="step"><span>' + esc(s.step) + '</span><div class="track"><div class="fill" style="width:' +
+            (100 * s.per_message_ms / top).toFixed(1) + '%"></div></div><span class="n">' + msText(s.per_message_ms) +
+            "<small>P95 " + msText(s.p95_ms) + "</small></span></div>";
+        }).join("") + "</div>";
+    }).join("") : '<p class="muted note">No bot messages in this window. Each step (download, stt, model, tool, tts, send) shows here once the bot handles a message.</p>';
+  }
+  function toolCodes(list) {
+    $("codes").innerHTML = list.length ? list.map(function (c) {
+      return "<tr><td>" + esc(c.service) + '</td><td class="route">' + esc(c.tool) + '</td><td class="route st-bad">' + esc(c.code) +
+        '</td><td class="num">' + c.count + "</td></tr>";
+    }).join("") : '<tr><td colspan="4" class="muted">No refused tool calls in this window</td></tr>';
   }
 
   function tick() {
