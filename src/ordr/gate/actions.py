@@ -117,6 +117,7 @@ from ordr.contracts import (
     State,
 )
 from ordr.gate import db as gdb
+from ordr.gate.approver_settings import ApproverSettings
 from ordr.gate.arrival import AfterDelivery
 from ordr.gate.binding import (
     Approval,
@@ -126,6 +127,7 @@ from ordr.gate.binding import (
     verify_approval,
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
+from ordr.gate.limits import PRESETS
 from ordr.gate.messages import (
     LANGS,
     MAX_CHOICE_OPTIONS,
@@ -247,6 +249,8 @@ OK_CODES = frozenset(
         "daily_updated",
         "daily_cleared",
         "daily_cancelled",
+        # the approver's settings (approver_settings.py)
+        "setting_saved",
     }
 )
 # What a press that lost a race reports.
@@ -483,6 +487,7 @@ class Actions:
         self.register_prompt(PromptKind.APPROVER, self._pick_approver)
         self.after = AfterDelivery(self)  # registers the after-delivery prompts
         self.nudge = DailyNudge(self)  # registers the daily nudge prompt
+        self.approver_settings = ApproverSettings(self)  # caps, reminder, daily lists
 
     # ----- entry -----------------------------------------------------------------------
 
@@ -559,29 +564,30 @@ class Actions:
         member = gdb.member_for_number(self.db.conn(), number)
         if not gdb.is_active(member):
             return _result("not_found")
-        policy = self.gate.policy
         with self.db.tx() as conn:
             household = gdb.get_household(conn, member["household_id"])
             approver = gdb.approver_of(conn, member["household_id"])
             if household is None or approver is None:
                 return _result("not_found")
+            caps = self.gate.limits(conn, household["id"])
             spent = self.gate.spent_this_month(
                 conn, {"store_account": household["store_account"], "id": ""}, self._now()
             )
-            gdb.enqueue_to(
-                conn,
-                member["member_id"],
-                "settings_show",
-                {
-                    "label": member["label"],
-                    "lang": member["lang"],
-                    "voice": bool(member["voice"]),
-                    "approver": approver["label"],
-                    "address": household["address_text"],
-                    "order_cap": policy.per_order_cap_paise,
-                    "month_left": max(0, policy.monthly_cap_paise - spent),
-                },
-            )
+            payload: dict[str, Any] = {
+                "label": member["label"],
+                "lang": member["lang"],
+                "voice": bool(member["voice"]),
+                "approver": approver["label"],
+                "address": household["address_text"],
+                "order_cap": caps.per_order_cap_paise,
+                "month_left": max(0, caps.monthly_cap_paise - spent),
+            }
+            is_approver = member["role"] == Role.KID.value
+            if is_approver:  # every limit, then the tap list to change them
+                payload.update(self.approver_settings.payload(conn, household["id"]))
+            gdb.enqueue_to(conn, member["member_id"], "settings_show", payload)
+            if is_approver:
+                self.approver_settings.send_menu(conn, member)
         return _result("asked")
 
     def _guard(self, what: str, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
@@ -670,6 +676,10 @@ class Actions:
                 gdb.enqueue_to(conn, approver["member_id"], "agent_disconnected", told)
             return "key_ended", {}
         raise PromptRefused("not_found")
+
+    def save_daily_list(self, number: str, items: Any) -> dict[str, Any]:
+        """The bot's `save_daily_list` step. See `DailyNudge.propose_daily`. Never raises."""
+        return self._guard("daily list", lambda: self.nudge.propose_daily(number, items))
 
     # ----- tap choices (PRD v1.5 s. 5) --------------------------------------------------
 
@@ -1484,11 +1494,13 @@ class Actions:
         ).fetchone()
         return datetime.fromisoformat(ev["ts"]) if ev else None
 
+    def _cod_cap(self, conn: sqlite3.Connection, row: sqlite3.Row) -> int:
+        """This household's emergency cash cap. 0 means off (the default)."""
+        return self.gate.limits(conn, row["household_id"]).emergency_cod_cap_paise
+
     def sweep_emergency_cod(self) -> list[str]:
         """Offer opt-in Emergency COD to askers whose small order waited past the timeout."""
         policy = self.gate.policy
-        if policy.emergency_cod_cap_paise <= 0:
-            return []
         now = self._now()
         day = now.astimezone(IST).strftime("%Y-%m-%d")
         wait = timedelta(minutes=policy.emergency_cod_after_minutes)
@@ -1510,7 +1522,7 @@ class Actions:
                         row is None
                         or row["state"] != State.PARENT_CONFIRMED.value
                         or gdb.is_self_order(conn, mid)
-                        or row["max_total_paise"] > policy.emergency_cod_cap_paise
+                        or row["max_total_paise"] > (cod_cap := self._cod_cap(conn, row))
                         or gdb.has_event(conn, mid, "emergency_cod_offered")
                         or gdb.cod_count_today(conn, row["household_id"], day)
                         >= policy.emergency_cod_daily_limit
@@ -1526,7 +1538,7 @@ class Actions:
                         {
                             "mandate_id": mid,
                             "total_paise": row["total_paise"],
-                            "cap_paise": policy.emergency_cod_cap_paise,
+                            "cap_paise": cod_cap,
                         },
                     )
                     append_audit(conn, row["household_id"], mid, "emergency_cod_offered", {}, now)
@@ -1538,9 +1550,10 @@ class Actions:
     async def _emergency_cod(self, mandate_id: str, by: str) -> str:
         """Opt-in low-cap Cash on Delivery when all approvers time out. Full Rule 8 + Rule 9."""
         policy = self.gate.policy
-        if policy.emergency_cod_cap_paise <= 0:
-            return "not_current"
         row0 = self._row(mandate_id)
+        cod_cap = self._cod_cap(self.db.conn(), row0)
+        if cod_cap <= 0:
+            return "not_current"
         async with self.gate.account_lock(row0["store_account"]):
             now = self._now()
             day = now.astimezone(IST).strftime("%Y-%m-%d")
@@ -1555,7 +1568,10 @@ class Actions:
                     return "not_current"
                 if gdb.expire_one(conn, row, now):
                     return "expired"
-                if row["max_total_paise"] > policy.emergency_cod_cap_paise:
+                cod_cap = self._cod_cap(conn, row)  # read again: the approver may change it
+                if cod_cap <= 0:
+                    return "not_current"
+                if row["max_total_paise"] > cod_cap:
                     return "over_cap"
                 if (
                     gdb.cod_count_today(conn, row["household_id"], day)
@@ -1587,11 +1603,7 @@ class Actions:
                     or cart_hash(live, store=self.store.store_id) != row0["cart_hash"]
                 ):
                     raise _Blocked("cart_changed", seen)
-                if (
-                    not 0
-                    < live.total_paise
-                    <= min(row0["max_total_paise"], policy.emergency_cod_cap_paise)
-                ):
+                if not 0 < live.total_paise <= min(row0["max_total_paise"], cod_cap):
                     raise _Blocked("over_ceiling", seen)
                 if not live.all_in_stock:
                     raise _Blocked("out_of_stock", seen)
@@ -1628,7 +1640,7 @@ class Actions:
                 or new[0].order_id != placed.order_id
                 or new[0].payment_method != CASH
                 or new[0].status != "CONFIRMED"
-                or new[0].total_paise > min(row0["max_total_paise"], policy.emergency_cod_cap_paise)
+                or new[0].total_paise > min(row0["max_total_paise"], cod_cap)
             ):
                 return self._review(mandate_id, State.COMMITTING, "order_count", placed.order_id)
             with self.db.tx() as conn:
@@ -2025,11 +2037,16 @@ class Actions:
 
     def _check_caps(self, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         policy, ceiling = self.gate.policy, row["max_total_paise"]
-        if ceiling > policy.per_order_cap_paise:
+        caps = self.gate.limits(conn, row["household_id"])  # the approver's own, read now
+        if ceiling > caps.per_order_cap_paise:
             raise _Blocked("over_cap", {"cap": "per_order"})
         spent = self.gate.spent_this_month(conn, row, self._now())
-        if spent + ceiling > policy.monthly_cap_paise:
+        if spent + ceiling > caps.monthly_cap_paise:
             raise _Blocked("over_cap", {"cap": "per_month"})
+        if caps.daily_cap_paise and (
+            self.gate.spent_today(conn, row, self._now()) + ceiling > caps.daily_cap_paise
+        ):
+            raise _Blocked("over_cap", {"cap": "per_day"})
         if UPI not in policy.allowed_payment:
             raise _Blocked("payment_not_allowed")
 
@@ -2501,11 +2518,17 @@ class Actions:
         Never a second reminder (`gdb.mark_reminded`), never a state change, never an approval.
         Each mandate in its own transaction, so one failure does not stop the rest."""
         now = self._now()
-        after = timedelta(minutes=self.gate.policy.approver_reminder_minutes)
-        due = gdb.reminders_due(self.db.conn(), now, after)
+        shortest = min(
+            self.gate.policy.approver_reminder_minutes, *PRESETS["approver_reminder_minutes"]
+        )
+        conn = self.db.conn()
+        due = gdb.reminders_due(conn, now, timedelta(minutes=shortest))
         sent: list[str] = []
         for entry in due:
             try:
+                own = self.gate.limits(conn, entry["household_id"]).approver_reminder_minutes
+                if gdb.reminders_due_one(conn, entry["id"], now, timedelta(minutes=own)) is None:
+                    continue
                 if self._remind(entry["id"], now):
                     sent.append(entry["id"])
             except Exception as exc:  # no details: they could hold a label

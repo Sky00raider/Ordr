@@ -99,6 +99,9 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.DAILY_SCHEDULE: timedelta(hours=24),
     PromptKind.DAILY_TIME: timedelta(hours=24),
     PromptKind.DAILY_SAVE: timedelta(minutes=15),
+    PromptKind.SETTINGS: timedelta(minutes=30),
+    PromptKind.SETTING_VALUE: timedelta(minutes=30),
+    PromptKind.ROUTINES: timedelta(minutes=30),
 }
 MAX_ASKERS = 5
 MAX_APPROVERS = 2
@@ -169,6 +172,22 @@ BEGIN SELECT RAISE(ABORT, '{name}: column is fixed'); END;
 """
 
 
+PROMPT_COLUMNS = "prompt_id, member_id, kind, payload_json, created_at, expires_at, used_at"
+
+
+def _prompts_table(name: str) -> str:
+    """The prompts table. Its CHECK lists every PromptKind, so a new kind needs `_migrate`."""
+    return f"""CREATE TABLE IF NOT EXISTS {name} (
+    prompt_id TEXT PRIMARY KEY,
+    member_id TEXT NOT NULL REFERENCES members(member_id),
+    kind TEXT NOT NULL CHECK (kind IN ({_kind_list()})),
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+)"""
+
+
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS households (
     id TEXT PRIMARY KEY,
@@ -219,15 +238,7 @@ WHEN NEW.role = '{Role.PARENT.value}' AND NEW.status IN ('invited', 'active') AN
     SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
     AND role = '{Role.PARENT.value}' AND status IN ('invited', 'active')) >= {MAX_ASKERS}
 BEGIN SELECT RAISE(ABORT, 'max_askers: too many askers'); END;
-CREATE TABLE IF NOT EXISTS prompts (
-    prompt_id TEXT PRIMARY KEY,
-    member_id TEXT NOT NULL REFERENCES members(member_id),
-    kind TEXT NOT NULL CHECK (kind IN ({_kind_list()})),
-    payload_json TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    used_at TEXT
-);
+{_prompts_table("prompts")};
 CREATE TRIGGER IF NOT EXISTS prompt_fixed BEFORE UPDATE ON prompts
 WHEN NEW.prompt_id IS NOT OLD.prompt_id OR NEW.member_id IS NOT OLD.member_id
   OR NEW.kind IS NOT OLD.kind OR NEW.payload_json IS NOT OLD.payload_json
@@ -310,6 +321,13 @@ CREATE TABLE IF NOT EXISTS daily_routines (
     cadence TEXT NOT NULL CHECK (cadence IN ('daily', 'weekdays', 'off')),
     hour_ist INTEGER NOT NULL CHECK (hour_ist BETWEEN 0 AND 23),
     updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS household_settings (
+    household_id TEXT NOT NULL REFERENCES households(id),
+    key TEXT NOT NULL,
+    value INTEGER NOT NULL CHECK (value >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (household_id, key)
 );
 CREATE TABLE IF NOT EXISTS reminders (
     mandate_id TEXT PRIMARY KEY REFERENCES mandates(id),
@@ -401,6 +419,68 @@ def _json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+# Columns added after databases already existed (2 Dec: backup approvers, preferred approver).
+# `CREATE TABLE IF NOT EXISTS` never changes an old table, so they are added here.
+_ADDED_COLUMNS = (
+    ("members", "store_account", "TEXT"),
+    ("members", "preferred_approver_id", "TEXT REFERENCES members(member_id)"),
+    ("mandates", "approver_id", "TEXT REFERENCES members(member_id)"),
+)
+# Triggers whose body changed: dropped when the old body lacks this text, so SCHEMA writes the
+# new one. `CREATE TRIGGER IF NOT EXISTS` would keep the old one forever.
+_REWRITTEN_TRIGGERS = {
+    "member_fixed": "store_account",
+    "seal_asker": "approver_id",
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring a database made by older code up to SCHEMA. One transaction. Rows are kept.
+
+    - adds `_ADDED_COLUMNS` that are missing,
+    - rebuilds `prompts` when its CHECK lacks a PromptKind (a new kind was refused before),
+    - drops `_REWRITTEN_TRIGGERS` that are out of date (SCHEMA then writes them again).
+    A new database has no tables yet: nothing to do."""
+    tables = dict(
+        conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'table'").fetchall()
+    )
+    if not tables:
+        return
+    triggers = dict(
+        conn.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger'").fetchall()
+    )
+    conn.execute("PRAGMA foreign_keys=OFF")  # a table rebuild; only works outside a transaction
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            for table, column, decl in _ADDED_COLUMNS:
+                if table not in tables:
+                    continue
+                have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+            old = tables.get("prompts")
+            if old is not None and any(f"'{kind.value}'" not in old for kind in PromptKind):
+                conn.execute("DROP TABLE IF EXISTS prompts_new")
+                conn.execute(_prompts_table("prompts_new"))
+                conn.execute(
+                    f"INSERT INTO prompts_new ({PROMPT_COLUMNS}) "  # noqa: S608
+                    f"SELECT {PROMPT_COLUMNS} FROM prompts"
+                )
+                conn.execute("DROP TABLE prompts")  # drops prompt_fixed too; SCHEMA remakes it
+                conn.execute("ALTER TABLE prompts_new RENAME TO prompts")
+            for name, marker in _REWRITTEN_TRIGGERS.items():
+                body = triggers.get(name)
+                if body is not None and marker not in body:
+                    conn.execute(f"DROP TRIGGER {name}")
+            conn.commit()
+        except BaseException:
+            conn.rollback()
+            raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
 class Database:
     """One SQLite file. Each thread gets its own connection."""
 
@@ -409,6 +489,7 @@ class Database:
         self._local = threading.local()
         self._all: list[sqlite3.Connection] = []
         self._guard = threading.Lock()
+        _migrate(self.conn())
         self.conn().executescript(SCHEMA)
 
     def conn(self) -> sqlite3.Connection:
@@ -1748,6 +1829,13 @@ def reminders_due(conn: sqlite3.Connection, now: datetime, after: timedelta) -> 
         "ORDER BY c.ts, m.rowid",
         (State.PARENT_CONFIRMED.value, iso(now - after)),
     ).fetchall()
+
+
+def reminders_due_one(
+    conn: sqlite3.Connection, mandate_id: str, now: datetime, after: timedelta
+) -> sqlite3.Row | None:
+    """This one card, if `reminders_due` would list it with this delay (a household's own)."""
+    return next((r for r in reminders_due(conn, now, after) if r["id"] == mandate_id), None)
 
 
 def mark_reminded(conn: sqlite3.Connection, mandate_id: str, now: datetime) -> bool:

@@ -125,6 +125,10 @@ class Action(StrEnum):
     DAILY_SET_TIME = "daily_set_time"  # carries `option`: 0=7am, 1=8am, 2=6pm
     DAILY_SAVE = "daily_save"
     DAILY_CANCEL = "daily_cancel"
+    # The approver's own settings (gate.limits): caps, reminder, emergency cash, daily lists
+    SETTING_PICK = "setting_pick"  # carries `option`: index into the prompt's stored keys
+    SETTING_VALUE = "setting_value"  # carries `option`: index into the prompt's stored values
+    ROUTINE_ASKER = "routine_asker"  # carries `option`: index of the asker in the prompt
 
 
 class PromptKind(StrEnum):
@@ -150,6 +154,9 @@ class PromptKind(StrEnum):
     DAILY_SCHEDULE = "daily_schedule"  # pick cadence
     DAILY_TIME = "daily_time"  # pick hour
     DAILY_SAVE = "daily_save"  # confirm saving items to daily routine
+    SETTINGS = "settings"  # the approver picks which setting to change
+    SETTING_VALUE = "setting_value"  # the approver picks the new value
+    ROUTINES = "routines"  # the approver picks whose daily list to see
 
 
 _ORDER_ACTIONS = (
@@ -222,6 +229,9 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.DAILY_SET_TIME: PromptKind.DAILY_TIME,
     Action.DAILY_SAVE: PromptKind.DAILY_SAVE,
     Action.DAILY_CANCEL: PromptKind.DAILY_SAVE,
+    Action.SETTING_PICK: PromptKind.SETTINGS,
+    Action.SETTING_VALUE: PromptKind.SETTING_VALUE,
+    Action.ROUTINE_ASKER: PromptKind.ROUTINES,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -239,6 +249,9 @@ OPTION_ACTIONS = frozenset(
         Action.PICK_APPROVER,
         Action.DAILY_SET_CADENCE,
         Action.DAILY_SET_TIME,
+        Action.SETTING_PICK,
+        Action.SETTING_VALUE,
+        Action.ROUTINE_ASKER,
     }
 )
 # What can be wrong with a delivered item (PRD v1.5 s. 9D), in button order. The labels are in

@@ -125,7 +125,10 @@ async def test_settings_show_address_caps_and_approver(w, number):
     text = render("settings_show", role, msg, lang="en", phrase=phrase).text
     household = w.db.conn().execute("SELECT address_text FROM households").fetchone()
     assert household["address_text"] in text
-    assert "Limit per order: Rs 1,500" in text or "Limit per order: Rs 1500" in text
+    if role is Role.KID:  # the approver sees every limit (gate.limits)
+        assert "Rs 1,500 per order" in text and "Rs 6,000 per month" in text
+    else:
+        assert "Limit per order: Rs 1,500" in text
     assert msg["approver"] in text
     kn = render("settings_show", role, msg, lang="kn", phrase=phrase).text
     assert "{" not in kn

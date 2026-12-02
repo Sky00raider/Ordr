@@ -64,6 +64,7 @@ from ordr.contracts import Cart, PromptKind, Role, State
 from ordr.gate import db as gdb
 from ordr.gate.binding import canonical_json, cart_hash
 from ordr.gate.db import Database, OutboxMsg, append_audit, enqueue, transition
+from ordr.gate.limits import Limits, limits_for
 from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
 from ordr.untrusted import clean_product_text
@@ -520,9 +521,14 @@ class Gate:
             return True
         except GateError as exc:
             if exc.code == "over_cap":
-                monthly = exc.reason == "per_month"
-                why = "over_cap_month" if monthly else "over_cap_order"
-                cap = self.policy.monthly_cap_paise if monthly else self.policy.per_order_cap_paise
+                with self.db.tx() as conn:
+                    caps = self.limits(conn, old["household_id"])
+                if exc.reason == "per_month":
+                    why, cap = "over_cap_month", caps.monthly_cap_paise
+                elif exc.reason == "per_day":
+                    why, cap = "over_cap_day", caps.daily_cap_paise
+                else:
+                    why, cap = "over_cap_order", caps.per_order_cap_paise
         except StoreUnavailable:
             pass
         except BaseException:
@@ -667,13 +673,16 @@ class Gate:
 
     def _check_caps(self, row: sqlite3.Row, cart: Cart, now: datetime) -> int:
         """The caps and the size check on a cart the store read back. Returns the price ceiling.
-        Writes nothing. Raises over_cap (reason per_order or per_month) or order_too_large."""
+        Writes nothing. Raises over_cap (reason per_order, per_day or per_month) or
+        order_too_large. The caps are the household's own (`limits`), set by the approver."""
+        with self.db.tx() as conn:
+            caps = self.limits(conn, row["household_id"])
         # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
         # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
-        if cart.total_paise > self.policy.per_order_cap_paise:
+        if cart.total_paise > caps.per_order_cap_paise:
             raise GateError("over_cap", "per_order")
         max_total = min(
-            cart.total_paise + self.policy.surge_ceiling_paise, self.policy.per_order_cap_paise
+            cart.total_paise + self.policy.surge_ceiling_paise, caps.per_order_cap_paise
         )
         try:  # every card must show every item line and the address, in full
             check_fits(
@@ -694,9 +703,18 @@ class Gate:
         except (MessageTooLong, ValueError) as exc:
             raise GateError("order_too_large", type(exc).__name__) from exc
         with self.db.tx() as conn:
-            left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            left = caps.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            day_left = (
+                caps.daily_cap_paise - self.spent_today(conn, row, now)
+                if caps.daily_cap_paise
+                else None
+            )
         if cart.total_paise > left:
             raise GateError("over_cap", "per_month")
+        if day_left is not None:
+            if cart.total_paise > day_left:
+                raise GateError("over_cap", "per_day")
+            left = min(left, day_left)
         # Only ever lowers the ceiling, so the cards checked above still fit.
         return min(max_total, left)
 
@@ -803,11 +821,25 @@ class Gate:
             if not moved:
                 raise GateError("not_found", "stopped while filling")
 
+    def limits(self, conn: sqlite3.Connection, household_id: str) -> Limits:
+        """This household's caps and timings: policy.json defaults, then the approver's own."""
+        return limits_for(conn, self.policy, household_id)
+
     def spent_this_month(self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> int:
         """Ceilings of this account's orders created in the current IST calendar month."""
         local = now.astimezone(IST)
         start = local.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         end = (start + timedelta(days=32)).replace(day=1)
+        return self._spent_between(conn, row, start, end)
+
+    def spent_today(self, conn: sqlite3.Connection, row: sqlite3.Row, now: datetime) -> int:
+        """Ceilings of this account's orders created today (IST calendar day)."""
+        start = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
+        return self._spent_between(conn, row, start, start + timedelta(days=1))
+
+    def _spent_between(
+        self, conn: sqlite3.Connection, row: sqlite3.Row, start: datetime, end: datetime
+    ) -> int:
         total = conn.execute(
             "SELECT COALESCE(SUM(max_total_paise), 0) FROM mandates WHERE store_account = ? "
             f"AND id != ? AND state IN ({_marks(MONTH_STATES)}) "  # noqa: S608

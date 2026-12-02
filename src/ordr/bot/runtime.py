@@ -74,6 +74,7 @@ def build_runtime(settings: BotSettings, channel: Channel) -> Runtime:
         tools_for=tools_for,
         lang="en",  # only a fallback: each asker's language comes from the gate per message
         create_choice=gate.create_choice,
+        save_daily=gate.save_daily,
         report=lambda number, why: gate.event(number, "question_blocked", why),
     )
     seen = SeenStore(settings.bot_db_path)

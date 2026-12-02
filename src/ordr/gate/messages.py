@@ -119,6 +119,8 @@ T: dict[str, dict[str, str]] = {
         "unchanged.",
         "add_refused_cap_month": "Adding that goes over this month's limit of {cap}. Your order "
         "above is unchanged.",
+        "add_refused_cap_day": "Adding that goes over today's limit of {cap}. Your order above is "
+        "unchanged.",
         "add_refused_other": "I could not add that. Your order above is unchanged.",
         "total_parent": "Total: {total}.",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
@@ -320,6 +322,7 @@ T: dict[str, dict[str, str]] = {
         "add_refused_already": "ಆ ವಸ್ತುಗಳು ಈಗಾಗಲೇ ನಿಮ್ಮ ಆರ್ಡರ್‌ನಲ್ಲಿವೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
         "add_refused_cap_order": "ಅದನ್ನು ಸೇರಿಸಿದರೆ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "add_refused_cap_month": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಈ ತಿಂಗಳ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
+        "add_refused_cap_day": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಇಂದಿನ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "add_refused_other": "ಅದನ್ನು ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         # TODO(Farzin): total_parent lost its ceiling sentence (UX-A, 2 Dec).
         "total_parent": "ಒಟ್ಟು: {total}.",
@@ -618,6 +621,87 @@ T["kn"].update(
         "cadence_daily": "ಪ್ರತಿದಿನ",
         "cadence_weekdays": "ವಾರದ ದಿನಗಳು",
         "cadence_off": "ನಿಲ್ಲಿಸಲಾಗಿದೆ",
+    }
+)
+
+
+# The approver's own settings (gate.limits) and the askers' daily lists, seen by the approver.
+# Changed by taps only (rule 2). TODO(Farzin): check every Kannada string in this block.
+SETTING_NAMES = {
+    "en": {
+        "per_order_cap_paise": "💰 Per order limit",
+        "daily_cap_paise": "📆 Per day limit",
+        "monthly_cap_paise": "🗓 Per month limit",
+        "approver_reminder_minutes": "⏰ Reminder time",
+        "emergency_cod_cap_paise": "💵 Emergency cash",
+        "routines": "📅 Daily lists",
+    },
+    "kn": {
+        "per_order_cap_paise": "💰 ಪ್ರತಿ ಆರ್ಡರ್ ಮಿತಿ",
+        "daily_cap_paise": "📆 ದಿನದ ಮಿತಿ",
+        "monthly_cap_paise": "🗓 ತಿಂಗಳ ಮಿತಿ",
+        "approver_reminder_minutes": "⏰ ನೆನಪಿನ ಸಮಯ",
+        "emergency_cod_cap_paise": "💵 ತುರ್ತು ನಗದು",
+        "routines": "📅 ದೈನಂದಿನ ಪಟ್ಟಿಗಳು",
+    },
+}
+T["en"].update(
+    {
+        "settings_caps_kid": "Limits: {order_cap} per order, {day_cap} per day, {month_cap} per "
+        "month ({month_left} left this month).",
+        "settings_more_kid": "Reminder to you after {reminder}. Emergency cash on delivery: {cod}.",
+        "settings_change_kid": "Send language or voice to change those. Tap a setting below to "
+        "change a limit, the reminder or the daily lists.",
+        "settings_menu": "Which setting do you want to change?",
+        "setting_primary_only": "Only {approver} can change limits and timings: the store "
+        "account is theirs.",
+        "setting_off": "off",
+        "setting_minutes": "{n} min",
+        "setting_pick_value": "{setting}: now {current}. Pick the new value.",
+        "setting_saved": "Done. {setting} is now {value}. It counts from the next check, "
+        "including cards waiting now.",
+        "routines_head": "Daily lists:",
+        "routine_line": "{label}: {items}. {cadence} at {hour}.",
+        "routine_line_none": "{label}: no daily list.",
+        "routines_pick": "Tap a name to change or pause their list.",
+        "routines_none": "No askers yet. Add one first.",
+        "routine_none_for": "{label} has no daily list yet. {label} can say daily to make one.",
+        "daily_menu_for": "Daily list of {label}: {items}. Schedule: {cadence} at {hour}.",
+        "daily_pick_cadence_for": "How often should I ask {label} about the daily list?",
+        "daily_pick_time_for": "What time should I ask {label} about the daily list?",
+        "daily_saved_for": "Saved the daily list of {label} ({cadence} at {hour}).",
+        "daily_cleared_for": "Cleared the daily list of {label}.",
+        "daily_changed_by": "{approver} changed your daily list: {cadence} at {hour}.",
+        "daily_cleared_by": "{approver} cleared your daily list.",
+    }
+)
+T["kn"].update(
+    {
+        "settings_caps_kid": "ಮಿತಿಗಳು: ಪ್ರತಿ ಆರ್ಡರ್ {order_cap}, ದಿನಕ್ಕೆ {day_cap}, ತಿಂಗಳಿಗೆ "
+        "{month_cap} (ಈ ತಿಂಗಳು {month_left} ಉಳಿದಿದೆ).",
+        "settings_more_kid": "ನಿಮಗೆ ನೆನಪು {reminder} ನಂತರ. ತುರ್ತು ನಗದು ಪಾವತಿ: {cod}.",
+        "settings_change_kid": "ಅವುಗಳನ್ನು ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ. ಮಿತಿ, ನೆನಪು "
+        "ಅಥವಾ ದೈನಂದಿನ ಪಟ್ಟಿ ಬದಲಾಯಿಸಲು ಕೆಳಗಿನ ಸೆಟ್ಟಿಂಗ್ ಒತ್ತಿ.",
+        "settings_menu": "ಯಾವ ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಬೇಕು?",
+        "setting_primary_only": "ಮಿತಿ ಮತ್ತು ಸಮಯ ಬದಲಾಯಿಸಲು {approver} ಅವರಿಗೆ ಮಾತ್ರ ಸಾಧ್ಯ: ಅಂಗಡಿ ಖಾತೆ ಅವರದು.",
+        "setting_off": "ಆಫ್",
+        "setting_minutes": "{n} ನಿಮಿಷ",
+        "setting_pick_value": "{setting}: ಈಗ {current}. ಹೊಸ ಮೌಲ್ಯ ಆರಿಸಿ.",
+        "setting_saved": "ಆಯಿತು. {setting} ಈಗ {value}. ಈಗ ಕಾಯುತ್ತಿರುವ ಆರ್ಡರ್‌ಗಳಿಗೂ ಮುಂದಿನ "
+        "ಪರಿಶೀಲನೆಯಿಂದ ಅನ್ವಯಿಸುತ್ತದೆ.",
+        "routines_head": "ದೈನಂದಿನ ಪಟ್ಟಿಗಳು:",
+        "routine_line": "{label}: {items}. {cadence}, {hour}.",
+        "routine_line_none": "{label}: ದೈನಂದಿನ ಪಟ್ಟಿ ಇಲ್ಲ.",
+        "routines_pick": "ಪಟ್ಟಿ ಬದಲಾಯಿಸಲು ಅಥವಾ ನಿಲ್ಲಿಸಲು ಹೆಸರು ಒತ್ತಿ.",
+        "routines_none": "ಇನ್ನೂ ಯಾರೂ ಕೇಳುವವರಿಲ್ಲ. ಮೊದಲು ಒಬ್ಬರನ್ನು ಸೇರಿಸಿ.",
+        "routine_none_for": "{label} ಅವರಿಗೆ ಇನ್ನೂ ದೈನಂದಿನ ಪಟ್ಟಿ ಇಲ್ಲ. ಮಾಡಲು ಅವರು ದೈನಂದಿನ ಪಟ್ಟಿ ಎಂದು ಹೇಳಬಹುದು.",
+        "daily_menu_for": "{label} ಅವರ ದೈನಂದಿನ ಪಟ್ಟಿ: {items}. ವೇಳಾಪಟ್ಟಿ: {cadence}, {hour}.",
+        "daily_pick_cadence_for": "{label} ಅವರಿಗೆ ದೈನಂದಿನ ಪಟ್ಟಿ ಎಷ್ಟು ಸಲ ಕೇಳಬೇಕು?",
+        "daily_pick_time_for": "{label} ಅವರಿಗೆ ದೈನಂದಿನ ಪಟ್ಟಿ ಯಾವ ಸಮಯಕ್ಕೆ ಕೇಳಬೇಕು?",
+        "daily_saved_for": "{label} ಅವರ ದೈನಂದಿನ ಪಟ್ಟಿ ಉಳಿಸಲಾಗಿದೆ ({cadence}, {hour}).",
+        "daily_cleared_for": "{label} ಅವರ ದೈನಂದಿನ ಪಟ್ಟಿ ಅಳಿಸಲಾಗಿದೆ.",
+        "daily_changed_by": "{approver} ನಿಮ್ಮ ದೈನಂದಿನ ಪಟ್ಟಿ ಬದಲಾಯಿಸಿದ್ದಾರೆ: {cadence}, {hour}.",
+        "daily_cleared_by": "{approver} ನಿಮ್ಮ ದೈನಂದಿನ ಪಟ್ಟಿ ಅಳಿಸಿದ್ದಾರೆ.",
     }
 )
 
@@ -1101,12 +1185,21 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "receipt_cod": frozenset({Role.PARENT}),
     "approver_cod_alert": frozenset({Role.KID}),
     "daily_empty": frozenset({Role.PARENT}),
-    "daily_menu": frozenset({Role.PARENT}),
+    "daily_menu": BOTH,  # the approver sees an asker's list (with `label`)
     "daily_confirm": frozenset({Role.PARENT}),
-    "daily_pick_cadence": frozenset({Role.PARENT}),
-    "daily_pick_time": frozenset({Role.PARENT}),
-    "daily_saved": frozenset({Role.PARENT}),
-    "daily_cleared": frozenset({Role.PARENT}),
+    "daily_pick_cadence": BOTH,
+    "daily_pick_time": BOTH,
+    "daily_saved": BOTH,
+    "daily_cleared": BOTH,
+    "daily_changed_by": frozenset({Role.PARENT}),
+    "daily_cleared_by": frozenset({Role.PARENT}),
+    "settings_menu": frozenset({Role.KID}),
+    "setting_values": frozenset({Role.KID}),
+    "setting_saved": frozenset({Role.KID}),
+    "routines_pick": frozenset({Role.KID}),
+    "routines_none": frozenset({Role.KID}),
+    "routine_none_for": frozenset({Role.KID}),
+    "setting_primary_only": frozenset({Role.KID}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -1152,6 +1245,9 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "daily_confirm": PromptKind.DAILY_SAVE,
     "daily_pick_cadence": PromptKind.DAILY_SCHEDULE,
     "daily_pick_time": PromptKind.DAILY_TIME,
+    "settings_menu": PromptKind.SETTINGS,
+    "setting_values": PromptKind.SETTING_VALUE,
+    "routines_pick": PromptKind.ROUTINES,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
 OPTION_KINDS = frozenset(
@@ -1163,10 +1259,22 @@ OPTION_KINDS = frozenset(
         "choose_approver",
         "daily_pick_cadence",
         "daily_pick_time",
+        "settings_menu",
+        "setting_values",
+        "routines_pick",
     }
 )
 # Kinds that become a list message when they have more than 3 buttons.
-LIST_KINDS = frozenset({"choice_ask", "problem_which", "problem_why"})
+LIST_KINDS = frozenset(
+    {
+        "choice_ask",
+        "problem_which",
+        "problem_why",
+        "settings_menu",
+        "setting_values",
+        "routines_pick",
+    }
+)
 # Kinds with a link button where the channel has one: kind -> its label's template key.
 LINK_KINDS = {"problem_report": "report_store", "needs_review": "open_store_link"}
 
@@ -1731,15 +1839,158 @@ def _settings_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
         _t(lang, "settings_voice", voice=voice),
         _t(lang, "settings_approver", approver=approver),
         _t(lang, "settings_address", address=_clean(p["address"], "address", MAX_ADDRESS_TEXT)),
-        _t(
-            lang,
-            "settings_caps",
-            order_cap=money(p["order_cap"], lang),
-            month_left=money(p["month_left"], lang),
-        ),
-        _t(lang, "settings_change", approver=approver),
     ]
+    if role is Role.KID and "month_cap" in p:
+        lines += [
+            _t(
+                lang,
+                "settings_caps_kid",
+                order_cap=money(p["order_cap"], lang),
+                day_cap=setting_value_text("daily_cap_paise", p["day_cap"], lang),
+                month_cap=money(p["month_cap"], lang),
+                month_left=money(p["month_left"], lang),
+            ),
+            _t(
+                lang,
+                "settings_more_kid",
+                reminder=setting_value_text("approver_reminder_minutes", p["reminder"], lang),
+                cod=setting_value_text("emergency_cod_cap_paise", p["cod_cap"], lang),
+            ),
+            _t(lang, "settings_change_kid"),
+        ]
+    else:
+        lines += [
+            _t(
+                lang,
+                "settings_caps",
+                order_cap=money(p["order_cap"], lang),
+                month_left=money(p["month_left"], lang),
+            ),
+            _t(lang, "settings_change", approver=approver),
+        ]
     return _plain(_t(lang, "settings_head"), *lines), []
+
+
+def setting_value_text(key: str, value: Any, lang: str) -> str:
+    """One setting's value as words: money, "off" for 0, or minutes."""
+    n = _whole(value, key)
+    if key == "approver_reminder_minutes":
+        return _t(lang, "setting_minutes", n=n)
+    return _t(lang, "setting_off") if n == 0 else money(n, lang)
+
+
+def _setting_name(key: Any, lang: str) -> str:
+    if key not in SETTING_NAMES[lang]:
+        raise ValueError("unknown setting")
+    return SETTING_NAMES[lang][key]
+
+
+def _settings_menu(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    keys = p["keys"]
+    if not isinstance(keys, list) or not 1 <= len(keys) <= MAX_OPTIONS:
+        raise ValueError("keys must be a list of 1 to 10")
+    opts = [(Action.SETTING_PICK, _setting_name(k, lang), i) for i, k in enumerate(keys)]
+    return _plain(_t(lang, "settings_menu")), opts
+
+
+def _setting_values(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key, values = p["key"], p["values"]
+    if not isinstance(values, list) or not 1 <= len(values) <= MAX_OPTIONS:
+        raise ValueError("values must be a list of 1 to 10")
+    current = _whole(p["current"], "current")
+    opts = [
+        (
+            Action.SETTING_VALUE,
+            ("✓ " if v == current else "") + setting_value_text(key, v, lang),
+            i,
+        )
+        for i, v in enumerate(values)
+    ]
+    text = _t(
+        lang,
+        "setting_pick_value",
+        setting=_setting_name(key, lang),
+        current=setting_value_text(key, current, lang),
+    )
+    return _plain(text), opts
+
+
+def _setting_saved(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    key = p["key"]
+    text = _t(
+        lang,
+        "setting_saved",
+        setting=_setting_name(key, lang),
+        value=setting_value_text(key, p["value"], lang),
+    )
+    return _plain(text), []
+
+
+def _routines_pick(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    askers = p["askers"]
+    if not isinstance(askers, list) or not 1 <= len(askers) <= MAX_OPTIONS:
+        raise ValueError("askers must be a list of 1 to 10")
+    lines = []
+    for a in askers:
+        if a.get("items"):
+            lines.append(
+                _t(
+                    lang,
+                    "routine_line",
+                    label=_name(a),
+                    items=_nudge_items_text(a, lang),
+                    cadence=_t(lang, f"cadence_{a['cadence']}"),
+                    hour=_fmt_hour(_whole(a["hour_ist"], "hour_ist")),
+                )
+            )
+        else:
+            lines.append(_t(lang, "routine_line_none", label=_name(a)))
+    opts = [
+        (Action.ROUTINE_ASKER, _choice_label(i, _name(a), "", MAX_ROW_LABEL - 2), i)
+        for i, a in enumerate(askers)
+    ]
+    return _plain(_t(lang, "routines_head"), *lines, _t(lang, "routines_pick")), opts
+
+
+def _routines_none(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "routines_none")), []
+
+
+def _routine_none_for(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "routine_none_for", label=_name(p))), []
+
+
+def _setting_primary_only(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "setting_primary_only", approver=_who(p, "approver_label", lang))), []
+
+
+def _daily_changed_by(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "daily_changed_by",
+        approver=_who(p, "approver_label", lang),
+        cadence=_t(lang, f"cadence_{p['cadence']}"),
+        hour=_fmt_hour(_whole(p["hour_ist"], "hour_ist")),
+    )
+    return _plain(text), []
+
+
+def _daily_cleared(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    if role is Role.KID:
+        return _plain(_t(lang, "daily_cleared_for", label=_name(p))), []
+    return _plain(_t(lang, "daily_cleared")), []
+
+
+def _daily_cleared_by(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "daily_cleared_by", approver=_who(p, "approver_label", lang))), []
 
 
 def _plain(text: str, *extra: str) -> _Draft:
@@ -1906,6 +2157,7 @@ ADD_REFUSED = {
     "already_on_order": "add_refused_already",
     "over_cap_order": "add_refused_cap_order",
     "over_cap_month": "add_refused_cap_month",
+    "over_cap_day": "add_refused_cap_day",
     "other": "add_refused_other",
 }
 
@@ -2219,7 +2471,11 @@ def _approver_cod_alert(
 def _daily_menu(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     cadence = _t(lang, f"cadence_{p['cadence']}")
     hour = _fmt_hour(_whole(p["hour_ist"], "hour_ist"))
-    text = _t(lang, "daily_menu", items=_nudge_items_text(p, lang), cadence=cadence, hour=hour)
+    values = {"items": _nudge_items_text(p, lang), "cadence": cadence, "hour": hour}
+    if role is Role.KID:
+        text = _t(lang, "daily_menu_for", label=_name(p), **values)
+    else:
+        text = _t(lang, "daily_menu", **values)
     return _plain(text), [Action.DAILY_SCHEDULE, Action.DAILY_TIME, Action.DAILY_CLEAR]
 
 
@@ -2241,17 +2497,23 @@ def _daily_pick_cadence(
         (Action.DAILY_SET_CADENCE, _t(lang, f"cadence_{c}"), i)
         for i, c in enumerate(("daily", "weekdays", "off"))
     ]
+    if role is Role.KID:
+        return _plain(_t(lang, "daily_pick_cadence_for", label=_name(p))), opts
     return _plain(_t(lang, "daily_pick_cadence")), opts
 
 
 def _daily_pick_time(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     opts = [(Action.DAILY_SET_TIME, _fmt_hour(h), i) for i, h in enumerate((7, 8, 18))]
+    if role is Role.KID:
+        return _plain(_t(lang, "daily_pick_time_for", label=_name(p))), opts
     return _plain(_t(lang, "daily_pick_time")), opts
 
 
 def _daily_saved(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     cadence = _t(lang, f"cadence_{p['cadence']}")
     hour = _fmt_hour(_whole(p["hour_ist"], "hour_ist"))
+    if role is Role.KID:
+        return _plain(_t(lang, "daily_saved_for", label=_name(p), cadence=cadence, hour=hour)), []
     return _plain(_t(lang, "daily_saved", cadence=cadence, hour=hour)), []
 
 
@@ -2412,7 +2674,16 @@ BUILDERS = {
     "daily_pick_cadence": _daily_pick_cadence,
     "daily_pick_time": _daily_pick_time,
     "daily_saved": _daily_saved,
-    "daily_cleared": _fixed("daily_cleared"),
+    "daily_cleared": _daily_cleared,
+    "daily_changed_by": _daily_changed_by,
+    "daily_cleared_by": _daily_cleared_by,
+    "settings_menu": _settings_menu,
+    "setting_values": _setting_values,
+    "setting_saved": _setting_saved,
+    "routines_pick": _routines_pick,
+    "routines_none": _routines_none,
+    "routine_none_for": _routine_none_for,
+    "setting_primary_only": _setting_primary_only,
     **{
         kind: _fixed(kind)
         for kind in (

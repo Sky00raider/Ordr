@@ -156,17 +156,54 @@ def payload(kind: str, **more) -> dict:
             "order_id": "IM-100001",
             "total_paise": 20000,
         },
+        # `label` is the asker's: only the approver's view of an asker's list uses it.
         "daily_menu": {
             "prompt_id": "p1",
+            "label": "Amma",
             "items": ["Nandini Toned Milk"],
             "more": 0,
             "cadence": "daily",
             "hour_ist": 8,
         },
         "daily_confirm": {"prompt_id": "p1", "items": ["Nandini Toned Milk"], "more": 0},
-        "daily_pick_cadence": {"prompt_id": "p1"},
-        "daily_pick_time": {"prompt_id": "p1"},
-        "daily_saved": {"cadence": "daily", "hour_ist": 8},
+        "daily_pick_cadence": {"prompt_id": "p1", "label": "Amma"},
+        "daily_pick_time": {"prompt_id": "p1", "label": "Amma"},
+        "daily_saved": {"cadence": "daily", "hour_ist": 8, "label": "Amma"},
+        "daily_changed_by": {"approver_label": "Ravi", "cadence": "weekdays", "hour_ist": 18},
+        "daily_cleared_by": {"approver_label": "Ravi"},
+        "setting_primary_only": {"approver_label": "Ravi"},
+        "settings_menu": {
+            "prompt_id": "p1",
+            "keys": [
+                "per_order_cap_paise",
+                "daily_cap_paise",
+                "monthly_cap_paise",
+                "approver_reminder_minutes",
+                "emergency_cod_cap_paise",
+                "routines",
+            ],
+        },
+        "setting_values": {
+            "prompt_id": "p1",
+            "key": "daily_cap_paise",
+            "values": [0, 50000, 100000, 150000, 200000, 300000, 500000],
+            "current": 0,
+        },
+        "setting_saved": {"key": "monthly_cap_paise", "value": 1000000},
+        "routines_pick": {
+            "prompt_id": "p1",
+            "askers": [
+                {
+                    "label": "Amma",
+                    "items": ["Nandini Toned Milk", "Bread"],
+                    "more": 0,
+                    "cadence": "daily",
+                    "hour_ist": 8,
+                },
+                {"label": "Cook"},
+            ],
+        },
+        "routines_none": {},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 

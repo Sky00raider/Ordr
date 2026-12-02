@@ -44,7 +44,9 @@ HELP_APPROVER = {
     "Typing yes or no never approves anything.\n"
     "- add: invite someone to order (send their contact). remove: take someone off.\n"
     "- language, voice: change your language or voice notes.\n"
-    "- my settings: your household, delivery address and spending limits.\n"
+    "- my settings (or limits): your household and address, and taps to change the limits "
+    "per order, day and month, the reminder time and emergency cash.\n"
+    "- daily: see, pause or retime each asker's daily list.\n"
     "- log: the latest entries of the audit log.\n"
     "- connect AI: a key for your own AI assistant to fill orders for you.",
     "kn": "ನೀವು ಮಾಡಬಹುದಾದವು:\n"
@@ -53,7 +55,9 @@ HELP_APPROVER = {
     "- add (ಸೇರಿಸಿ): ಆರ್ಡರ್ ಮಾಡಲು ಯಾರನ್ನಾದರೂ ಸೇರಿಸಿ (ಅವರ ಸಂಪರ್ಕ ಕಾರ್ಡ್ ಕಳುಹಿಸಿ). "
     "remove (ತೆಗೆದುಹಾಕಿ): ಯಾರನ್ನಾದರೂ ತೆಗೆಯಿರಿ.\n"
     "- ಭಾಷೆ, ಧ್ವನಿ: ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶ ಬದಲಿಸಿ.\n"
-    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಮನೆ, ವಿಳಾಸ ಮತ್ತು ಖರ್ಚಿನ ಮಿತಿ.\n"
+    "- ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್ (ಅಥವಾ ಮಿತಿ): ನಿಮ್ಮ ಮನೆ, ವಿಳಾಸ, ಮತ್ತು ಆರ್ಡರ್, ದಿನ, ತಿಂಗಳ ಮಿತಿ, "
+    "ನೆನಪಿನ ಸಮಯ, ತುರ್ತು ನಗದು ಬದಲಿಸುವ ಬಟನ್‌ಗಳು.\n"
+    "- ದೈನಂದಿನ ಪಟ್ಟಿ: ಪ್ರತಿಯೊಬ್ಬರ ದೈನಂದಿನ ಪಟ್ಟಿ ನೋಡಿ, ನಿಲ್ಲಿಸಿ ಅಥವಾ ಸಮಯ ಬದಲಿಸಿ.\n"
     "- log: ಆಡಿಟ್ ಲಾಗ್‌ನ ಕೊನೆಯ ಸಾಲುಗಳು.\n"
     "- connect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಂದ ಆರ್ಡರ್ ಪಟ್ಟಿ ಮಾಡಲು ಒಂದು ಕೀ.",
 }
@@ -227,14 +231,25 @@ ASK_WORDS = {
     "emergency": "urgent",
     "ಅರ್ಜೆಂಟ್": "urgent",
     "ತುರ್ತು": "urgent",
-    # Askers only: pick preferred approver or manage daily routine.
+    # Askers only: pick preferred approver.
     "approver": "approver",
     "ಒಪ್ಪಿಗೆದಾರ": "approver",
+    # Daily list: an asker sees their own, the approver sees every asker's.
     "daily": "daily",
     "daily list": "daily",
+    "daily lists": "daily",
     "daily order": "daily",
     "subscription": "daily",
+    "routines": "daily",
     "ದೈನಂದಿನ ಪಟ್ಟಿ": "daily",
+    # The approver: "my settings" with every limit and a tap list to change them.
+    "limits": "settings",
+    "limit": "settings",
+    "my limits": "settings",
+    "change limits": "settings",
+    "change settings": "settings",
+    "ಮಿತಿ": "settings",
+    "ಮಿತಿಗಳು": "settings",
     # Any member: what Ordr knows about them (PRD v1.5 s. 9E). Read only.
     "settings": "settings",
     "my settings": "settings",
@@ -244,7 +259,7 @@ ASK_WORDS = {
     "ಸೆಟ್ಟಿಂಗ್": "settings",
 }
 # Ask words only an asker may use. From the approver they get the approver's fixed reply.
-ASKER_ONLY = frozenset({"forget", "problem", "urgent", "approver", "daily"})
+ASKER_ONLY = frozenset({"forget", "problem", "urgent", "approver"})
 # A photo outside a problem report (PRD v1.5 s. 9D). TODO(Farzin): check the Kannada.
 PHOTO_NOT_NOW = {
     "en": 'I use photos only for a problem with a delivered order. To report one, say "problem".',

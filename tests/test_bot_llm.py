@@ -852,3 +852,64 @@ async def test_an_add_refused_from_the_gate_gives_no_text_from_the_bot_or_the_mo
         FakeTools({"prepare_order": failed}),
     )
     assert await llm.reply(PARENT, "tea") is None  # the gate's message is the only one
+
+
+async def test_save_daily_list_goes_to_the_gate_and_the_turn_is_not_kept():
+    from ordr.bot.llm import SAVE_DAILY_TOOL
+
+    saved: list[tuple[str, list]] = []
+    answers = [{"ok": False, "code": "item_not_from_search"}, {"ok": True, "code": "asked"}]
+
+    async def save_daily(number: str, items: list) -> dict:
+        saved.append((number, items))
+        return answers.pop(0)
+
+    daily = {"items": [{"sku_id": "s1", "spin_id": "p1", "qty": 2}]}
+    client = FakeAnthropic(
+        [
+            response([tool_use("d1", "save_daily_list", daily)], "tool_use"),
+            response([tool_use("s1", "search_products", {"query": "milk"})], "tool_use"),
+            response([tool_use("d2", "save_daily_list", daily)], "tool_use"),
+        ]
+    )
+    tools = FakeTools({"search_products": SEARCH, "prepare_order": PREPARED})
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: tools,
+        lang="en",
+        save_daily=save_daily,
+    )
+    out = await llm.reply(PARENT, "set 2 milk as my daily order", "en")
+    assert out is None  # the gate sends Save / Cancel
+    assert SAVE_DAILY_TOOL in client.requests[0]["tools"]
+    assert saved == [(PARENT, daily["items"]), (PARENT, daily["items"])]
+    # The refusal went back to the model as an error, then it searched and tried again.
+    second = client.requests[1]["messages"][-1]["content"][0]
+    assert second["is_error"] is True and "item_not_from_search" in second["content"]
+    assert [c for c in tools.calls if c[0] == "prepare_order"] == []
+
+
+async def test_save_daily_list_with_bad_qty_never_reaches_the_gate():
+    called = []
+
+    async def save_daily(number: str, items: list) -> dict:
+        called.append(items)
+        return {"ok": True}
+
+    bad = {"items": [{"sku_id": "s1", "spin_id": "p1", "qty": 50}]}
+    client = FakeAnthropic(
+        [
+            response([tool_use("d1", "save_daily_list", bad)], "tool_use"),
+            response([text_block("How many would you like each day?")], "end_turn"),
+        ]
+    )
+    llm = Llm(
+        client=client,
+        model="claude-opus-5-5",
+        tools_for=lambda _n: FakeTools({}),
+        lang="en",
+        save_daily=save_daily,
+    )
+    assert await llm.reply(PARENT, "50 milk daily", "en") == "How many would you like each day?"
+    assert called == []
