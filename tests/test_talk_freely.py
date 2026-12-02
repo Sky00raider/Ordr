@@ -327,8 +327,8 @@ def test_the_route_tool_takes_only_a_kind():
 
 
 async def test_approver_voice_note_routes_commands_without_llm(seen):
-    from tests.bot_fakes import KID as BOT_KID
-    from tests.bot_fakes import FakeTranscriber
+    from bot_fakes import KID as BOT_KID
+    from bot_fakes import FakeTranscriber
 
     replier = FakeReplier(answer="should never run")
     stt = FakeTranscriber(transcript="help")
