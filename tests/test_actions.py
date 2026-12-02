@@ -151,7 +151,17 @@ def w(tmp_path, monkeypatch):
     committed = world.events().count("committing")
     assert world.attempts <= committed, "checkout without a move to COMMITTING, or a retry"
     assert len(world.placed) <= committed
-    assert all(args[1] == "UPI" and args[4] is None for args in world.placed)
+    assert all(args[1] == "UPI" for args in world.placed)
+    # confirmDuplicate only for an order Ordr sealed as a duplicate and the approver approved
+    sealed = (
+        world.db.conn()
+        .execute(
+            "SELECT COUNT(*) FROM mandates WHERE is_duplicate = 1 AND approval_sig IS NOT NULL"
+        )
+        .fetchone()[0]
+    )
+    assert all(args[4] in (None, True) for args in world.placed)
+    assert sum(1 for args in world.placed if args[4]) <= sealed
     assert gdb.verify_chain(world.db.conn())
     everything = json.dumps(
         [list(r) for r in world.db.conn().execute("SELECT * FROM audit_log")], default=str
@@ -530,13 +540,42 @@ async def test_checkout_timeout_and_get_orders_down(w):
     assert w.attempts == 1
 
 
-async def test_store_duplicate_order_is_needs_review_and_never_overridden(w):
+async def test_approve_duplicate_tells_the_store_it_is_confirmed(w):
+    """The card said "Approve duplicate" and the approver tapped it: one checkout, with
+    confirmDuplicate, and the second order is placed (rule 9, 2 Dec)."""
     first = await w.waiting_for_payment()
     assert await w.code("pay", first) == "paid"
     second = await w.confirmed()
+    assert w.outbox("kid_card")[-1]["is_duplicate"] is True
+    assert await w.code("approve", second) == "placed"
+    assert w.attempts == 2 and len(STORE.orders) == 2
+
+
+async def test_store_duplicate_without_our_warning_is_needs_review_and_never_overridden(w):
+    """The store calls it a duplicate but Ordr's card did not: never confirmed on Ordr's own."""
+    first = await w.waiting_for_payment()
+    assert await w.code("pay", first) == "paid"
+    second = await w.confirmed()
+    w.db.conn().execute("DROP TRIGGER IF EXISTS seal_cart")
+    w.db.conn().execute("UPDATE mandates SET is_duplicate = 0 WHERE id = ?", (second,))
+    w.db.conn().executescript(gdb.SCHEMA)  # the seal is back before approval
     assert await w.code("approve", second) == "needs_review"
     assert w.reason(second) == "duplicate_order"
     assert w.attempts == 2 and len(STORE.orders) == 1
+
+
+async def test_i_have_checked_it_gets_a_reply_and_a_second_tap_does_nothing(w):
+    first = await w.waiting_for_payment()
+    assert await w.code("pay", first) == "paid"
+    second = await w.confirmed()
+    w.db.conn().execute("DROP TRIGGER IF EXISTS seal_cart")
+    w.db.conn().execute("UPDATE mandates SET is_duplicate = 0 WHERE id = ?", (second,))
+    w.db.conn().executescript(gdb.SCHEMA)  # the seal is back before approval
+    assert await w.code("approve", second) == "needs_review"
+    assert await w.code("reviewed", second) == "reviewed"
+    assert [m["to"] for m in w.outbox("reviewed_ok")] == ["kid"]
+    assert await w.code("reviewed", second) == "not_current"
+    assert len(w.outbox("reviewed_ok")) == 1
 
 
 @pytest.mark.parametrize(

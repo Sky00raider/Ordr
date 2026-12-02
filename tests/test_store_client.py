@@ -126,7 +126,7 @@ async def placed_order():
     return client, await client.checkout("addr_home")
 
 
-async def test_checkout_always_sends_upi_and_never_confirm_duplicate():
+async def test_checkout_always_sends_upi_and_confirm_duplicate_only_when_approved():
     client = StoreClient(mcp)
     sent = []
     real = client._call
@@ -139,7 +139,10 @@ async def test_checkout_always_sends_upi_and_never_confirm_duplicate():
     await client.update_cart("addr_home", LINES)
     await client.checkout("addr_home")
     assert sent[-1] == ("checkout", {"addressId": "addr_home", "paymentMethod": "UPI"})
-    assert [p for p in inspect.signature(StoreClient.checkout).parameters] == ["self", "address_id"]
+    params = inspect.signature(StoreClient.checkout).parameters
+    assert list(params) == ["self", "address_id", "approved_duplicate"]
+    assert params["approved_duplicate"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert params["approved_duplicate"].default is False
 
 
 async def test_order_round_trip_in_paise():

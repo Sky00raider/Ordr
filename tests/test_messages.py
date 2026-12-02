@@ -70,6 +70,7 @@ def payload(kind: str, **more) -> dict:
         "rejected": {"mandate_id": "m1"},
         "unpaid": {"mandate_id": "m1", "order_id": "ORD100001"},
         "needs_review": {"mandate_id": "m1", "order_id": "ORD100001"},
+        "reviewed_ok": {"mandate_id": "m1"},
         "choose_lang": {"prompt_id": "p1"},
         "lang_set": {},
         "choose_voice": {"prompt_id": "p1"},
