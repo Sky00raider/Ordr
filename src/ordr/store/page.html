@@ -832,7 +832,8 @@ async function placeOrder(e) {
   const btn = e.currentTarget; btn.disabled = true;
   try {
     const r = await api('/api/cart/checkout' + acctQuery(), {method: 'POST'});
-    if (!r.ok) { toast((r.body && r.body.error) || 'Could not place order'); btn.disabled = false; pollCart(); return; }
+    // No JSON error: the store did not answer (a tunnel or proxy page). Nothing was ordered.
+    if (!r.ok) { toast((r.body && r.body.error) || 'Could not reach the store. Nothing was ordered. Try again.'); btn.disabled = false; pollCart(); return; }
     S.localAt = Date.now();
     await pollCart();
     toast('Order placed', 'info');

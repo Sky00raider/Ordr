@@ -153,9 +153,28 @@ async def test_kannada_asker_gets_kannada_fixed_parts(w):
 
 async def test_nine_options_fit_and_ten_are_refused(w):
     ids = [cache(w, f"sku_x{i}", f"Brand {i} Milk", "1 L") for i in range(10)]
-    assert w.actions.choice(PARENT, "Which one?", opts(*ids[:9]))["code"] == "asked"
+    res = w.actions.choice(PARENT, "Which one?", opts(*ids[:9]))
+    assert res["code"] == "asked"
     out = shown(w)
-    assert len(out.buttons) == 10  # 9 rows and Say again: a full WhatsApp list
+    # Page 1 shows 4 options + Show more + Say again (6 rows -> dropdown list)
+    assert len(out.buttons) == 6
+    assert out.buttons[4] == (Action.SHOW_MORE, "➡ Show more")
+    assert out.buttons[5] == (Action.SAY_AGAIN, "🎤 Say again")
+    assert out.options == (0, 1, 2, 3, None, None)
+
+    # Tapping Show more advances to options 5-8 (still has_more for 9th)
+    more1 = await w.actions.act(PARENT, "m1", Action.SHOW_MORE.value, res["prompt_id"])
+    assert more1["ok"] and more1["code"] == "more"
+    all_rows = rows(w, "choice_ask")
+    page2 = messages.render("choice_ask", Role.PARENT, all_rows[-1], lang="en")
+    assert len(page2.buttons) == 6
+    assert page2.options == (4, 5, 6, 7, None, None)
+    assert "5. Brand 4 Milk" in page2.text
+
+    # Picking option 5 (index 5 = Brand 5 Milk) from page 2 returns Brand 5 Milk
+    picked = await pick(w, all_rows[-1]["prompt_id"], 5)
+    assert picked["ok"] and picked["sku_id"] == "sku_x5"
+
     assert w.actions.choice(PARENT, "Which one?", opts(*ids))["code"] == "bad_options"
 
 
@@ -253,12 +272,26 @@ async def test_store_text_with_a_number_or_link_is_cleaned_in_labels_and_text(w)
     assert "1. Milk call, 1 L" in out.text
 
 
-async def test_a_choice_too_long_for_one_message_is_refused(w):
+async def test_the_longest_choice_fits_on_every_page(w):
+    # A page holds 4 options, names cut to 60 characters and packs to 20, so even the longest
+    # question and names fit in one message.
     ids = [
-        cache(w, f"sku_l{i}", f"{'Long name ' * 8}{i}", "6 x 1000 ml tetra pk") for i in range(9)
+        cache(w, f"sku_l{i}", f"{'Long name ' * 8}{i}", "6 x 1000 ml tetra pk " * 8)
+        for i in range(9)
     ]
     out = w.actions.choice(PARENT, "w" * 300, opts(*ids))
-    assert out["code"] == "too_long" and prompts(w) == 0
+    assert out["code"] == "asked" and prompts(w) == 1
+
+
+async def test_a_choice_too_long_for_one_message_is_refused(w, monkeypatch):
+    ids = [cache(w, f"sku_l{i}", f"Brand {i} Milk", "1 L") for i in range(9)]
+
+    def too_long(*args, **kwargs):
+        raise messages.MessageTooLong("x")
+
+    monkeypatch.setattr("ordr.gate.actions.render", too_long)
+    out = w.actions.choice(PARENT, "Which one?", opts(*ids))
+    assert out["code"] == "too_long" and prompts(w) == 0 and rows(w, "choice_ask") == []
 
 
 def test_names_drop_a_pack_they_end_with():

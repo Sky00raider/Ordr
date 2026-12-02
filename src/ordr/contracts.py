@@ -98,6 +98,7 @@ class Action(StrEnum):
     JOIN = "join"
     DECLINE_JOIN = "decline_join"
     PICK = "pick"  # carries `option`, the index of the option in the choice prompt
+    SHOW_MORE = "show_more"  # next page of options in a choice prompt
     SAY_AGAIN = "say_again"
     REMOVE_MEMBER = "remove_member"  # carries `option`, the index of the asker in the prompt
     FORGET = "forget"  # clear this asker's item memory
@@ -205,6 +206,7 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.JOIN: PromptKind.JOIN,
     Action.DECLINE_JOIN: PromptKind.JOIN,
     Action.PICK: PromptKind.CHOICE,
+    Action.SHOW_MORE: PromptKind.CHOICE,
     Action.SAY_AGAIN: PromptKind.CHOICE,
     Action.REMOVE_MEMBER: PromptKind.REMOVE,
     Action.FORGET: PromptKind.FORGET,
@@ -297,6 +299,7 @@ LABELS: dict[Action, str] = {
     Action.JOIN: "✅ Join / ಸೇರಿ",  # an invitee's language is not known yet
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 Say again",
+    Action.SHOW_MORE: "➡ Show more",
     Action.FORGET: "🗑 Forget",
     Action.LIMITS_SAVE: "✅ Save",
     Action.LIMITS_CANCEL: "↩ Cancel",
@@ -342,6 +345,7 @@ LABELS_KN: dict[Action, str] = {
     Action.JOIN: "✅ Join / ಸೇರಿ",
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
+    Action.SHOW_MORE: "➡ ಇನ್ನಷ್ಟು ನೋಡಿ",
     Action.FORGET: "🗑 ಮರೆತುಬಿಡಿ",
     Action.LIMITS_SAVE: "✅ ಉಳಿಸಿ",
     Action.LIMITS_CANCEL: "↩ ಬೇಡ",

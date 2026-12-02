@@ -13,6 +13,10 @@ NOT_UNDERSTOOD = {
     "en": "I did not understand. Please tell me the items again, or say help to see what I can do.",
     "kn": "ನನಗೆ ಅರ್ಥವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ವಸ್ತುಗಳನ್ನು ಮತ್ತೆ ಹೇಳಿ, ಅಥವಾ ನಾನು ಏನು ಮಾಡಬಹುದು ಎಂದು ತಿಳಿಯಲು ಸಹಾಯ ಎಂದು ಹೇಳಿ.",
 }
+PIN_HELP = {
+    "en": '📌 Tip: Send "help" anytime to see all Ordr commands.',
+    "kn": '📌 ಸಲಹೆ: Ordr ನ ಎಲ್ಲಾ ಆದೇಶಗಳನ್ನು ನೋಡಲು ಯಾವಾಗ ಬೇಕಾದರೂ "ಸಹಾಯ" ಅಥವಾ "help" ಎಂದು ಕಳುಹಿಸಿ.',
+}
 # "help" (PRD v1.5 s. 9E): every command, by role. Code-written, also spoken for voice-on askers.
 # Plain text on purpose: Telegram shows no markdown, so no *bold*. Emoji headers are dropped from
 # the voice note (tts.strip_emoji). Each command on its own line, what it does indented below.
@@ -55,7 +59,6 @@ HELP_ASKER = {
     "• approver: who gets your orders first\n"
     "• forget: clear the brands I remember for you\n"
     "• share: a link to tell a friend about Ordr\n"
-    "• connect AI / disconnect AI: a key for your own AI assistant\n"
     "\n"
     "🔒 Nothing is bought until your approver approves and pays.",
     "kn": "📖 Ordr ಸಹಾಯ\n"
@@ -70,10 +73,10 @@ HELP_ASKER = {
     "   ನಿಮ್ಮ ಕೊನೆಯ ಆರ್ಡರ್ ಮತ್ತೆ\n"
     "\n"
     "✅ ನಾನು ಕಳುಹಿಸುವ ಪಟ್ಟಿಯಲ್ಲಿ\n"
-    "• Confirm: ನಿಮ್ಮ ಒಪ್ಪಿಗೆದಾರರಿಗೆ ಕಳುಹಿಸಿ\n"
-    "• Add item: ಅದೇ ಆರ್ಡರ್‌ಗೆ ಇನ್ನಷ್ಟು ಸೇರಿಸಿ\n"
-    "• Stop: ರದ್ದುಮಾಡಿ\n"
-    "• Confirm ನಂತರ: ಒಪ್ಪಿಗೆ ಸಿಗುವವರೆಗೆ Change, urgent (ತುರ್ತು) ಅಥವಾ Stop\n"
+    "• ✅ ಸರಿ, ಮುಂದುವರಿಸಿ: ನಿಮ್ಮ ಒಪ್ಪಿಗೆದಾರರಿಗೆ ಕಳುಹಿಸಿ\n"
+    "• ➕ ಇನ್ನೂ ಸೇರಿಸಿ: ಅದೇ ಆರ್ಡರ್‌ಗೆ ಇನ್ನಷ್ಟು ಸೇರಿಸಿ\n"
+    "• ❌ ನಿಲ್ಲಿಸಿ: ರದ್ದುಮಾಡಿ\n"
+    "• ಒಪ್ಪಿಗೆಗೆ ಕಳುಹಿಸಿದ ನಂತರ: ಒಪ್ಪಿಗೆ ಸಿಗುವವರೆಗೆ ✏ ಬದಲಿಸಿ, ⚡ ತುರ್ತು ಅಥವಾ ❌ ನಿಲ್ಲಿಸಿ\n"
     "\n"
     "🚚 ಆರ್ಡರ್ ಮಾಡಿದ ನಂತರ\n"
     "• ಆರ್ಡರ್ ಎಲ್ಲಿದೆ\n"
@@ -96,7 +99,6 @@ HELP_ASKER = {
     "• ಒಪ್ಪಿಗೆದಾರ: ನಿಮ್ಮ ಆರ್ಡರ್ ಮೊದಲು ಯಾರಿಗೆ ಹೋಗಬೇಕು\n"
     "• ಮರೆತುಬಿಡಿ: ನಾನು ನೆನಪಿಟ್ಟ ಬ್ರ್ಯಾಂಡ್‌ಗಳನ್ನು ಅಳಿಸಿ\n"
     "• ಹಂಚಿಕೊಳ್ಳಿ: ಸ್ನೇಹಿತರಿಗೆ Ordr ಬಗ್ಗೆ ತಿಳಿಸಲು ಲಿಂಕ್\n"
-    "• connect AI / disconnect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಗೆ ಒಂದು ಕೀ\n"
     "\n"
     "🔒 ನಿಮ್ಮ ಒಪ್ಪಿಗೆದಾರರು ಒಪ್ಪಿ ಪಾವತಿಸುವವರೆಗೆ ಏನನ್ನೂ ಖರೀದಿಸುವುದಿಲ್ಲ.",
 }
@@ -138,15 +140,14 @@ HELP_APPROVER = {
     "• voice: voice notes on or off\n"
     "• my settings: your household and address\n"
     "• log: the latest audit log entries\n"
-    "• share: a link to tell a friend about Ordr\n"
-    "• connect AI / disconnect AI: a key for your own AI assistant",
+    "• share: a link to tell a friend about Ordr",
     "kn": "📖 Ordr ಸಹಾಯ\n"
     "ಆದೇಶವನ್ನು ಟೈಪ್ ಮಾಡಿ ಅಥವಾ ಧ್ವನಿ ಸಂದೇಶವಾಗಿ ಕಳುಹಿಸಿ.\n"
     "\n"
     "🧾 ಪ್ರತಿ ಆರ್ಡರ್ ಕಾರ್ಡ್‌ನಲ್ಲಿ\n"
-    "• Approve and pay: ಆರ್ಡರ್ ಮಾಡಿ, ನಂತರ Pay ಅಥವಾ Don't pay\n"
-    "• Open in store: ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಕಾರ್ಟ್ ನೋಡಿ ಅಥವಾ ಬದಲಿಸಿ\n"
-    "• Reject: ಆರ್ಡರ್ ಮಾಡುವುದಿಲ್ಲ\n"
+    "• ✅ ಒಪ್ಪಿ, ಪಾವತಿಸಿ: ಆರ್ಡರ್ ಮಾಡಿ, ನಂತರ 💳 ಪಾವತಿಸಿ ಅಥವಾ ❌ ಪಾವತಿಸಬೇಡಿ\n"
+    "• 🛒 ಅಂಗಡಿಯಲ್ಲಿ ನೋಡಿ: ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಕಾರ್ಟ್ ನೋಡಿ ಅಥವಾ ಬದಲಿಸಿ\n"
+    "• ❌ ತಿರಸ್ಕರಿಸಿ: ಆರ್ಡರ್ ಮಾಡುವುದಿಲ್ಲ\n"
     "ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.\n"
     "\n"
     "👥 ಜನರು\n"
@@ -166,7 +167,7 @@ HELP_APPROVER = {
     "   15 ನಿಮಿಷದ ನಂತರ ನೆನಪಿಸಿ (5 ರಿಂದ 30)\n"
     "• cash cap 300 / cash off\n"
     "   ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ, ತುರ್ತು ಒತ್ತಿದ ನಂತರ ಮಾತ್ರ\n"
-    "Save ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.\n"
+    "✅ ಉಳಿಸಿ ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.\n"
     "\n"
     "📅 ದೈನಂದಿನ ಪಟ್ಟಿಗಳು\n"
     "• ದೈನಂದಿನ ಪಟ್ಟಿ\n"
@@ -177,8 +178,7 @@ HELP_APPROVER = {
     "• ಧ್ವನಿ: ಧ್ವನಿ ಸಂದೇಶ ಆನ್ ಅಥವಾ ಆಫ್\n"
     "• ನನ್ನ ಸೆಟ್ಟಿಂಗ್ಸ್: ನಿಮ್ಮ ಮನೆ ಮತ್ತು ವಿಳಾಸ\n"
     "• log: ಆಡಿಟ್ ಲಾಗ್‌ನ ಕೊನೆಯ ಸಾಲುಗಳು\n"
-    "• ಹಂಚಿಕೊಳ್ಳಿ: ಸ್ನೇಹಿತರಿಗೆ Ordr ಬಗ್ಗೆ ತಿಳಿಸಲು ಲಿಂಕ್\n"
-    "• connect AI / disconnect AI: ನಿಮ್ಮ ಸ್ವಂತ AI ಸಹಾಯಕನಿಗೆ ಒಂದು ಕೀ",
+    "• ಹಂಚಿಕೊಳ್ಳಿ: ಸ್ನೇಹಿತರಿಗೆ Ordr ಬಗ್ಗೆ ತಿಳಿಸಲು ಲಿಂಕ್",
 }
 HELP_WORDS = frozenset(
     {
@@ -214,17 +214,26 @@ SHARE_WORDS = frozenset(
     }
 )
 SHARE_WITH_LINK = {
-    "en": "Share Ordr with family or friends so they can order groceries by voice with family "
-    "approval:\n{url}",
+    "en": "🛒 Ordr: groceries by voice, with family approval\n\n"
+    "Send a voice note in English or Kannada to build a grocery order. Ordr reads it back, "
+    "and the family approver approves and pays with one tap before anything is bought.\n\n"
+    "Try Ordr here:\n{url}",
     # TODO(Farzin): check Kannada share message
-    "kn": "ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್ ಮಾಡಲು Ordr ಅನ್ನು ಹಂಚಿಕೊಳ್ಳಿ:\n{url}",
+    "kn": "🛒 Ordr: ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್\n\n"
+    "ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸಂದೇಶ ಕಳುಹಿಸಿ ದಿನಸಿ ಪಟ್ಟಿ ಮಾಡಿ. Ordr ಅದನ್ನು ಓದಿ ಹೇಳುತ್ತದೆ, "
+    "ಮತ್ತು ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ಮನೆಯವರು ಒಂದೇ ಒತ್ತಿನಲ್ಲಿ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.\n\n"
+    "ಇಲ್ಲಿ ಪ್ರಯತ್ನಿಸಿ:\n{url}",
 }
 SHARE_NO_LINK = {
-    "en": "Ordr lets families order groceries by voice with one-tap family approval. Ask the "
-    "person who set up Ordr for the home page link to share.",
+    "en": "🛒 Ordr: groceries by voice, with family approval\n\n"
+    "Send a voice note in English or Kannada to build a grocery order. Ordr reads it back, "
+    "and the family approver approves and pays with one tap before anything is bought.\n\n"
+    "Ask the person who set up Ordr for the home page link to share.",
     # TODO(Farzin): check Kannada share fallback message
-    "kn": "ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್ ಮಾಡಲು Ordr ಸಹಾಯ ಮಾಡುತ್ತದೆ. ಹಂಚಿಕೊಳ್ಳಲು "
-    "ಮುಖಪುಟದ ಲಿಂಕ್‌ಗಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
+    "kn": "🛒 Ordr: ಕುಟುಂಬದ ಒಪ್ಪಿಗೆಯೊಂದಿಗೆ ಧ್ವನಿ ಮೂಲಕ ದಿನಸಿ ಆರ್ಡರ್\n\n"
+    "ಕನ್ನಡ ಅಥವಾ ಇಂಗ್ಲಿಷ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸಂದೇಶ ಕಳುಹಿಸಿ ದಿನಸಿ ಪಟ್ಟಿ ಮಾಡಿ. Ordr ಅದನ್ನು ಓದಿ ಹೇಳುತ್ತದೆ, "
+    "ಮತ್ತು ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ಮನೆಯವರು ಒಂದೇ ಒತ್ತಿನಲ್ಲಿ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.\n\n"
+    "ಹಂಚಿಕೊಳ್ಳಲು ಮುಖಪುಟದ ಲಿಂಕ್‌ಗಾಗಿ Ordr ಹೊಂದಿಸಿದವರನ್ನು ಕೇಳಿ.",
 }
 VOICE_SOON = {
     "en": "Voice notes are coming next. For now, please type your order.",
@@ -242,13 +251,25 @@ VOICE_FAILED = {
     "en": "I could not hear that clearly. Please try again.",
     "kn": "ಅದು ಸರಿಯಾಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
 }
+# The approver's reply to any text that is not a command (a greeting too). Same layout as help.
+# TODO(Farzin): check the regrouped Kannada lines below.
 KID_TEXT = {
-    "en": "I only act on the buttons on your cards (typing yes or no does not approve anything). "
-    "To invite someone to order, send add. To remove someone, send remove. Send language, voice "
-    "or log anytime.",
-    "kn": "ನಾನು ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿನ ಬಟನ್‌ಗಳಿಗೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ (ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ "
-    "ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ). ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು add (ಅಥವಾ ಸೇರಿಸಿ), ತೆಗೆಯಲು remove (ಅಥವಾ ತೆಗೆದುಹಾಕಿ) "
-    "ಕಳುಹಿಸಿ. ಭಾಷೆ, ಧ್ವನಿ ಅಥವಾ log ಕೂಡ ಕಳುಹಿಸಬಹುದು.",
+    "en": "🔘 I only act on the buttons on your cards.\n"
+    "Typing yes or no does not approve anything.\n"
+    "\n"
+    "• add: invite someone to order\n"
+    "• remove: remove someone\n"
+    "• limits, daily, language, voice, log\n"
+    "\n"
+    "Send help anytime to see everything.",
+    "kn": "🔘 ನಾನು ನಿಮ್ಮ ಕಾರ್ಡ್‌ಗಳಲ್ಲಿನ ಬಟನ್‌ಗಳಿಗೆ ಮಾತ್ರ ಕೆಲಸ ಮಾಡುತ್ತೇನೆ.\n"
+    "ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಟೈಪ್ ಮಾಡಿದರೆ ಒಪ್ಪಿದಂತೆ ಆಗುವುದಿಲ್ಲ.\n"
+    "\n"
+    "• add (ಅಥವಾ ಸೇರಿಸಿ): ಯಾರನ್ನಾದರೂ ಸೇರಿಸಲು\n"
+    "• remove (ಅಥವಾ ತೆಗೆದುಹಾಕಿ): ತೆಗೆಯಲು\n"
+    "• ಮಿತಿ, ದೈನಂದಿನ ಪಟ್ಟಿ, ಭಾಷೆ, ಧ್ವನಿ, log\n"
+    "\n"
+    "ಎಲ್ಲವನ್ನೂ ನೋಡಲು ಸಹಾಯ ಎಂದು ಯಾವಾಗ ಬೇಕಾದರೂ ಕಳುಹಿಸಿ.",
 }
 JOIN_DECLINED = (
     "Okay, you were not added to Ordr. If you tapped No by mistake, ask your family to invite "
@@ -261,18 +282,31 @@ JOIN_STALE = (
     "ಈ Join ಬಟನ್ ಹಳೆಯದಾಗಿದೆ. ಹೊಸ ಬಟನ್ ಪಡೆಯಲು ಇಲ್ಲಿ hi ಕಳುಹಿಸಿ."
 )
 ALREADY_JOINED = {
-    "en": "You have already joined Ordr. Send a voice note or message with the groceries you need, "
-    "or send language or voice to update your settings.",
-    "kn": "ನೀವು ಈಗಾಗಲೇ Ordr ಗೆ ಸೇರಿದ್ದೀರಿ. ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ, "
-    "ಅಥವಾ ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ.",
+    "en": "✅ You have already joined Ordr.\n"
+    "Send a voice note or message with the groceries you need.\n"
+    "\n"
+    "Send language or voice to update your settings.",
+    "kn": "✅ ನೀವು ಈಗಾಗಲೇ Ordr ಗೆ ಸೇರಿದ್ದೀರಿ.\n"
+    "ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+    "\n"
+    "ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ.",
 }
+# The asker's reply to a greeting. Also spoken: tts.strip_emoji drops the emoji.
 WELCOME_ASKER = {
-    "en": "Hello. Send a voice note or message with the groceries you need (for example: "
-    '"2 packets of milk and 5 kg atta"). Your family approver will review, approve and pay '
-    "before anything is ordered. Send language or voice anytime to change your settings.",
-    "kn": "ನಮಸ್ಕಾರ. ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ (ಉದಾಹರಣೆಗೆ: "
-    '"2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು"). ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ '
-    "ಪಾವತಿಸುತ್ತಾರೆ. ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ.",
+    "en": "👋 Hello!\n"
+    "Send a voice note or message with the groceries you need.\n"
+    'For example: "2 packets of milk and 5 kg atta".\n'
+    "\n"
+    "Your family approver will review, approve and pay before anything is ordered.\n"
+    "\n"
+    "Send language, voice or help anytime.",
+    "kn": "👋 ನಮಸ್ಕಾರ!\n"
+    "ನಿಮಗೆ ಬೇಕಾದ ದಿನಸಿಯನ್ನು ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ಕಳುಹಿಸಿ.\n"
+    'ಉದಾಹರಣೆಗೆ: "2 ಪ್ಯಾಕೆಟ್ ಹಾಲು, 5 ಕೆಜಿ ಗೋಧಿ ಹಿಟ್ಟು".\n'
+    "\n"
+    "ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.\n"
+    "\n"
+    "ಭಾಷೆ, ಧ್ವನಿ ಅಥವಾ ಸಹಾಯ ಎಂದು ಯಾವಾಗ ಬೇಕಾದರೂ ಕಳುಹಿಸಿ.",
 }
 GREETING_WORDS = frozenset(
     {
@@ -565,7 +599,7 @@ BARE_CONFIRM_WORDS = frozenset(
 # TODO(Farzin): check Kannada bare-confirm wording.
 TAP_CONFIRM_HINT = {
     "en": "Please tap the Confirm button on the order list above (or Add item / Stop).",
-    "kn": "ದಯವಿಟ್ಟು ಮೇಲಿನ ಪಟ್ಟಿಯಲ್ಲಿರುವ Confirm ಬಟನ್ ಒತ್ತಿ (ಅಥವಾ Add item / Stop ಒತ್ತಿ).",
+    "kn": "ದಯವಿಟ್ಟು ಮೇಲಿನ ಪಟ್ಟಿಯಲ್ಲಿರುವ ✅ ಸರಿ, ಮುಂದುವರಿಸಿ ಬಟನ್ ಒತ್ತಿ (ಅಥವಾ ➕ ಇನ್ನೂ ಸೇರಿಸಿ / ❌ ನಿಲ್ಲಿಸಿ ಒತ್ತಿ).",
 }
 
 
@@ -587,7 +621,7 @@ PREPARE_FAILED: dict[str, dict[str, str]] = {
     },
     "order_already_open": {
         "en": "You already have an order waiting. Finish it, or tap Stop on it, before a new one.",
-        "kn": "ನಿಮ್ಮ ಒಂದು ಆರ್ಡರ್ ಈಗಾಗಲೇ ಕಾಯುತ್ತಿದೆ. ಹೊಸದನ್ನು ಮಾಡುವ ಮೊದಲು ಅದನ್ನು ಮುಗಿಸಿ, ಅಥವಾ Stop ಒತ್ತಿ.",
+        "kn": "ನಿಮ್ಮ ಒಂದು ಆರ್ಡರ್ ಈಗಾಗಲೇ ಕಾಯುತ್ತಿದೆ. ಹೊಸದನ್ನು ಮಾಡುವ ಮೊದಲು ಅದನ್ನು ಮುಗಿಸಿ, ಅಥವಾ ❌ ನಿಲ್ಲಿಸಿ ಒತ್ತಿ.",
     },
     "over_cap": {
         "en": "This order is over the spending limit set for your family, so I did not order it.",

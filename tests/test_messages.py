@@ -413,7 +413,7 @@ def test_readback_has_confirm_add_item_and_stop_and_no_ceiling():
         (Action.ADD_MORE, "➕ Add item"),
         (Action.STOP, "❌ Stop"),
     ]
-    assert "Total: Rs 345." in out.text
+    assert "Total: Rs 345\n" in out.text
     assert "up to" not in out.text and "Rs 375" not in out.text  # the ceiling is the approver's
     assert "Includes delivery and other fees: Rs 20." in out.text
     assert "2 x" not in out.text
@@ -684,7 +684,7 @@ def test_the_card_and_the_replace_question_name_the_asker():
         kn = show(kind, Role.KID, "kn", asker_label="Lakshmi,  cook").text
         assert "Lakshmi, cook" in en and "Lakshmi, cook" in kn
         assert "parent" not in en.lower() and "ಪೋಷಕ" not in kn
-    assert show("kid_card", Role.KID).text.startswith("Order from Amma:")
+    assert show("kid_card", Role.KID).text.startswith("🛒 Order from Amma:")
 
 
 @pytest.mark.parametrize("bad", ["", "   ", None, "x" * 41])
@@ -837,7 +837,7 @@ def test_when_the_added_line_does_not_fit_the_normal_head_and_full_list_are_sent
     monkeypatch.setattr(messages, "BODY_LIMIT", len(plain.text))  # room for the plain one only
     out = render("readback", Role.PARENT, added_card(), lang="en")
     assert out.text == plain.text
-    assert out.text.startswith("Please check your order:")
+    assert out.text.startswith("🛒 Please check your order:")
     assert out.spoken.startswith("Your list: Sunrise Atta")  # the list script, not "Added"
 
 
@@ -902,7 +902,7 @@ def test_asker_order_messages_name_the_approver(lang):
 
 def test_a_row_without_a_label_still_renders_with_a_role_word():
     assert show("rejected", Role.PARENT).text.startswith("Your approver rejected")
-    assert show("sent_to_kid", Role.PARENT).text.startswith("Sent to your approver for")
+    assert show("sent_to_kid", Role.PARENT).text.startswith("📨 Sent to your approver for")
     assert show("stopped", Role.KID).text.startswith("The person who asked stopped")
 
 
@@ -912,3 +912,80 @@ def test_safe_phrase_only_on_approve_cart_and_pay_messages():
     assert {"kid_card", "payment"} <= messages.PHRASE_KINDS
     assert PHRASE in show("kid_card", Role.KID, "en").text
     assert PHRASE not in show("edit_how", Role.KID, "en").text
+
+
+def test_routines_pick_long_names_fit_reply_button_limit():
+    askers = [
+        {"label": "A" * 30, "items": ["Nandini Milk"], "cadence": "daily", "hour_ist": 8},
+        {"label": "B" * 30, "items": []},
+    ]
+    out = show("routines_pick", Role.KID, "en", prompt_id="p1", askers=askers)
+    assert len(out.buttons) == 2
+    assert all(label_units(lbl) <= 20 for _, lbl in out.buttons)
+    assert "\n\nTap a name" in out.text
+
+
+def test_choose_approver_emoji_and_long_names_fit_button_limit():
+    labels = ["🏠" * 10 + " Primary Approver", "Backup Approver With Long Name"]
+    out = show("choose_approver", Role.PARENT, "en", prompt_id="p1", labels=labels)
+    assert len(out.buttons) == 2
+    assert all(label_units(lbl) <= 20 for _, lbl in out.buttons)
+    assert "1. " in out.text and "Primary Approver" in out.text
+    assert "2. Backup Approver With Long Name" in out.text
+
+
+def test_receipt_cod_includes_items_and_address_when_present():
+    out = show("receipt_cod", Role.PARENT, "en", **{**CARD, "order_id": "IM-999"})
+    assert "Nandini Toned Milk" in out.text
+    assert f"Deliver to: {CARD['address_text']}" in out.text
+    assert "Order ID: IM-999" in out.text
+    assert "Cash to pay at delivery:" in out.text
+
+
+def test_problem_report_includes_order_id_when_present():
+    out = show("problem_report", Role.KID, "en", order_id="IM-777")
+    assert "Order ID: IM-777" in out.text
+
+
+def test_nudge_ask_and_sent_to_kid_mention_all_buttons():
+    nudge = show("nudge_ask", Role.PARENT, "en")
+    assert "➕ Add more" in nudge.text
+    sent = show("sent_to_kid", Role.PARENT, "en")
+    assert "⚡ Urgent" in sent.text
+
+
+def test_visual_blank_line_separation_on_structured_messages():
+    assert "\n\nTap one." in show("choice_ask", Role.PARENT, "en").text
+    assert "\n\nTo change a limit, send:" in show("limits_show", Role.KID, "en").text
+    assert "\n\nTap ✅ Save" in show("limits_confirm", Role.KID, "en").text
+    assert "\n\nSend language" in show("settings_show", Role.PARENT, "en").text
+    assert "\n\nNo money was taken." in show("blocked", Role.KID, "en").text
+    review = show("needs_review", Role.KID, "en", url="https://store.example/orders/1")
+    assert "\n\nOpen the order in the store app:" in review.text
+
+
+def test_ask_in_accepts_every_ask_word_kind():
+    from ordr.bot.texts import ASK_WORDS
+    from ordr.gate.app import AskIn
+
+    for kind in set(ASK_WORDS.values()) | {"join"}:
+        assert AskIn(kind=kind).kind == kind
+
+
+def test_backup_approver_join_invite_renders_for_kid_role():
+    out = show("join_invite", Role.KID, "en", prompt_id="p1", label="Priya", approver_label="Ravi")
+    assert "backup approver (Priya)" in out.text
+    assert "ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರಾಗಿ (Priya)" in out.text
+    assert [a for a, _ in out.buttons] == [Action.JOIN, Action.DECLINE_JOIN]
+
+
+def test_seen_store_claim_pin_is_once_per_chat(tmp_path):
+    from ordr.bot.seen import SeenStore
+
+    store = SeenStore(tmp_path / "bot.db")
+    try:
+        assert store.claim_pin("chat1") is True
+        assert store.claim_pin("chat1") is False
+        assert store.claim_pin("chat2") is True
+    finally:
+        store.close()

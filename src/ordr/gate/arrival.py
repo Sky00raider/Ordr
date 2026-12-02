@@ -424,6 +424,8 @@ class AfterDelivery:
             "reason": reason,
             "photo": photo_token is not None,
         }
+        if isinstance(row["order_id"], str) and row["order_id"]:
+            report["order_id"] = row["order_id"]
         url = self.help_url(row["order_id"])
         if url:
             report["url"] = url

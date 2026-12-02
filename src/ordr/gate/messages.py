@@ -45,6 +45,7 @@ MAX_BUTTONS = 3
 MAX_LABEL = MAX_LABEL_UNITS  # counted by label_units
 MAX_ROW_LABEL = 24  # a WhatsApp list row title, counted by label_units
 MAX_CHOICE_OPTIONS = MAX_OPTIONS - 1  # a list has 10 rows and Say again takes one
+CHOICE_PAGE_SIZE = 4  # brand options shown per page; more use Show more
 CHOICE_NAME = 60  # characters of a product name in the numbered list in the text
 MAX_NAME = 100  # receipts only
 MAX_SAFE_PHRASE = 40  # characters, checked at start
@@ -99,12 +100,12 @@ T: dict[str, dict[str, str]] = {
         "deliver": "Deliver to: {address}",
         "more": "{n} more items not shown here.",
         "fees": "Includes delivery and other fees: {fees}.",
-        "order_id": "Order ID: {order_id}",
+        "order_id": "🧾 Order ID: {order_id}",
         "phrase": "Safe phrase: {phrase}",
         "one_item": "{n} item",
         "many_items": "{n} items",
-        "readback_head": "Please check your order:",
-        "readback_head_change": "Your order is back with you. Say what to add, remove or "
+        "readback_head": "🛒 Please check your order:",
+        "readback_head_change": "✏ Your order is back with you. Say what to add, remove or "
         "change, then tap Confirm again:",
         "asker_changing": "{label} is changing their order. The card above no longer works. "
         "A new one will come.",
@@ -123,15 +124,15 @@ T: dict[str, dict[str, str]] = {
         "add_refused_cap_day": "Adding that goes over today's limit of {cap}. Your order above is "
         "unchanged.",
         "add_refused_other": "I could not add that. Your order above is unchanged.",
-        "total_parent": "Total: {total}.",
+        "total_parent": "Total: {total}",
         # A duplicate's read-back ends with this line instead of readback_close (shorter).
         "dup_parent": "Warning: this same order was placed recently. Tap {confirm} only if you "
         "want it again. To cancel, tap {stop}.",
         "readback_close": "If it is right, tap {confirm}. {approver} will then be asked to "
-        "approve. To add more, tap {add}. To cancel, tap {stop}.",
-        "sent_head": "Sent to {approver} for approval:",
-        "sent_close": "Nothing is ordered until they approve. To change it, tap {change}. "
-        "To cancel, tap {stop}.",
+        "approve.\nTo add more, tap {add}. To cancel, tap {stop}.",
+        "sent_head": "📨 Sent to {approver} for approval:",
+        "sent_close": "Nothing is ordered until they approve.\nTap {change} to edit, {urgent} if "
+        "urgent, or {stop} to cancel.",
         # One tap (PRD v1.5 s. 11): the approver's own AI made the list.
         "held_self": "Your AI's list is in line behind another order. I will send it when it "
         "is its turn. To cancel, tap {stop}.",
@@ -147,8 +148,8 @@ T: dict[str, dict[str, str]] = {
         "it. Nothing is ordered yet. To cancel, tap {stop}.",
         "replace": "{label} wants to order, but your store cart already has {items}. Replace "
         "it with their order? {replace} empties your cart first. {not_now} keeps it as it is.",
-        "card_head": "Order from {label}:",
-        "card_head_reminder": "Reminder: order from {label}:",
+        "card_head": "🛒 Order from {label}:",
+        "card_head_reminder": "⏰ Reminder: order from {label}:",
         "card_head_urgent": "⚡ URGENT: {label} needs this order soon:",
         "urgent_sent": "I have told {approver} it is urgent. Nothing is bought until they "
         "approve. If it cannot wait, please call them.",
@@ -157,21 +158,21 @@ T: dict[str, dict[str, str]] = {
         "urgent_none": "You have no order waiting for approval. Tell me what you need "
         "first, then tap Confirm.",
         "still_waiting": "Still waiting for {approver}. To cancel, tap {stop}.",
-        "total_kid": "Total: {total}. If you approve, up to {max} can be charged, in case fees "
+        "total_kid": "Total: {total}\nIf you approve, up to {max} can be charged, in case fees "
         "change.",
         # A duplicate's card ends with this line instead of card_close (shorter).
         "dup_kid": "Warning: this matches an order placed recently. Tap {approve} only if you "
         "want two. {reject} cancels it.",
-        "card_close": "{approve} places the order at the store. You then pay by UPI. {reject} "
+        "card_close": "{approve} places the order at the store. You then pay by UPI.\n{reject} "
         "cancels it.",
         # With the Open in store button (STORE_APP_URL set). Short, so 12 items still fit. A
         # duplicate's card keeps dup_kid: the button label says what it does.
-        "card_close_store": "{approve}: order now, then pay by UPI. {open}: change it in the "
-        "store app. {reject}: cancel.",
+        "card_close_store": "{approve}: order now, then pay by UPI.\n{open}: change it in the "
+        "store app.\n{reject}: cancel.",
         # Open in store (PRD v1.4.2 s. 5). Ordr does not place the order on this path.
-        "handoff_ready": "Your store cart has this order, ready for you. Open the store app to "
+        "handoff_ready": "🛒 Your store cart has this order, ready for you. Open the store app to "
         "change it and pay there:",
-        "handoff_differs": "Your store cart is not exactly the confirmed list: {why}. It is not "
+        "handoff_differs": "⚠ Your store cart is not exactly the confirmed list: {why}. It is not "
         "ready. Check it in the store app before you pay:",
         "handoff_not_ordr": "Ordr will not place this order. You check out in the store app.",
         "handoff_warn": "Your store cart is not the list your family confirmed. {fill} replaces "
@@ -188,7 +189,7 @@ T: dict[str, dict[str, str]] = {
         "stopped_kid": "{label} stopped this order. Nothing was ordered.",
         "stopped_kid_dnp": "{label} stopped this order after it was placed at the store. "
         "Do not pay.",
-        "blocked_head": "Order blocked.",
+        "blocked_head": "⛔ Order blocked",
         "blocked_now": "Store total now: {total}.",
         "blocked_approved": "Approved up to: {max}.",
         "blocked_gone": "Out of stock: {items}.",
@@ -198,36 +199,36 @@ T: dict[str, dict[str, str]] = {
         "still need it.",
         "expired_kid": "This order timed out or was reset, so it can no longer be approved. "
         "Nothing was ordered.",
-        "pay_head": "Your order is placed at the store. Pay to complete it.",
+        "pay_head": "💳 Your order is placed at the store. Pay to complete it.",
         "pay_total": "To pay: {total}. You approved up to {max}.",
         "pay_changed": "To pay: {total}, was {was}. You approved up to {max}.",
         "pay_sim": "This is a simulated UPI payment. No real money moves.",
-        "pay_close": "Tap {pay} and enter your UPI PIN. Tap {dont} to leave it unpaid.",
+        "pay_close": "Tap {pay} and enter your UPI PIN.\nTap {dont} to leave it unpaid.",
         # Payment page (PRD v1.5 s. 9B). Short: the link must fit a full 12-item message.
         "pay_page": "Test payment, no real money. Pay here: {url}",
         "pay_button": "💳 Pay {amount}",
-        "receipt_head": "Paid. Your order is confirmed.",
+        "receipt_head": "✅ Paid. Your order is confirmed.",
         "receipt_total": "Paid: {total} (simulated UPI).",
         "receipt_total_page": "Paid: {total} (store's payment page, no real money).",
         "unpaid": "The order was not paid, and the store has closed it. No payment was made "
         "(simulated UPI).",
-        "review_parent": "I am not sure what happened with this order. It may have been placed "
+        "review_parent": "⚠ I am not sure what happened with this order. It may have been placed "
         "at the store. {approver} has been asked to check. You can still tell me what you "
         "need: I will keep it until they have checked.",
-        "review_kid": "Ordr is not sure what happened with this order. It may have been placed "
+        "review_kid": "⚠ Ordr is not sure what happened with this order. It may have been placed "
         "at the store. Check it in the store app or ask customer care. New orders wait until "
         "you tap {reviewed}.",
         "review_no_id": "The order ID is not known.",
-        "review_dnp_parent": "{approver} chose not to pay, so nothing was paid. The store may "
+        "review_dnp_parent": "⚠ {approver} chose not to pay, so nothing was paid. The store may "
         "still show the order as waiting for payment. {approver} has been asked to check it. "
         "You can still tell me what you need: I will keep it until they have checked.",
-        "review_dnp_kid": "You tapped {dont}, so Ordr did not pay. The store still shows the "
+        "review_dnp_kid": "⚠ You tapped {dont}, so Ordr did not pay. The store still shows the "
         "order as waiting for payment, and Ordr cannot cancel it. Check it in the store app or "
         "ask customer care. New orders wait until you tap {reviewed}.",
-        "review_stop_parent": "You stopped the order, so nothing was paid. The store may still "
+        "review_stop_parent": "⚠ You stopped the order, so nothing was paid. The store may still "
         "show it as waiting for payment. {approver} has been asked to check it. You can still "
         "tell me what you need: I will keep it until they have checked.",
-        "review_stop_kid": "The order was stopped before payment, so Ordr did not pay. The store "
+        "review_stop_kid": "⚠ The order was stopped before payment, so Ordr did not pay. The store "
         "still shows it as waiting for payment, and Ordr cannot cancel it. Check it in the store "
         "app or ask customer care. New orders wait until you tap {reviewed}.",
         "lang_set": "Language set to English. (Send language anytime to change.)",
@@ -258,7 +259,7 @@ T: dict[str, dict[str, str]] = {
         "invited": "Invited {label}. Share this Ordr chat with {label} and ask them to send hi "
         "within 24 hours. They will get a Join button right away. Nothing starts until they "
         "tap it.",
-        "joined": "{label} joined Ordr. When they ask for groceries, you will get an approval card "
+        "joined": "✅ {label} joined Ordr. When they ask for groceries, you will get an approval card "
         "here before anything is ordered or paid.",
         "declined": "{label} said no, so they were not added. Send add anytime if you want to "
         "invite them again.",
@@ -271,6 +272,7 @@ T: dict[str, dict[str, str]] = {
         "Tap {forget} to clear them all, or {keep}.",
         "forget_none": "Ordr has nothing saved for you.",
         "choice_tap": "Tap one. If none is right, tap {again}.",
+        "choice_tap_more": "Tap one, tap {more} for more options, or tap {again}.",
         "choice_expired": "These choices are too old now. Please say the item again.",
         "forgotten": "Done. Ordr has forgotten your usual items. It will ask again next time.",
         "kept": "Kept. Nothing changed.",
@@ -294,7 +296,7 @@ T: dict[str, dict[str, str]] = {
         "agent_disconnected": "{label} disconnected their AI assistant.",
         # The read-back head for a list an outside agent made. It replaces readback_head, so
         # it costs almost no room: keep it about as long.
-        "readback_head_agent": "Your AI made this list. Please check it:",
+        "readback_head_agent": "🤖 Your AI made this list. Please check it:",
         "agent_key": "Your AI key. It is shown only this once. Do not share it with anyone. "
         "Ordr staff will never ask for it.",
         "agent_key_url": "Ordr's AI address: {url}",
@@ -303,17 +305,20 @@ T: dict[str, dict[str, str]] = {
         "join_invite": "{approver} wants to add you to Ordr as {label}. You can ask for groceries "
         "here by voice note or message. {approver} always approves and pays before anything is "
         "ordered. Tap Join to start, or No.",
+        "join_invite_kid": "{approver} wants to add you to Ordr as a backup approver ({label}). "
+        "When {approver} does not answer an order, family members can send it to you to approve "
+        "and pay. Tap Join to start, or No.",
     },
     "kn": {
         "deliver": "ತಲುಪಿಸುವ ವಿಳಾಸ: {address}",
         "more": "ಇನ್ನೂ {n} ವಸ್ತುಗಳನ್ನು ಇಲ್ಲಿ ತೋರಿಸಿಲ್ಲ.",
         "fees": "ಇದರಲ್ಲಿ ಡೆಲಿವರಿ ಮತ್ತು ಇತರ ಶುಲ್ಕ {fees} ಸೇರಿದೆ.",
-        "order_id": "ಆರ್ಡರ್ ಐಡಿ: {order_id}",
+        "order_id": "🧾 ಆರ್ಡರ್ ಐಡಿ: {order_id}",
         "phrase": "ಸುರಕ್ಷಿತ ಪದ: {phrase}",
         "one_item": "{n} ವಸ್ತು",
         "many_items": "{n} ವಸ್ತುಗಳು",
-        "readback_head": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
-        "readback_head_change": "ಆರ್ಡರ್ ಮತ್ತೆ ನಿಮ್ಮ ಬಳಿ ಇದೆ. ಏನು ಸೇರಿಸಬೇಕು, ತೆಗೆಯಬೇಕು ಅಥವಾ "
+        "readback_head": "🛒 ದಯವಿಟ್ಟು ನಿಮ್ಮ ಆರ್ಡರ್ ಪರಿಶೀಲಿಸಿ:",
+        "readback_head_change": "✏ ಆರ್ಡರ್ ಮತ್ತೆ ನಿಮ್ಮ ಬಳಿ ಇದೆ. ಏನು ಸೇರಿಸಬೇಕು, ತೆಗೆಯಬೇಕು ಅಥವಾ "
         "ಬದಲಿಸಬೇಕು ಎಂದು ಹೇಳಿ, ನಂತರ ಮತ್ತೆ ಸರಿ, ಮುಂದುವರಿಸಿ ಒತ್ತಿ:",
         "asker_changing": "{label} ಅವರು ಆರ್ಡರ್ ಬದಲಿಸುತ್ತಿದ್ದಾರೆ. ಮೇಲಿನ ಕಾರ್ಡ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ. ಹೊಸದು ಬರುತ್ತದೆ.",
         "usual": "(ಎಂದಿನದು)",
@@ -326,16 +331,17 @@ T: dict[str, dict[str, str]] = {
         "add_refused_cap_day": "ಅದನ್ನು ಸೇರಿಸಿದರೆ ಇಂದಿನ {cap} ಮಿತಿ ಮೀರುತ್ತದೆ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         "add_refused_other": "ಅದನ್ನು ಸೇರಿಸಲು ಆಗಲಿಲ್ಲ. ಮೇಲಿನ ನಿಮ್ಮ ಆರ್ಡರ್ ಹಾಗೇ ಇದೆ.",
         # TODO(Farzin): total_parent lost its ceiling sentence (UX-A, 2 Dec).
-        "total_parent": "ಒಟ್ಟು: {total}.",
+        "total_parent": "ಒಟ್ಟು: {total}",
         "dup_parent": "ಎಚ್ಚರಿಕೆ: ಇದೇ ಆರ್ಡರ್ ಇತ್ತೀಚೆಗೆ ಮಾಡಲಾಗಿದೆ. ಮತ್ತೆ ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {confirm} ಒತ್ತಿ. "
         "ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
         # TODO(Farzin): UX-C put {approver} / {label} in readback_close, sent_head,
         # held_review, waiting, rejected_parent, stopped_kid(_dnp), review_parent,
         # review_dnp_parent, review_stop_parent, and the words approver_word, asker_word.
-        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ {approver} ಅವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ. "
+        "readback_close": "ಸರಿಯಿದ್ದರೆ {confirm} ಒತ್ತಿ. ನಂತರ {approver} ಅವರ ಒಪ್ಪಿಗೆ ಕೇಳಲಾಗುತ್ತದೆ.\n"
         "ಇನ್ನೂ ಸೇರಿಸಲು {add} ಒತ್ತಿ. ಬೇಡವಾದರೆ {stop} ಒತ್ತಿ.",
-        "sent_head": "ಒಪ್ಪಿಗೆಗಾಗಿ {approver} ಅವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
-        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ. ಬದಲಿಸಲು {change} ಒತ್ತಿ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
+        "sent_head": "📨 ಒಪ್ಪಿಗೆಗಾಗಿ {approver} ಅವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ:",
+        "sent_close": "ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನೂ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ.\nಬದಲಿಸಲು {change}, ತುರ್ತು ಇದ್ದರೆ "
+        "{urgent}, ಅಥವಾ ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held_review": "ನಿಮ್ಮ ಆರ್ಡರ್ ಇಟ್ಟುಕೊಂಡಿದ್ದೇನೆ. {approver} ಅವರು ಮೊದಲು ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ "
         "ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸಬೇಕು. ನಂತರ ಇದನ್ನು ದೃಢಪಡಿಸಲು ಕಳುಹಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
         "held": "ನಿಮ್ಮ ಆರ್ಡರ್ ಸಾಲಿನಲ್ಲಿದೆ. ನಿಮ್ಮ ಸರದಿ ಬಂದಾಗ ತಿಳಿಸುತ್ತೇನೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
@@ -352,23 +358,23 @@ T: dict[str, dict[str, str]] = {
         "replace": "{label} ಅವರು ಆರ್ಡರ್ ಮಾಡಲು ಬಯಸಿದ್ದಾರೆ, ಆದರೆ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಈಗಾಗಲೇ "
         "{items} ಇವೆ. ಅದನ್ನು ಅವರ ಆರ್ಡರ್‌ನಿಂದ ಬದಲಾಯಿಸಬೇಕೇ? {replace} ಒತ್ತಿದರೆ ನಿಮ್ಮ ಕಾರ್ಟ್ "
         "ಮೊದಲು ಖಾಲಿಯಾಗುತ್ತದೆ. ಹಾಗೆಯೇ ಇರಿಸಲು {not_now} ಒತ್ತಿ.",
-        "card_head": "{label} ಅವರಿಂದ ಆರ್ಡರ್:",
-        "card_head_reminder": "ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head": "🛒 {label} ಅವರಿಂದ ಆರ್ಡರ್:",
+        "card_head_reminder": "⏰ ನೆನಪಿಡಿ: {label} ಅವರಿಂದ ಆರ್ಡರ್:",
         "card_head_urgent": "⚡ ತುರ್ತು: {label} ಅವರಿಗೆ ಈ ಆರ್ಡರ್ ಬೇಗ ಬೇಕು:",
         "urgent_sent": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ. ಅವರು ಒಪ್ಪುವವರೆಗೆ ಏನನ್ನೂ "
         "ಖರೀದಿಸುವುದಿಲ್ಲ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
         "urgent_again": "ಇದು ತುರ್ತು ಎಂದು {approver} ಅವರಿಗೆ ಈಗಾಗಲೇ ಗೊತ್ತಿದೆ. ಕಾಯಲು ಆಗದಿದ್ದರೆ ಅವರಿಗೆ ಕರೆ ಮಾಡಿ.",
-        "urgent_none": "ಒಪ್ಪಿಗೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ಆರ್ಡರ್ ಇಲ್ಲ. ಮೊದಲು ಬೇಕಾದ್ದನ್ನು ಹೇಳಿ, ನಂತರ Confirm ಒತ್ತಿ.",
+        "urgent_none": "ಒಪ್ಪಿಗೆಗಾಗಿ ಕಾಯುತ್ತಿರುವ ಆರ್ಡರ್ ಇಲ್ಲ. ಮೊದಲು ಬೇಕಾದ್ದನ್ನು ಹೇಳಿ, ನಂತರ ✅ ಸರಿ, ಮುಂದುವರಿಸಿ ಒತ್ತಿ.",
         "still_waiting": "ಇನ್ನೂ {approver} ಅವರಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ. ರದ್ದುಮಾಡಲು {stop} ಒತ್ತಿ.",
-        "total_kid": "ಒಟ್ಟು: {total}. ಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
+        "total_kid": "ಒಟ್ಟು: {total}\nಒಪ್ಪಿದರೆ, ಶುಲ್ಕ ಬದಲಾದರೆ {max} ವರೆಗೆ ಆಗಬಹುದು.",
         "dup_kid": "ಎಚ್ಚರಿಕೆ: ಇದು ಇತ್ತೀಚಿನ ಆರ್ಡರ್‌ನಂತೆಯೇ ಇದೆ. ಎರಡು ಬೇಕಿದ್ದರೆ ಮಾತ್ರ {approve} ಒತ್ತಿ. "
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
-        "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ. "
+        "card_close": "{approve} ಒತ್ತಿದರೆ ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆಗುತ್ತದೆ. ನಂತರ UPI ಮೂಲಕ ಪಾವತಿಸಿ.\n"
         "ರದ್ದುಮಾಡಲು {reject} ಒತ್ತಿ.",
-        "card_close_store": "{approve}: ಈಗ ಆರ್ಡರ್, ನಂತರ UPI ಪಾವತಿ. {open}: ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಿಸಿ. "
+        "card_close_store": "{approve}: ಈಗ ಆರ್ಡರ್, ನಂತರ UPI ಪಾವತಿ.\n{open}: ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಿಸಿ.\n"
         "{reject}: ರದ್ದು.",
-        "handoff_ready": "ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಸಿದ್ಧವಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಮತ್ತು ಪಾವತಿಸಲು ಅಂಗಡಿ ಆ್ಯಪ್ ತೆರೆಯಿರಿ:",
-        "handoff_differs": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಸರಿಯಾಗಿ ಇಲ್ಲ: {why}. ಇದು ಇನ್ನೂ "
+        "handoff_ready": "🛒 ಈ ಆರ್ಡರ್ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್‌ನಲ್ಲಿ ಸಿದ್ಧವಾಗಿದೆ. ಬದಲಾಯಿಸಲು ಮತ್ತು ಪಾವತಿಸಲು ಅಂಗಡಿ ಆ್ಯಪ್ ತೆರೆಯಿರಿ:",
+        "handoff_differs": "⚠ ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಸರಿಯಾಗಿ ಇಲ್ಲ: {why}. ಇದು ಇನ್ನೂ "
         "ಸಿದ್ಧವಾಗಿಲ್ಲ. ಪಾವತಿಸುವ ಮೊದಲು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೋಡಿ:",
         "handoff_not_ordr": "ಈ ಆರ್ಡರ್ ಅನ್ನು Ordr ಮಾಡುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ನೀವೇ ಪಾವತಿಸಿ.",
         "handoff_warn": "ನಿಮ್ಮ ಅಂಗಡಿ ಕಾರ್ಟ್ ನಿಮ್ಮ ಮನೆಯವರು ಒಪ್ಪಿದ ಪಟ್ಟಿಯಂತೆ ಇಲ್ಲ. {fill} ಒತ್ತಿದರೆ ಇಡೀ "
@@ -383,7 +389,7 @@ T: dict[str, dict[str, str]] = {
         "stopped_parent_dnp": "ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಪಾವತಿಸಬೇಡಿ ಎಂದು ನಿಮ್ಮ ಮನೆಯವರಿಗೆ ಹೇಳಲಾಗಿದೆ.",
         "stopped_kid": "{label} ಅವರು ಈ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "stopped_kid_dnp": "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಆದ ನಂತರ {label} ಅವರು ಅದನ್ನು ನಿಲ್ಲಿಸಿದ್ದಾರೆ. ಪಾವತಿಸಬೇಡಿ.",
-        "blocked_head": "ಆರ್ಡರ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ.",
+        "blocked_head": "⛔ ಆರ್ಡರ್ ತಡೆಹಿಡಿಯಲಾಗಿದೆ",
         "blocked_now": "ಅಂಗಡಿಯಲ್ಲಿ ಈಗಿನ ಒಟ್ಟು: {total}.",
         "blocked_approved": "ಒಪ್ಪಿದ ಗರಿಷ್ಠ ಮೊತ್ತ: {max}.",
         "blocked_gone": "ಸ್ಟಾಕ್‌ನಲ್ಲಿ ಇಲ್ಲ: {items}.",
@@ -392,34 +398,34 @@ T: dict[str, dict[str, str]] = {
         "expired_parent": "ಈ ಆರ್ಡರ್‌ನ ಸಮಯ ಮುಗಿದಿದೆ, ಆದ್ದರಿಂದ ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ. ಇನ್ನೂ ಬೇಕಿದ್ದರೆ ಮತ್ತೆ ಕೇಳಿ.",
         "expired_kid": "ಈ ಆರ್ಡರ್‌ನ ಸಮಯ ಮುಗಿದಿದೆ ಅಥವಾ ಮರುಹೊಂದಿಸಲಾಗಿದೆ, ಆದ್ದರಿಂದ ಇನ್ನು ಒಪ್ಪಲು ಸಾಧ್ಯವಿಲ್ಲ. "
         "ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
-        "pay_head": "ನಿಮ್ಮ ಆರ್ಡರ್ ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿದೆ. ಪೂರ್ಣಗೊಳಿಸಲು ಪಾವತಿಸಿ.",
+        "pay_head": "💳 ನಿಮ್ಮ ಆರ್ಡರ್ ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿದೆ. ಪೂರ್ಣಗೊಳಿಸಲು ಪಾವತಿಸಿ.",
         "pay_total": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
         "pay_changed": "ಪಾವತಿಸಬೇಕಾದ ಮೊತ್ತ: {total}, ಮೊದಲು {was}. ನೀವು ಒಪ್ಪಿದ ಗರಿಷ್ಠ: {max}.",
         "pay_sim": "ಇದು ಅನುಕರಣೆ (simulated) UPI ಪಾವತಿ. ನಿಜವಾದ ಹಣ ಹೋಗುವುದಿಲ್ಲ.",
-        "pay_close": "{pay} ಒತ್ತಿ UPI ಪಿನ್ ಹಾಕಿ. ಪಾವತಿಸಬಾರದೆಂದರೆ {dont} ಒತ್ತಿ.",
+        "pay_close": "{pay} ಒತ್ತಿ UPI ಪಿನ್ ಹಾಕಿ.\nಪಾವತಿಸಬಾರದೆಂದರೆ {dont} ಒತ್ತಿ.",
         # TODO(Farzin): check the payment page strings: pay_page, pay_button,
         # receipt_total_page.
         "pay_page": "ಪರೀಕ್ಷಾ ಪಾವತಿ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ. ಇಲ್ಲಿ ಪಾವತಿಸಿ: {url}",
         "pay_button": "💳 {amount} ಪಾವತಿಸಿ",
-        "receipt_head": "ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
+        "receipt_head": "✅ ಪಾವತಿ ಆಗಿದೆ. ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ.",
         "receipt_total": "ಪಾವತಿಸಿದ್ದು: {total} (ಅನುಕರಣೆ UPI).",
         "receipt_total_page": "ಪಾವತಿಸಿದ್ದು: {total} (ಅಂಗಡಿಯ ಪಾವತಿ ಪುಟ, ನಿಜವಾದ ಹಣ ಇಲ್ಲ).",
         "unpaid": "ಆರ್ಡರ್‌ಗೆ ಪಾವತಿ ಆಗಿಲ್ಲ, ಮತ್ತು ಅಂಗಡಿ ಅದನ್ನು ಮುಚ್ಚಿದೆ. ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ (ಅನುಕರಣೆ UPI).",
-        "review_parent": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
+        "review_parent": "⚠ ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು ನನಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಪರಿಶೀಲಿಸಲು "
         "{approver} ಅವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
-        "review_kid": "ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
+        "review_kid": "⚠ ಈ ಆರ್ಡರ್‌ಗೆ ಏನಾಯಿತು ಎಂದು Ordr ಗೆ ಖಚಿತವಿಲ್ಲ. ಅದು ಅಂಗಡಿಯಲ್ಲಿ ಆಗಿರಬಹುದು. ಅಂಗಡಿ "
         "ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "review_no_id": "ಆರ್ಡರ್ ಐಡಿ ತಿಳಿದಿಲ್ಲ.",
-        "review_dnp_parent": "{approver} ಅವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
+        "review_dnp_parent": "⚠ {approver} ಅವರು ಪಾವತಿಸಬಾರದೆಂದು ಆರಿಸಿದರು, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. "
         "ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು {approver} ಅವರಿಗೆ "
         "ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
-        "review_dnp_kid": "ನೀವು {dont} ಒತ್ತಿದಿರಿ, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ "
+        "review_dnp_kid": "⚠ ನೀವು {dont} ಒತ್ತಿದಿರಿ, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ ಆರ್ಡರ್ ಇನ್ನೂ "
         "ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ "
         "ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
-        "review_stop_parent": "ನೀವು ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದಿರಿ, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
+        "review_stop_parent": "⚠ ನೀವು ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದಿರಿ, ಆದ್ದರಿಂದ ಯಾವುದೇ ಪಾವತಿ ಆಗಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
         "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ ಎಂದು ತೋರಿಸಬಹುದು. ಪರಿಶೀಲಿಸಲು {approver} ಅವರಿಗೆ ಹೇಳಿದ್ದೇನೆ. ಬೇಕಾದ್ದನ್ನು "
         "ಈಗಲೂ ಹೇಳಬಹುದು: ಅವರು ಪರಿಶೀಲಿಸುವವರೆಗೆ ಇಟ್ಟುಕೊಳ್ಳುತ್ತೇನೆ.",
-        "review_stop_kid": "ಪಾವತಿಗೆ ಮೊದಲೇ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
+        "review_stop_kid": "⚠ ಪಾವತಿಗೆ ಮೊದಲೇ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಲಾಯಿತು, ಆದ್ದರಿಂದ Ordr ಪಾವತಿಸಿಲ್ಲ. ಅಂಗಡಿಯಲ್ಲಿ "
         "ಅದು ಇನ್ನೂ ಪಾವತಿಗಾಗಿ ಕಾಯುತ್ತಿದೆ, ಮತ್ತು Ordr ಅದನ್ನು ರದ್ದು ಮಾಡಲು ಆಗುವುದಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ "
         "ನೋಡಿ ಅಥವಾ ಗ್ರಾಹಕ ಸೇವೆಯನ್ನು ಕೇಳಿ. {reviewed} ಒತ್ತುವವರೆಗೆ ಹೊಸ ಆರ್ಡರ್‌ಗಳು ಕಾಯುತ್ತವೆ.",
         "lang_set": "ಭಾಷೆ ಕನ್ನಡಕ್ಕೆ ಬದಲಾಗಿದೆ. (ಬದಲಾಯಿಸಲು ಭಾಷೆ ಎಂದು ಕಳುಹಿಸಿ.)",
@@ -450,7 +456,7 @@ T: dict[str, dict[str, str]] = {
         "ಅವರ ಸಂಪರ್ಕವನ್ನು ಮತ್ತೆ ಹಂಚಿಕೊಳ್ಳಿ.",
         "invited": "{label} ಅವರನ್ನು ಆಹ್ವಾನಿಸಲಾಗಿದೆ. ಈ Ordr ಚಾಟ್ ಅನ್ನು {label} ಅವರಿಗೆ ಹಂಚಿಕೊಂಡು, "
         "24 ಗಂಟೆಯೊಳಗೆ hi ಕಳುಹಿಸಲು ಹೇಳಿ. ಆಗ ಅವರಿಗೆ Join ಬಟನ್ ಬರುತ್ತದೆ. ಅವರು ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
-        "joined": "{label} ಅವರು Ordr ಗೆ ಸೇರಿದ್ದಾರೆ. ಅವರು ದಿನಸಿ ಕೇಳಿದಾಗ, ಆರ್ಡರ್ ಅಥವಾ ಪಾವತಿ "
+        "joined": "✅ {label} ಅವರು Ordr ಗೆ ಸೇರಿದ್ದಾರೆ. ಅವರು ದಿನಸಿ ಕೇಳಿದಾಗ, ಆರ್ಡರ್ ಅಥವಾ ಪಾವತಿ "
         "ಆಗುವ ಮೊದಲು ನಿಮಗೆ ಇಲ್ಲಿ ಒಪ್ಪಿಗೆ ಕಾರ್ಡ್ ಬರುತ್ತದೆ.",
         "declined": "{label} ಅವರು ಬೇಡ ಎಂದರು, ಆದ್ದರಿಂದ ಸೇರಿಸಿಲ್ಲ. ಮತ್ತೆ ಆಹ್ವಾನಿಸಲು ಯಾವಾಗ ಬೇಕಾದರೂ add ಕಳುಹಿಸಿ.",
         "invite_expired": "{label} ಅವರಿಗೆ ಕಳುಹಿಸಿದ ಆಹ್ವಾನವನ್ನು 24 ಗಂಟೆಯಲ್ಲಿ ಒಪ್ಪಲಿಲ್ಲ, ಆದ್ದರಿಂದ ಅದು "
@@ -461,6 +467,7 @@ T: dict[str, dict[str, str]] = {
         "{forget} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {keep} ಒತ್ತಿ.",
         "forget_none": "Ordr ನಿಮಗಾಗಿ ಏನನ್ನೂ ನೆನಪಿಟ್ಟುಕೊಂಡಿಲ್ಲ.",
         "choice_tap": "ಒಂದನ್ನು ಒತ್ತಿ. ಯಾವುದೂ ಸರಿ ಇಲ್ಲದಿದ್ದರೆ, {again} ಒತ್ತಿ.",
+        "choice_tap_more": "ಒಂದನ್ನು ಒತ್ತಿ, ಇನ್ನಷ್ಟು ಆಯ್ಕೆಗಳಿಗೆ {more} ಒತ್ತಿ, ಅಥವಾ {again} ಒತ್ತಿ.",
         "choice_expired": "ಈ ಆಯ್ಕೆಗಳು ಹಳೆಯದಾಗಿವೆ. ದಯವಿಟ್ಟು ವಸ್ತುವನ್ನು ಮತ್ತೆ ಹೇಳಿ.",
         "forgotten": "ಆಯಿತು. ನಿಮ್ಮ ಎಂದಿನ ವಸ್ತುಗಳನ್ನು Ordr ಮರೆತಿದೆ. ಮುಂದಿನ ಸಲ ಮತ್ತೆ ಕೇಳುತ್ತದೆ.",
         "kept": "ಹಾಗೆಯೇ ಇದೆ. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
@@ -483,7 +490,7 @@ T: dict[str, dict[str, str]] = {
         "agent_connected": "{label} ಅವರು Ordr ಗೆ AI ಸಹಾಯಕವನ್ನು ಸಂಪರ್ಕಿಸಿದ್ದಾರೆ. ಅದು {label} ಅವರು "
         "ಒಪ್ಪಲು ಪಟ್ಟಿ ಮಾಡಬಹುದು. ಅದು ಖರೀದಿಸಲು ಆಗುವುದಿಲ್ಲ: ನೀವೇ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತೀರಿ.",
         "agent_disconnected": "{label} ಅವರು ತಮ್ಮ AI ಸಹಾಯಕದ ಸಂಪರ್ಕ ತೆಗೆದಿದ್ದಾರೆ.",
-        "readback_head_agent": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ. ಪರಿಶೀಲಿಸಿ:",
+        "readback_head_agent": "🤖 ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ. ಪರಿಶೀಲಿಸಿ:",
         "agent_key": "ನಿಮ್ಮ AI ಕೀ. ಇದನ್ನು ಈ ಒಂದು ಸಲ ಮಾತ್ರ ತೋರಿಸಲಾಗುತ್ತದೆ. ಯಾರೊಂದಿಗೂ ಹಂಚಿಕೊಳ್ಳಬೇಡಿ. "
         "Ordr ಇದನ್ನು ಎಂದಿಗೂ ಕೇಳುವುದಿಲ್ಲ.",
         "agent_key_url": "Ordr ನ AI ವಿಳಾಸ: {url}",
@@ -492,6 +499,9 @@ T: dict[str, dict[str, str]] = {
         "join_invite": "{approver} ಅವರು ನಿಮ್ಮನ್ನು {label} ಎಂದು Ordr ಗೆ ಸೇರಿಸಿದ್ದಾರೆ. ನೀವು ಇಲ್ಲಿ "
         "ಧ್ವನಿ ಸಂದೇಶ ಅಥವಾ ಬರಹದಲ್ಲಿ ದಿನಸಿ ಕೇಳಬಹುದು. ಆರ್ಡರ್ ಆಗುವ ಮೊದಲು {approver} ಅವರೇ ಒಪ್ಪಿ "
         "ಪಾವತಿಸುತ್ತಾರೆ. ಸೇರಲು Join ಒತ್ತಿ, ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
+        "join_invite_kid": "{approver} ಅವರು ನಿಮ್ಮನ್ನು ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರಾಗಿ ({label}) Ordr ಗೆ "
+        "ಸೇರಿಸಲು ಬಯಸಿದ್ದಾರೆ. {approver} ಉತ್ತರಿಸದಿದ್ದಾಗ, ಮನೆಯವರು ಆರ್ಡರ್ ಅನ್ನು ಒಪ್ಪಿ ಪಾವತಿಸಲು "
+        "ನಿಮಗೆ ಕಳುಹಿಸಬಹುದು. ಸೇರಲು Join ಒತ್ತಿ, ಬೇಡವಾದರೆ No ಒತ್ತಿ.",
     },
 }
 
@@ -520,7 +530,7 @@ T["en"].update(
         ),
         "track_detail": "Store update: {detail}",
         # Daily nudge (PRD v1.5 s. 9E / 11A).
-        "nudge_ask": "Need {items} today? Tap {yes} to build your order, or {no}.",
+        "nudge_ask": "Need {items} today? Tap {yes} to build your order, {add} to add more, or {no}.",
         "nudge_no": "Okay, nothing ordered today.",
         "nudge_unavailable": (
             "I could not build your usual order right now. Tell me what you need today."
@@ -541,7 +551,7 @@ T["en"].update(
             "No approver has answered yet. Because your order ({total}) is under the "
             "emergency cash limit ({cap}), you can tap {cod} to pay cash at the door, or {stop}."
         ),
-        "receipt_cod_head": "Order confirmed (Cash on Delivery). Pay cash at the door.",
+        "receipt_cod_head": "✅ Order confirmed (Cash on Delivery). Pay cash at the door.",
         "receipt_cod_total": "Cash to pay at delivery: {total}.",
         "approver_cod_alert": (
             "Alert: {label} placed an emergency Cash on Delivery order ({order_id}) for {total} "
@@ -587,7 +597,7 @@ T["kn"].update(
         ),
         "track_detail": "ಅಂಗಡಿ ಮಾಹಿತಿ: {detail}",
         # TODO(Farzin): check daily nudge Kannada strings (PRD v1.5 s. 9E).
-        "nudge_ask": "ಇಂದು {items} ಬೇಕೇ? ಆರ್ಡರ್ ಮಾಡಲು {yes} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {no} ಒತ್ತಿ.",
+        "nudge_ask": "ಇಂದು {items} ಬೇಕೇ? ಆರ್ಡರ್ ಮಾಡಲು {yes}, ಇನ್ನಷ್ಟು ಸೇರಿಸಲು {add}, ಅಥವಾ {no} ಒತ್ತಿ.",
         "nudge_no": "ಸರಿ, ಇಂದು ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "nudge_unavailable": "ಈಗ ನಿಮ್ಮ ಎಂದಿನ ಆರ್ಡರ್ ಮಾಡಲು ಆಗಲಿಲ್ಲ. ಇಂದು ನಿಮಗೆ ಏನು ಬೇಕು ಎಂದು ಹೇಳಿ.",
         "nudge_and": "{a} ಮತ್ತು {b}",
@@ -605,7 +615,7 @@ T["kn"].update(
             "ಇನ್ನೂ ಯಾರೂ ಒಪ್ಪಿಗೆ ನೀಡಿಲ್ಲ. ನಿಮ್ಮ ಆರ್ಡರ್ ({total}) ತುರ್ತು ನಗದು ಮಿತಿ ({cap}) ಒಳಗಿದೆ. "
             "ಮನೆಬಾಗಿಲಲ್ಲಿ ನಗದು ನೀಡಲು {cod} ಒತ್ತಿ, ಅಥವಾ {stop} ಒತ್ತಿ."
         ),
-        "receipt_cod_head": "ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ (ನಗದು ಪಾವತಿ). ಮನೆಬಾಗಿಲಲ್ಲಿ ನಗದು ನೀಡಿ.",
+        "receipt_cod_head": "✅ ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ (ನಗದು ಪಾವತಿ). ಮನೆಬಾಗಿಲಲ್ಲಿ ನಗದು ನೀಡಿ.",
         "receipt_cod_total": "ಡೆಲಿವರಿಯಲ್ಲಿ ನೀಡಬೇಕಾದ ನಗದು: {total}.",
         "approver_cod_alert": (
             "ಎಚ್ಚರಿಕೆ: ಯಾರೂ ಉತ್ತರಿಸದ ಕಾರಣ {label} ತುರ್ತು ನಗದು ಆರ್ಡರ್ ({order_id}, {total}) ಮಾಡಿದ್ದಾರೆ. "
@@ -678,19 +688,21 @@ T["en"].update(
         "state_stopped": "You stopped your last order. Nothing was ordered.",
         "state_review": "{approver} is checking your last order in the store app.",
         "state_handed": "{approver} took over your last order in the store app.",
-        "settings_head": "Your settings",
-        "settings_name": "Name: {label} ({role})",
+        "settings_head": "⚙️ Your settings",
+        "settings_name": "• Name: {label} ({role})",
         "role_parent": "orders",
         "role_kid": "approves and pays",
-        "settings_lang": "Language: {language}",
-        "settings_voice": "Voice notes: {voice}",
+        "settings_lang": "• Language: {language}",
+        "settings_voice": "• Voice notes: {voice}",
         "voice_on_word": "on",
         "voice_off_word": "off",
-        "settings_approver": "Approver: {approver}",
-        "settings_address": "Delivery address (saved in the store account): {address}",
-        "settings_caps": "Limit per order: {order_cap}. Left this month: {month_left}.",
-        "settings_change": "Send language or voice to change those. The address is changed by "
-        "{approver} in the store app.",
+        "settings_approver": "• Approver: {approver}",
+        "settings_address": "• Address: {address}",
+        "settings_caps": "• Limit per order: {order_cap}\n• Left this month: {month_left}",
+        "settings_change": "Send language, voice or help to change settings. The delivery address "
+        "is managed by {approver} in the store app.",
+        "settings_change_kid": "Send language, voice, limits or help to change settings. Change "
+        "the delivery address in the store app.",
     }
 )
 # TODO(Farzin): check every Kannada string below.
@@ -707,19 +719,21 @@ T["kn"].update(
         "state_stopped": "ನೀವು ಹಿಂದಿನ ಆರ್ಡರ್ ನಿಲ್ಲಿಸಿದ್ದೀರಿ. ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
         "state_review": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಪರಿಶೀಲಿಸುತ್ತಿದ್ದಾರೆ.",
         "state_handed": "{approver} ನಿಮ್ಮ ಹಿಂದಿನ ಆರ್ಡರ್ ಅನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ತಾವೇ ನೋಡಿಕೊಳ್ಳುತ್ತಿದ್ದಾರೆ.",
-        "settings_head": "ನಿಮ್ಮ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
-        "settings_name": "ಹೆಸರು: {label} ({role})",
+        "settings_head": "⚙️ ನಿಮ್ಮ ಸೆಟ್ಟಿಂಗ್‌ಗಳು",
+        "settings_name": "• ಹೆಸರು: {label} ({role})",
         "role_parent": "ಆರ್ಡರ್ ಮಾಡುತ್ತಾರೆ",
         "role_kid": "ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ",
-        "settings_lang": "ಭಾಷೆ: {language}",
-        "settings_voice": "ಧ್ವನಿ ಸಂದೇಶ: {voice}",
+        "settings_lang": "• ಭಾಷೆ: {language}",
+        "settings_voice": "• ಧ್ವನಿ ಸಂದೇಶ: {voice}",
         "voice_on_word": "ಆನ್",
         "voice_off_word": "ಆಫ್",
-        "settings_approver": "ಒಪ್ಪುವವರು: {approver}",
-        "settings_address": "ವಿತರಣಾ ವಿಳಾಸ (ಅಂಗಡಿ ಖಾತೆಯಲ್ಲಿ ಉಳಿಸಿದ್ದು): {address}",
-        "settings_caps": "ಒಂದು ಆರ್ಡರ್ ಮಿತಿ: {order_cap}. ಈ ತಿಂಗಳು ಉಳಿದಿದೆ: {month_left}.",
-        "settings_change": "ಬದಲಾಯಿಸಲು ಭಾಷೆ ಅಥವಾ ಧ್ವನಿ ಎಂದು ಕಳುಹಿಸಿ. ವಿಳಾಸವನ್ನು {approver} ಅವರು "
-        "ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಾಯಿಸುತ್ತಾರೆ.",
+        "settings_approver": "• ಒಪ್ಪುವವರು: {approver}",
+        "settings_address": "• ವಿಳಾಸ: {address}",
+        "settings_caps": "• ಒಂದು ಆರ್ಡರ್ ಮಿತಿ: {order_cap}\n• ಈ ತಿಂಗಳು ಉಳಿದಿದೆ: {month_left}",
+        "settings_change": "ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ, ಧ್ವನಿ ಅಥವಾ ಸಹಾಯ ಕಳುಹಿಸಿ. ವಿತರಣಾ ವಿಳಾಸವನ್ನು "
+        "{approver} ಅವರು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಾಯಿಸುತ್ತಾರೆ.",
+        "settings_change_kid": "ಸೆಟ್ಟಿಂಗ್ ಬದಲಾಯಿಸಲು ಭಾಷೆ, ಧ್ವನಿ, ಮಿತಿ ಅಥವಾ ಸಹಾಯ ಕಳುಹಿಸಿ. "
+        "ವಿತರಣಾ ವಿಳಾಸವನ್ನು ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ ಬದಲಾಯಿಸಿ.",
     }
 )
 
@@ -727,7 +741,7 @@ T["kn"].update(
 # the reason is a fixed code, and "{label} said" is the asker's own voice note, filtered.
 T["en"].update(
     {
-        "arrival_ask": "Your order has arrived. Items: {items}.\nDid everything arrive?",
+        "arrival_ask": "📦 Your order has arrived. Items: {items}.\nDid everything arrive?",
         "arrival_ok": "✅ {label} says everything arrived.",
         "arrival_thanks": "Thank you. I told {approver}.",
         "problem_which": "Which item has a problem?",
@@ -751,24 +765,27 @@ T["en"].update(
         "report_store": "🛒 Report to store",
         "reviewed_ok": "Thank you for checking. Orders work again: any order that was "
         "waiting is being prepared now.",
-        "limits_head": "Your limits for this family:",
-        "limits_new_head": "New limits:",
-        "limits_order": "Per order: up to {amount}",
-        "limits_month": "Per month: up to {amount}",
-        "limits_day": "Per day: up to {amount}",
-        "limits_day_off": "Per day: no limit",
-        "limits_reminder": "Reminder to you: after {n} min",
+        "limits_head": "💰 Your limits",
+        "limits_new_head": "💰 New limits",
+        "limits_order": "• Per order: up to {amount}",
+        "limits_month": "• Per month: up to {amount}",
+        "limits_day": "• Per day: up to {amount}",
+        "limits_day_off": "• Per day: no limit",
+        "limits_reminder": "• Reminder: after {n} min",
         "limits_bad_reminder_range": "The reminder can be 5 to 30 minutes. Nothing changed.",
-        "limits_cod_on": "Emergency cash on delivery: on, up to {amount}, once a day, only after "
-        "Urgent and when no approver answers",
-        "limits_cod_off": "Emergency cash on delivery: off",
-        "limits_backup_yes": "Backup approver: added",
-        "limits_backup_no": 'Backup approver: none. Send "add backup" to add one',
-        "limits_how": 'To change one, send for example "order cap 2000", "month cap 8000", '
-        '"day cap 1000", "day off", "cash cap 300", "cash off" or "reminder 15". Nothing '
-        "changes until you tap Save.",
+        "limits_cod_on": "• Emergency cash: up to {amount} (once/day, after Urgent)",
+        "limits_cod_off": "• Emergency cash: off",
+        "limits_backup_yes": "• Backup approver: added",
+        "limits_backup_no": '• Backup approver: none (send "add backup")',
+        "limits_how": "To change a limit, send:\n"
+        "• order cap 2000\n"
+        "• day cap 1000 (or day off)\n"
+        "• month cap 8000\n"
+        "• cash cap 300 (or cash off)\n"
+        "• reminder 15\n\n"
+        "Nothing changes until you tap ✅ Save.",
         "limits_confirm": "Tap {save} to use these, or {cancel} to keep the old ones.",
-        "limits_saved_head": "Saved. Your limits now:",
+        "limits_saved_head": "✅ Saved. Your limits now:",
         "limits_kept": "Nothing changed. Your limits are as before.",
         "limits_bad_range": "That amount is outside what Ordr allows: {low} to {high}. Nothing "
         "changed.",
@@ -779,8 +796,9 @@ T["en"].update(
         "backup_ask_contact": "Share the backup approver's contact here. They get a Join button. "
         "If you do not answer an order, the asker can send it to them.",
         "backup_full": 'This family already has two approvers. Send "remove" first to change one.',
-        "backup_invited": "I have invited {label} as the backup approver. They join by tapping "
-        "Join. They approve and pay from their own store account.",
+        "backup_invited": "I have invited {label} as the backup approver. Share this Ordr chat "
+        "with {label} and ask them to send hi within 24 hours to get the Join button. They "
+        "approve and pay from their own store account.",
         "edit_how": "To change {label}'s order, tap {open} on the card above and edit "
         "the cart in the store app, then pay there. Or tap {reject} and ask {label} to tap "
         "{change}. Ordr never changes an order from typed words.",
@@ -801,7 +819,7 @@ T["en"].update(
 # TODO(Farzin): check every Kannada after-delivery string below, and the four button labels.
 T["kn"].update(
     {
-        "arrival_ask": "ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ. ವಸ್ತುಗಳು: {items}.\nಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತೇ?",
+        "arrival_ask": "📦 ನಿಮ್ಮ ಆರ್ಡರ್ ತಲುಪಿದೆ. ವಸ್ತುಗಳು: {items}.\nಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತೇ?",
         "arrival_ok": "✅ ಎಲ್ಲವೂ ಸರಿಯಾಗಿ ಬಂತು ಎಂದು {label} ಹೇಳಿದ್ದಾರೆ.",
         "arrival_thanks": "ಧನ್ಯವಾದ. {approver} ಅವರಿಗೆ ತಿಳಿಸಿದ್ದೇನೆ.",
         "problem_which": "ಯಾವ ವಸ್ತುವಿನಲ್ಲಿ ಸಮಸ್ಯೆ ಇದೆ?",
@@ -823,25 +841,28 @@ T["kn"].update(
         "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
         "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
         "reviewed_ok": "ಪರಿಶೀಲಿಸಿದ್ದಕ್ಕೆ ಧನ್ಯವಾದ. ಆರ್ಡರ್‌ಗಳು ಮತ್ತೆ ನಡೆಯುತ್ತವೆ: ಕಾಯುತ್ತಿದ್ದ ಆರ್ಡರ್ ಈಗ ಸಿದ್ಧವಾಗುತ್ತಿದೆ.",
-        "limits_head": "ಈ ಕುಟುಂಬಕ್ಕೆ ನಿಮ್ಮ ಮಿತಿಗಳು:",
-        "limits_new_head": "ಹೊಸ ಮಿತಿಗಳು:",
-        "limits_order": "ಪ್ರತಿ ಆರ್ಡರ್: {amount} ವರೆಗೆ",
-        "limits_month": "ಪ್ರತಿ ತಿಂಗಳು: {amount} ವರೆಗೆ",
+        "limits_head": "💰 ನಿಮ್ಮ ಮಿತಿಗಳು",
+        "limits_new_head": "💰 ಹೊಸ ಮಿತಿಗಳು",
+        "limits_order": "• ಪ್ರತಿ ಆರ್ಡರ್: {amount} ವರೆಗೆ",
+        "limits_month": "• ಪ್ರತಿ ತಿಂಗಳು: {amount} ವರೆಗೆ",
         # TODO(Farzin): check these four
-        "limits_day": "ಪ್ರತಿ ದಿನ: {amount} ವರೆಗೆ",
-        "limits_day_off": "ಪ್ರತಿ ದಿನ: ಮಿತಿ ಇಲ್ಲ",
-        "limits_reminder": "ನಿಮಗೆ ನೆನಪು: {n} ನಿಮಿಷದ ನಂತರ",
+        "limits_day": "• ಪ್ರತಿ ದಿನ: {amount} ವರೆಗೆ",
+        "limits_day_off": "• ಪ್ರತಿ ದಿನ: ಮಿತಿ ಇಲ್ಲ",
+        "limits_reminder": "• ನೆನಪು: {n} ನಿಮಿಷದ ನಂತರ",
         "limits_bad_reminder_range": "ನೆನಪು 5 ರಿಂದ 30 ನಿಮಿಷ ಇರಬಹುದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
-        "limits_cod_on": "ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ: ಆನ್, {amount} ವರೆಗೆ, ದಿನಕ್ಕೆ ಒಮ್ಮೆ, ತುರ್ತು "
-        "ಒತ್ತಿದ ನಂತರ ಯಾರೂ ಒಪ್ಪದಿದ್ದಾಗ ಮಾತ್ರ",
-        "limits_cod_off": "ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ: ಆಫ್",
-        "limits_backup_yes": "ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇದ್ದಾರೆ",
-        "limits_backup_no": 'ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇಲ್ಲ. ಸೇರಿಸಲು "add backup" ಕಳುಹಿಸಿ',
-        "limits_how": 'ಬದಲಿಸಲು ಉದಾಹರಣೆಗೆ "order cap 2000", "month cap 8000", "cash cap 300" '
-        '"day cap 1000", "day off", "cash off" ಅಥವಾ "reminder 15" ಕಳುಹಿಸಿ. Save '
-        "ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
+        "limits_cod_on": "• ತುರ್ತು ನಗದು ಪಾವತಿ: {amount} ವರೆಗೆ (ದಿನಕ್ಕೆ ಒಮ್ಮೆ, ತುರ್ತು ನಂತರ)",
+        "limits_cod_off": "• ತುರ್ತು ನಗದು ಪಾವತಿ: ಆಫ್",
+        "limits_backup_yes": "• ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇದ್ದಾರೆ",
+        "limits_backup_no": '• ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇಲ್ಲ ("add backup" ಕಳುಹಿಸಿ)',
+        "limits_how": "ಮಿತಿ ಬದಲಿಸಲು ಕಳುಹಿಸಿ:\n"
+        "• order cap 2000\n"
+        "• day cap 1000 (ಅಥವಾ day off)\n"
+        "• month cap 8000\n"
+        "• cash cap 300 (ಅಥವಾ cash off)\n"
+        "• reminder 15\n\n"
+        "✅ ಉಳಿಸಿ ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.",
         "limits_confirm": "ಇವುಗಳನ್ನು ಬಳಸಲು {save} ಒತ್ತಿ, ಹಳೆಯವು ಇರಲು {cancel} ಒತ್ತಿ.",
-        "limits_saved_head": "ಉಳಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಮಿತಿಗಳು ಈಗ:",
+        "limits_saved_head": "✅ ಉಳಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಮಿತಿಗಳು ಈಗ:",
         "limits_kept": "ಏನೂ ಬದಲಾಗಿಲ್ಲ. ನಿಮ್ಮ ಮಿತಿಗಳು ಹಿಂದಿನಂತೆಯೇ ಇವೆ.",
         "limits_bad_range": "ಈ ಮೊತ್ತಕ್ಕೆ Ordr ಅನುಮತಿಸುವುದಿಲ್ಲ: {low} ರಿಂದ {high}. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
         "limits_bad_month_below_order": "ತಿಂಗಳ ಮಿತಿ ಪ್ರತಿ ಆರ್ಡರ್ ಮಿತಿಗಿಂತ ಕಡಿಮೆ ಇರಬಾರದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
@@ -849,8 +870,9 @@ T["kn"].update(
         "backup_ask_contact": "ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರ ಸಂಪರ್ಕವನ್ನು ಇಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ. ಅವರಿಗೆ Join ಬಟನ್ "
         "ಬರುತ್ತದೆ. ನೀವು ಉತ್ತರಿಸದಿದ್ದರೆ ಆರ್ಡರ್ ಅವರಿಗೆ ಕಳುಹಿಸಬಹುದು.",
         "backup_full": 'ಈ ಕುಟುಂಬಕ್ಕೆ ಈಗಾಗಲೇ ಇಬ್ಬರು ಒಪ್ಪಿಗೆದಾರರಿದ್ದಾರೆ. ಬದಲಿಸಲು ಮೊದಲು "remove" ಕಳುಹಿಸಿ.',
-        "backup_invited": "{label} ಅವರನ್ನು ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರಾಗಿ ಆಹ್ವಾನಿಸಿದ್ದೇನೆ. ಅವರು Join ಒತ್ತಿ "
-        "ಸೇರುತ್ತಾರೆ. ಅವರು ತಮ್ಮದೇ ಅಂಗಡಿ ಖಾತೆಯಿಂದ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.",
+        "backup_invited": "{label} ಅವರನ್ನು ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರಾಗಿ ಆಹ್ವಾನಿಸಿದ್ದೇನೆ. ಈ Ordr ಚಾಟ್ "
+        "ಹಂಚಿಕೊಂಡು 24 ಗಂಟೆಯೊಳಗೆ hi ಕಳುಹಿಸಲು ಹೇಳಿ, ಆಗ ಅವರಿಗೆ Join ಬಟನ್ ಬರುತ್ತದೆ. ಅವರು ತಮ್ಮದೇ "
+        "ಅಂಗಡಿ ಖಾತೆಯಿಂದ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.",
         "edit_how": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {open} ಒತ್ತಿ, ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ "
         "ಕಾರ್ಟ್ ಬದಲಿಸಿ ಅಲ್ಲೇ ಪಾವತಿಸಿ. ಅಥವಾ {reject} ಒತ್ತಿ, {label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. "
         "ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
@@ -1157,7 +1179,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "lang_set": BOTH,
     "choose_voice": BOTH,
     "voice_set": BOTH,
-    "join_invite": frozenset({Role.PARENT}),
+    "join_invite": BOTH,
     "forget_ask": frozenset({Role.PARENT}),
     "add_items": frozenset({Role.PARENT}),
     "add_refused": frozenset({Role.PARENT}),
@@ -1604,7 +1626,13 @@ def _sent_to_kid(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tupl
         lang, "say_sent", count=_item_count(p, lang), total=say_money(p["total_paise"], lang)
     )
     draft.end.append(
-        _t(lang, "sent_close", change=label(Action.CHANGE, lang), stop=label(Action.STOP, lang))
+        _t(
+            lang,
+            "sent_close",
+            change=label(Action.CHANGE, lang),
+            urgent=label(Action.URGENT, lang),
+            stop=label(Action.STOP, lang),
+        )
     )
     return draft, [Action.CHANGE, Action.URGENT, Action.STOP]
 
@@ -1858,9 +1886,18 @@ def _settings_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
             order_cap=money(p["order_cap"], lang),
             month_left=money(p["month_left"], lang),
         ),
-        _t(lang, "settings_change", approver=approver),
     ]
-    return _plain(_t(lang, "settings_head"), *lines), []
+    change_key = "settings_change_kid" if role is Role.KID else "settings_change"
+    return (
+        _Draft(
+            head=_t(lang, "settings_head"),
+            items=[],
+            mid=lines,
+            address=None,
+            end=[_t(lang, change_key, approver=approver)],
+        ),
+        [],
+    )
 
 
 def _limits_lines(p: Mapping[str, Any], lang: str) -> list[str]:
@@ -1880,8 +1917,16 @@ def _limits_lines(p: Mapping[str, Any], lang: str) -> list[str]:
 def _limits_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     lines = _limits_lines(p, lang)
     lines.append(_t(lang, "limits_backup_yes" if p.get("backup") is True else "limits_backup_no"))
-    lines.append(_t(lang, "limits_how"))
-    return _plain(_t(lang, "limits_head"), *lines), []
+    return (
+        _Draft(
+            head=_t(lang, "limits_head"),
+            items=[],
+            mid=lines,
+            address=None,
+            end=[_t(lang, "limits_how")],
+        ),
+        [],
+    )
 
 
 def _limits_confirm(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1891,7 +1936,13 @@ def _limits_confirm(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> t
         save=label(Action.LIMITS_SAVE, lang),
         cancel=label(Action.LIMITS_CANCEL, lang),
     )
-    draft = _plain(_t(lang, "limits_new_head"), *_limits_lines(p, lang), ask)
+    draft = _Draft(
+        head=_t(lang, "limits_new_head"),
+        items=[],
+        mid=_limits_lines(p, lang),
+        address=None,
+        end=[ask],
+    )
     return draft, [Action.LIMITS_SAVE, Action.LIMITS_CANCEL]
 
 
@@ -1994,7 +2045,13 @@ def _blocked(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_D
     if "max_total_paise" in p:
         lines.append(_t(lang, "blocked_approved", max=money(p["max_total_paise"], lang)))
     close = "blocked_close_money" if p["reason"] in SAYS_NOTHING_ORDERED else "blocked_close"
-    draft = _plain(_t(lang, "blocked_head"), "\n".join(lines), _t(lang, close))
+    draft = _Draft(
+        head=_t(lang, "blocked_head"),
+        items=[],
+        mid=lines,
+        address=None,
+        end=[_t(lang, close)],
+    )
     return draft, []
 
 
@@ -2031,9 +2088,8 @@ def _needs_review(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tup
         if known
         else _t(lang, "review_no_id")
     )
-    if p.get("url"):  # the link is in the text too, for channels without a link button
-        return _plain(text, id_line, _t(lang, "review_link"), _store_url(p)), [Action.REVIEWED]
-    return _plain(text, id_line), [Action.REVIEWED]
+    end = [_t(lang, "review_link"), _store_url(p)] if p.get("url") else []
+    return _Draft(head=text, items=[], mid=[id_line], address=None, end=end), [Action.REVIEWED]
 
 
 def _choose_lang(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -2150,8 +2206,9 @@ def _fixed(key: str):
 
 def _join_invite(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     """In both languages: the invitee's language is not known yet."""
+    key = "join_invite_kid" if role is Role.KID else "join_invite"
     values = {"label": _name(p), "approver": _name(p, "approver_label")}
-    text = "\n\n".join(_t(code, "join_invite", **values) for code in ("en", "kn"))
+    text = "\n\n".join(_t(code, key, **values) for code in ("en", "kn"))
     return _plain(text), [Action.JOIN, Action.DECLINE_JOIN]
 
 
@@ -2194,10 +2251,12 @@ def _choice_label(n: int, name: str, pack: str, limit: int) -> str:
 
 def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     """The model's question, every option numbered in full, and one button or list row per
-    option plus Say again. Names and packs are store text from the prompt (rule 3)."""
+    option plus optional Show more and Say again. Names and packs are store text (rule 3)."""
     options = p["options"]
     if not isinstance(options, list) or not 1 <= len(options) <= MAX_CHOICE_OPTIONS:
         raise ValueError("options must be a list of 1 to 9")
+    offset = _whole(p.get("offset", 0), "offset", minimum=0)
+    has_more = p.get("has_more") is True
     question = _clean(p["question"], "question")
     shown = []
     for raw in options:
@@ -2206,24 +2265,30 @@ def _choice_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple
         shown.append((name, pack, raw.get("sponsored") is True))
     ad_tag = _t(lang, "ad_tag")
     listed = "\n".join(
-        f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
+        f"{offset + i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
         + (f", {pack}" if pack else "")
         + (f" ({ad_tag})" if sponsored else "")
         for i, (name, pack, sponsored) in enumerate(shown)
     )
-    limit = MAX_ROW_LABEL if len(shown) + 1 > MAX_BUTTONS else MAX_LABEL
+    total_buttons = len(shown) + (1 if has_more else 0) + 1
+    limit = MAX_ROW_LABEL if total_buttons > MAX_BUTTONS else MAX_LABEL
     buttons: list[tuple[Action, str, int | None]] = [
-        (Action.PICK, _choice_label(i, name, pack, limit), i)
+        (Action.PICK, _choice_label(offset + i, name, pack, limit), offset + i)
         for i, (name, pack, _) in enumerate(shown)
     ]
     again = label(Action.SAY_AGAIN, lang)
-    tap = _t(lang, "choice_tap", again=again)
+    if has_more:
+        more_lbl = label(Action.SHOW_MORE, lang)
+        buttons.append((Action.SHOW_MORE, more_lbl, None))
+        tap = _t(lang, "choice_tap_more", more=more_lbl, again=again)
+    else:
+        tap = _t(lang, "choice_tap", again=again)
     buttons.append((Action.SAY_AGAIN, again, None))
-    draft = _plain(question, listed, tap)
+    draft = _Draft(head=question, items=[], mid=[listed], address=None, end=[tap])
     if any(sponsored for _, _, sponsored in shown):
         ad_spoken = _t(lang, "ad_spoken")
         spoken_listed = "\n".join(
-            f"{i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
+            f"{offset + i + 1}. {_clean(name, 'name', CHOICE_NAME)}"
             + (f", {pack}" if pack else "")
             + (f", {ad_spoken}" if sponsored else "")
             for i, (name, pack, sponsored) in enumerate(shown)
@@ -2281,6 +2346,7 @@ def _nudge_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
         "nudge_ask",
         items=items,
         yes=label(Action.NUDGE_YES, lang),
+        add=label(Action.NUDGE_ADD, lang),
         no=label(Action.NUDGE_NO, lang),
     )
     return _plain(text), [Action.NUDGE_YES, Action.NUDGE_ADD, Action.NUDGE_NO]
@@ -2335,11 +2401,22 @@ def _switched_to_backup(
 
 def _choose_approver(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     labels = p.get("labels") or []
+    names = [_name({"label": lbl}) for lbl in labels[:MAX_BUTTONS]]
+    listed = "\n".join(f"{i + 1}. {name}" for i, name in enumerate(names))
     buttons: list[tuple[Action, str, int | None]] = [
-        (Action.PICK_APPROVER, f"{i + 1}. {_clean(lbl, 'label', 16)}", i)
-        for i, lbl in enumerate(labels[:3])
+        (Action.PICK_APPROVER, _choice_label(i, name, "", MAX_LABEL), i)
+        for i, name in enumerate(names)
     ]
-    return _plain(_t(lang, "choose_approver")), buttons
+    return (
+        _Draft(
+            head=_t(lang, "choose_approver"),
+            items=[],
+            mid=[listed] if listed else [],
+            address=None,
+            end=[],
+        ),
+        buttons,
+    )
 
 
 def _emergency_cod_offer(
@@ -2359,12 +2436,17 @@ def _emergency_cod_offer(
 def _receipt_cod(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     oid = _clean(p["order_id"], "order_id", MAX_ORDER_ID)
     total = money(p["total_paise"], lang)
-    draft = _plain(
-        _t(lang, "receipt_cod_head"),
-        _t(lang, "order_id", order_id=oid),
-        _t(lang, "receipt_cod_total", total=total),
-    )
-    draft.spoken = f"{_t(lang, 'receipt_cod_head')} {_t(lang, 'receipt_cod_total', total=total)}"
+    total_line = _t(lang, "receipt_cod_total", total=total)
+    if "lines" in p and "address_text" in p:
+        draft = _card(p, lang, _t(lang, "receipt_cod_head"), total_line, droppable=True)
+        draft.mid.insert(0, _t(lang, "order_id", order_id=oid))
+    else:
+        draft = _plain(
+            _t(lang, "receipt_cod_head"),
+            _t(lang, "order_id", order_id=oid),
+            total_line,
+        )
+    draft.spoken = f"{_t(lang, 'receipt_cod_head')} {total_line}"
     return draft, []
 
 
@@ -2453,11 +2535,21 @@ def _routines_pick(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
             )
         else:
             lines.append(_t(lang, "routine_line_none", label=_name(a)))
+    limit = MAX_ROW_LABEL if len(askers) > MAX_BUTTONS else MAX_LABEL
     opts = [
-        (Action.ROUTINE_ASKER, _choice_label(i, _name(a), "", MAX_ROW_LABEL - 2), i)
+        (Action.ROUTINE_ASKER, _choice_label(i, _name(a), "", limit), i)
         for i, a in enumerate(askers)
     ]
-    return _plain(_t(lang, "routines_head"), *lines, _t(lang, "routines_pick")), opts
+    return (
+        _Draft(
+            head=_t(lang, "routines_head"),
+            items=[],
+            mid=lines,
+            address=None,
+            end=[_t(lang, "routines_pick")],
+        ),
+        opts,
+    )
 
 
 def _routines_none(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -2552,10 +2644,13 @@ def _problem_report(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> t
         lines.append(_t(lang, "problem_said_blocked", label=who))
     if p.get("photo") is True:
         lines.append(_t(lang, "problem_photo", label=who))
+    mid: list[str] = []
+    if p.get("order_id"):
+        mid.append(_t(lang, "order_id", order_id=_clean(p["order_id"], "order id", MAX_ORDER_ID)))
     if p.get("url"):
-        mid = [_t(lang, "problem_link"), _store_url(p)]
+        mid.extend([_t(lang, "problem_link"), _store_url(p)])
     else:
-        mid = [_t(lang, "problem_no_link")]
+        mid.append(_t(lang, "problem_no_link"))
     draft = _Draft(
         head=head, items=lines, mid=mid, address=None, end=[_t(lang, "problem_not_ordr")]
     )

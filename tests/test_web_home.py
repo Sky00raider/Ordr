@@ -103,7 +103,7 @@ def test_simulation_uses_the_real_templates():
         "Order from Amma:",
         "You rejected this order. Nothing was ordered.",
         "Your approver rejected this order. Nothing was ordered.",
-        "Order blocked.",
+        "⛔ Order blocked",
         "Store total now: Rs 405.",
         "Your order is placed at the store. Pay to complete it.",
         "Paid. Your order is confirmed.",

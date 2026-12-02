@@ -39,7 +39,8 @@ ELEVENLABS_OUTPUT_FORMAT = "opus_48000_32"
 MAX_TTS_CHARS = 1500
 MAX_VOICE_BYTES = 5 * 1024 * 1024
 
-_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u21A9\u2300-\u23FF\u2600-\u27BF\uFE0F]")
+# Emoji, and the bullet that starts list lines: neither is read aloud.
+_EMOJI_RE = re.compile(r"[\U0001F000-\U0001FFFF\u2022\u21A9\u2300-\u23FF\u2600-\u27BF\uFE0F]")
 
 BUTTON_HINTS: dict[Action, dict[str, str]] = {
     Action.CONFIRM: {

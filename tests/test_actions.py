@@ -1410,7 +1410,7 @@ async def test_the_card_says_who_asked(w):
     [card] = w.outbox("kid_card")
     assert card["asker_label"] == "Amma"
     text = messages.render("kid_card", Role.KID, card, lang="en", phrase="blue mango").text
-    assert text.startswith("Order from Amma:")
+    assert text.startswith("🛒 Order from Amma:")
     assert w.row(mandate_id)["asker_id"] == w.asker_id
 
 

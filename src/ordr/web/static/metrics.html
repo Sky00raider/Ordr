@@ -295,14 +295,17 @@ footer code { font-family: var(--mono); }
 
   function latency(series) {
     var el = $("latency"), W = el.clientWidth || 500, H = 190, padL = 40, padB = 20;
-    var n = series.length, vals = series.map(function (s) { return s.p95_ms; });
+    // Both lines set the scale: one slow outlier can lift a minute's average above its P95.
+    var n = series.length, vals = [];
+    series.forEach(function (s) { if (s.requests) vals.push(+s.avg_ms || 0, +s.p95_ms || 0); });
     var max = niceMax(Math.max.apply(null, vals.concat([10]))), plotH = H - padB - 8;
     var step = (W - padL) / Math.max(1, n - 1), svg = axes(W, H, padL, padB, max, 4);
     function line(key, color) {
       var d = "", dots = "";
       series.forEach(function (s, i) {
         if (!s.requests) return;
-        var x = padL + i * step, y = H - padB - plotH * s[key] / max;
+        var v = Math.min(max, Math.max(0, +s[key] || 0));  // never drawn outside the plot
+        var x = padL + i * step, y = H - padB - plotH * v / max;
         d += (d && series[i - 1] && series[i - 1].requests ? "L" : "M") + x.toFixed(1) + "," + y.toFixed(1);
         dots += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="' + color + '" stroke="var(--surface)" stroke-width="2"/>';
       });

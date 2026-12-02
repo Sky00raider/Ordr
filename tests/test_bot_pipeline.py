@@ -18,6 +18,7 @@ from ordr.bot import texts
 from ordr.bot.gate_client import GateUnavailable
 from ordr.bot.pipeline import Pipeline
 from ordr.bot.seen import SeenStore
+from ordr.bot.tts import strip_emoji
 from ordr.contracts import Action, Incoming
 
 
@@ -740,7 +741,8 @@ async def test_greeting_reply_is_spoken_for_a_voice_on_asker(seen):
     await pipeline.handle(text("hi", PARENT, "gv1"))
     await pipeline.drain()
     assert [s[0] for s in channel.sent] == ["text", "voice"]
-    assert tts.calls == [(texts.WELCOME_ASKER["en"], "en")]
+    # Spoken without the emoji, lines joined into sentences.
+    assert tts.calls == [(strip_emoji(texts.WELCOME_ASKER["en"]), "en")]
 
 
 # ----- Add item (PRD v1.5 s. 5) ----------------------------------------------------------------

@@ -248,7 +248,7 @@ def test_an_agent_list_tells_the_asker_who_made_it(lang):
     plain = render("readback", Role.PARENT, card, lang=lang).text
     marked = render("readback", Role.PARENT, {**card, "via_agent": True}, lang=lang).text
     line = {"en": "Your AI made this list.", "kn": "ನಿಮ್ಮ AI ಮಾಡಿದ ಪಟ್ಟಿ."}
-    assert line[lang] not in plain and marked.startswith(line[lang])
+    assert line[lang] not in plain and marked.startswith("🤖 " + line[lang])
 
 
 # ----- bot ---------------------------------------------------------------------------------
@@ -405,7 +405,7 @@ async def test_an_agent_list_still_needs_the_askers_confirm(both):
     mandate_id = result["mandate_id"]
     assert gate_live.state(mandate_id) == "PREPARED"
     readback = [r for r in await gate_live.drain() if r["kind"] == "readback"]
-    assert readback and readback[0]["text"].startswith("Your AI made this list.")
+    assert readback and readback[0]["text"].startswith("🤖 Your AI made this list.")
     assert "ordr_" not in readback[0]["text"]
     # Only the asker's own tap, through the bot's internal API, moves it on.
     confirmed = await gate_live.press("confirm", mandate_id, number=PARENT)

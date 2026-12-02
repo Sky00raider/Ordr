@@ -260,7 +260,7 @@ async def test_the_asker_gets_their_own_language_and_the_approver_gets_english(t
         kid = next(r for r in await live.drain() if r["kind"] == "kid_card")
         assert kid["lang"] == "en" and "Safe phrase" in kid["text"]
         assert kid["speak"] is False  # approver messages are not spoken
-        assert kid["text"].startswith("Order from Amma:")
+        assert kid["text"].startswith("🛒 Order from Amma:")
 
 
 # ----- who may call -----------------------------------------------------------------------

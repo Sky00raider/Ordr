@@ -19,6 +19,10 @@ class SeenStore:
             "CREATE TABLE IF NOT EXISTS seen_messages "
             "(message_id TEXT PRIMARY KEY, seen_at TEXT NOT NULL)"
         )
+        self._conn.execute(
+            "CREATE TABLE IF NOT EXISTS pinned_chats "
+            "(chat_id TEXT PRIMARY KEY, pinned_at TEXT NOT NULL)"
+        )
         self.prune()
 
     def claim(self, message_id: str) -> bool:
@@ -26,6 +30,14 @@ class SeenStore:
         cursor = self._conn.execute(
             "INSERT OR IGNORE INTO seen_messages (message_id, seen_at) VALUES (?, ?)",
             (message_id, datetime.now(UTC).isoformat()),
+        )
+        return cursor.rowcount == 1
+
+    def claim_pin(self, chat_id: str) -> bool:
+        """True the first time a chat is pinned, False afterwards. Persists across restarts."""
+        cursor = self._conn.execute(
+            "INSERT OR IGNORE INTO pinned_chats (chat_id, pinned_at) VALUES (?, ?)",
+            (chat_id, datetime.now(UTC).isoformat()),
         )
         return cursor.rowcount == 1
 

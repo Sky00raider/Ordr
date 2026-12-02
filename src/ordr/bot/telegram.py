@@ -76,6 +76,23 @@ class Telegram:
             raise BadMessage("telegram text is empty or over 4096 characters")
         await self._call("sendMessage", {"chat_id": _chat_id(number), "text": text}, SEND_TIMEOUT)
 
+    async def pin_text(self, number: str, text: str) -> None:
+        """Send a short tip message and pin it quietly in the chat. Pin failures are logged."""
+        if not text or len(text) > MAX_TEXT:
+            raise BadMessage("telegram text is empty or over 4096 characters")
+        chat_id = _chat_id(number)
+        result = await self._call("sendMessage", {"chat_id": chat_id, "text": text}, SEND_TIMEOUT)
+        msg_id = result.get("message_id") if isinstance(result, dict) else None
+        if isinstance(msg_id, int):
+            try:
+                await self._call(
+                    "pinChatMessage",
+                    {"chat_id": chat_id, "message_id": msg_id, "disable_notification": True},
+                    SEND_TIMEOUT,
+                )
+            except ChannelError as exc:
+                log.warning("telegram pinChatMessage failed: %s", exc)
+
     async def send_buttons(self, number: str, text: str, buttons: list[Button]) -> None:
         if not text or len(text) > MAX_TEXT:
             raise BadMessage("telegram text is empty or over 4096 characters")

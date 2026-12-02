@@ -432,7 +432,17 @@ class AskIn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     kind: Literal[
-        "lang", "voice", "join", "forget", "agent_on", "agent_off", "problem", "settings", "urgent"
+        "lang",
+        "voice",
+        "join",
+        "forget",
+        "agent_on",
+        "agent_off",
+        "problem",
+        "settings",
+        "urgent",
+        "approver",
+        "daily",
     ]
 
 

@@ -177,7 +177,9 @@ class Pipeline:
                 kind = None  # no item memory for the approver: the fixed reply
             if member.get("status") == "invited":  # only the Join buttons, whatever they sent
                 await self._ask(number, "join", _lang(member))
-            elif texts.is_help(inc.text):
+                return
+            await self._maybe_pin_help(number, _lang(member))
+            if texts.is_help(inc.text):
                 await self._help(number, member["role"], _lang(member), _speak(member))
             elif texts.is_share(inc.text):
                 await self._share(number, member["role"], _lang(member), _speak(member))
@@ -258,7 +260,7 @@ class Pipeline:
                 if isinstance(mandate_id, str) and mandate_id:
                     self.llm.adding(number, mandate_id)
             return  # otherwise the gate writes what comes next into its outbox
-        if inc.action in (Action.PICK, Action.SAY_AGAIN) and code in (
+        if inc.action in (Action.PICK, Action.SHOW_MORE, Action.SAY_AGAIN) and code in (
             "expired",
             "not_current",
             "not_found",
@@ -569,6 +571,16 @@ class Pipeline:
         return transcript
 
     # ----- sending ----------------------------------------------------------------------
+
+    async def _maybe_pin_help(self, number: str, lang: str) -> None:
+        """Pin a one-time help tip on channels that support pinning (Telegram)."""
+        pin = getattr(self.channel, "pin_text", None)
+        if not callable(pin) or not self.seen.claim_pin(number):
+            return
+        try:
+            await pin(number, texts.pick(texts.PIN_HELP, lang))
+        except ChannelError as exc:
+            log.warning("pin help failed: %s", exc)
 
     async def _say(
         self,

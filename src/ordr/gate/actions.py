@@ -127,6 +127,7 @@ from ordr.gate.binding import (
 )
 from ordr.gate.db import OutboxMsg, append_audit, enqueue, transition
 from ordr.gate.messages import (
+    CHOICE_PAGE_SIZE,
     LANGS,
     MAX_CHOICE_OPTIONS,
     MAX_PAY_URL,
@@ -230,6 +231,7 @@ OK_CODES = frozenset(
         "key_ended",
         "no_key",
         "picked",
+        "more",
         "say_again",
         "handed_off",
         "handoff_warned",
@@ -792,39 +794,96 @@ class Actions:
                 if product.get("sponsored") is True:
                     entry["sponsored"] = True
                 chosen.append(entry)
-            shown = {
-                "prompt_id": "0" * 32,
-                "question": text,
-                "options": [
-                    {
-                        "name": o["name"],
-                        "pack": o["pack"],
-                        **({"sponsored": True} if o.get("sponsored") is True else {}),
+            shown_all = [
+                {
+                    "name": o["name"],
+                    "pack": o["pack"],
+                    **({"sponsored": True} if o.get("sponsored") is True else {}),
+                }
+                for o in chosen
+            ]
+            try:  # both languages, every page: the asker may change language before it is sent
+                for offset in range(0, len(shown_all), CHOICE_PAGE_SIZE):
+                    page_payload = {
+                        "prompt_id": "0" * 32,
+                        "question": text,
+                        "options": shown_all[offset : offset + CHOICE_PAGE_SIZE],
+                        "offset": offset,
+                        "has_more": offset + CHOICE_PAGE_SIZE < len(shown_all),
                     }
-                    for o in chosen
-                ],
-            }
-            try:  # both languages: the asker may change theirs before it is sent
-                for lang in LANGS:
-                    render("choice_ask", Role.PARENT, shown, lang=lang)
+                    for lang in LANGS:
+                        render("choice_ask", Role.PARENT, page_payload, lang=lang)
             except MessageTooLong:
                 return _result("too_long")
-            prompt_id = gdb.create_prompt(conn, me, PromptKind.CHOICE, {"options": chosen}, now)
-            gdb.enqueue_to(conn, me, "choice_ask", {**shown, "prompt_id": prompt_id})
+            prompt_id = gdb.create_prompt(
+                conn,
+                me,
+                PromptKind.CHOICE,
+                {"question": text, "options": chosen, "offset": 0},
+                now,
+            )
+            gdb.enqueue_to(
+                conn,
+                me,
+                "choice_ask",
+                {
+                    "prompt_id": prompt_id,
+                    "question": text,
+                    "options": shown_all[:CHOICE_PAGE_SIZE],
+                    "offset": 0,
+                    "has_more": len(shown_all) > CHOICE_PAGE_SIZE,
+                },
+            )
         return {**_result("asked"), "prompt_id": prompt_id}
 
     def _pick(
         self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
     ) -> tuple[str, dict[str, Any]]:
         """The asker's tap on a choice prompt. Pick: option n from the stored prompt, and the
-        fixed sentence for the model. Say again: nothing else; the bot starts over.
+        fixed sentence for the model. Show more: next page of up to 4 options. Say again:
+        nothing else; the bot starts over.
 
         A Pick whose item has left the search window would only be refused by prepare_order,
         so the prompt is used up here and the asker is asked to say it again.
         """
         if action is Action.SAY_AGAIN:
             return "say_again", {}
-        options = json.loads(prompt["payload_json"]).get("options") or []
+        stored = json.loads(prompt["payload_json"])
+        options = stored.get("options") or []
+        if action is Action.SHOW_MORE:
+            offset = stored.get("offset") if isinstance(stored.get("offset"), int) else 0
+            next_offset = offset + CHOICE_PAGE_SIZE
+            if next_offset >= len(options):
+                return "say_again", {}
+            question = str(stored.get("question") or "")
+            page = [
+                {
+                    "name": o["name"],
+                    "pack": o["pack"],
+                    **({"sponsored": True} if o.get("sponsored") is True else {}),
+                }
+                for o in options[next_offset : next_offset + CHOICE_PAGE_SIZE]
+            ]
+            next_pid = gdb.create_prompt(
+                conn,
+                me,
+                PromptKind.CHOICE,
+                {"question": question, "options": options, "offset": next_offset},
+                self._now(),
+            )
+            gdb.enqueue_to(
+                conn,
+                me,
+                "choice_ask",
+                {
+                    "prompt_id": next_pid,
+                    "question": question,
+                    "options": page,
+                    "offset": next_offset,
+                    "has_more": next_offset + CHOICE_PAGE_SIZE < len(options),
+                },
+            )
+            return "more", {}
         if not isinstance(option, int) or not 0 <= option < len(options):
             raise PromptRefused("not_found")
         chosen = options[option]

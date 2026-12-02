@@ -60,13 +60,16 @@ async def test_placed_stopped_during_checkout_includes_review_url(w):
 
 
 def test_help_texts_include_change_urgent_and_share():
-    for lang in ("en", "kn"):
+    words = {
+        "en": ("change", "urgent", "share"),
+        "kn": ("ಬದಲಿಸಿ", "ತುರ್ತು", "ಹಂಚಿಕೊಳ್ಳಿ"),
+    }
+    for lang, (change, urgent, share) in words.items():
         asker_help = texts.HELP_ASKER[lang].lower()
-        assert "change" in asker_help
-        assert "urgent" in asker_help
-        assert ("share" in asker_help) or ("ಹಂಚಿಕೊಳ್ಳಿ" in asker_help)
-        approver_help = texts.HELP_APPROVER[lang].lower()
-        assert ("share" in approver_help) or ("ಹಂಚಿಕೊಳ್ಳಿ" in approver_help)
+        assert change in asker_help
+        assert urgent in asker_help
+        assert share in asker_help
+        assert share in texts.HELP_APPROVER[lang].lower()
 
 
 async def test_reminder_timer_resets_to_latest_confirm_after_change(w):
