@@ -67,8 +67,10 @@ def create_household_with_members(
     askers: Sequence[MemberSpec] = (),
     store_account: str = DEMO_ACCOUNT,
     now: datetime | None = None,
+    backup_approver: MemberSpec | None = None,
+    backup_store_account: str | None = None,
 ) -> SetupResult:
-    """Household, approver and askers in one transaction. Raises SetupError."""
+    """Household, approver(s) and askers in one transaction. Raises SetupError."""
     if len(askers) > gdb.MAX_ASKERS:
         raise SetupError(PROBLEMS["too_many_askers"])
     try:
@@ -86,7 +88,7 @@ def create_household_with_members(
                 now=now,
             )
 
-            def add(spec: MemberSpec, role: Role) -> str:
+            def add(spec: MemberSpec, role: Role, acct: str | None = None) -> str:
                 return gdb.add_member(
                     conn,
                     household_id=household_id,
@@ -96,9 +98,16 @@ def create_household_with_members(
                     lang=spec.lang,
                     voice=spec.voice,
                     now=now,
+                    store_account=acct,
                 )
 
-            approver_id = add(approver, Role.KID)
+            approver_id = add(approver, Role.KID, store_account)
+            if backup_approver is not None:
+                add(
+                    backup_approver,
+                    Role.KID,
+                    backup_store_account or f"{store_account}-backup",
+                )
             asker_ids = [add(spec, Role.PARENT) for spec in askers]
     except gdb.MemberError as exc:
         raise SetupError(PROBLEMS.get(exc.code, exc.code)) from None
@@ -114,6 +123,8 @@ async def setup_from_store(
     approver: MemberSpec,
     askers: Sequence[MemberSpec] = (),
     store_account: str = DEMO_ACCOUNT,
+    backup_approver: MemberSpec | None = None,
+    backup_store_account: str | None = None,
 ) -> SetupResult:
     """As `create_household_with_members`, with the store's first saved address, as given."""
     try:
@@ -130,6 +141,8 @@ async def setup_from_store(
         approver=approver,
         askers=askers,
         store_account=store_account,
+        backup_approver=backup_approver,
+        backup_store_account=backup_store_account,
     )
 
 
@@ -154,6 +167,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--approver-lang", choices=gdb.MEMBER_LANGS, default="en")
     parser.add_argument("--approver-voice", action="store_true", help="voice notes on")
     parser.add_argument(
+        "--backup-approver", default="", metavar="NUMBER", help="backup approver number"
+    )
+    parser.add_argument("--backup-approver-label", default="", metavar="LABEL")
+    parser.add_argument("--backup-approver-lang", choices=gdb.MEMBER_LANGS, default="en")
+    parser.add_argument("--backup-store-account", default="")
+    parser.add_argument(
         "--asker",
         action="append",
         default=[],
@@ -167,6 +186,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 async def _run(args: argparse.Namespace, settings: Settings) -> SetupResult:
     db = gdb.Database(settings.db_path)
+    backup = (
+        MemberSpec(
+            args.backup_approver_label or "Backup",
+            args.backup_approver,
+            args.backup_approver_lang,
+            False,
+        )
+        if args.backup_approver
+        else None
+    )
     try:
         return await setup_from_store(
             db,
@@ -176,6 +205,8 @@ async def _run(args: argparse.Namespace, settings: Settings) -> SetupResult:
             ),
             askers=args.asker,
             store_account=args.store_account,
+            backup_approver=backup,
+            backup_store_account=args.backup_store_account or None,
         )
     finally:
         db.close()

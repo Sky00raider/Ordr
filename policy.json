@@ -9,5 +9,8 @@
   "backup_approver_after_minutes": null,
   "approver_reminder_minutes": 10,
   "arrival_check_minutes": 10,
+  "emergency_cod_cap_paise": 0,
+  "emergency_cod_after_minutes": 15,
+  "emergency_cod_daily_limit": 1,
   "allowed_payment": ["UPI"]
 }

@@ -96,6 +96,7 @@ import re
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Mapping
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -136,14 +137,17 @@ from ordr.gate.messages import (
 )
 from ordr.gate.nudge import DailyNudge
 from ordr.gate.service import (
+    IST,
     Gate,
     GateError,
     approver_label,
     asker_label,
     caller_for,
     compare_cart,
+    store_for,
 )
 from ordr.gate.store_client import (
+    CASH,
     DELIVERY_STAGES,
     PENDING_PAYMENT,
     UPI,
@@ -195,9 +199,13 @@ PACK_TEXT = 20  # characters of a pack size, as in search results for the model
 OK_CODES = frozenset(
     {
         "confirmed",
+        "limits_saved",
         "add_open",
         "edit_how",
         "urgent",
+        "switched",
+        "approver_set",
+        "paid_cod",
         "lang_set",
         "voice_set",
         "asked",
@@ -232,9 +240,14 @@ OK_CODES = frozenset(
         "problem_reason",
         "sent",
         "noted",
-        # daily nudge (nudge.py)
+        # daily nudge and routine (nudge.py)
         "nudge_yes",
+        "nudge_add",
         "nudge_declined",
+        "daily_saved",
+        "daily_updated",
+        "daily_cleared",
+        "daily_cancelled",
     }
 )
 # What a press that lost a race reports.
@@ -270,6 +283,46 @@ class _Plan:
 PromptHandler = Callable[
     [sqlite3.Connection, sqlite3.Row, str, Action, int | None], tuple[str, dict[str, Any]]
 ]
+
+
+# The approver's own limits (PRD v1.5 s. 9E). Typed words only propose; Save applies.
+LIMITS_WORDS = frozenset({"limits", "limit", "caps", "my limits", "ಮಿತಿ"})
+BACKUP_WORDS = frozenset({"add backup", "backup", "add approver", "add backup approver"})
+# Rupees, inclusive. Cash on delivery 0 is off.
+LIMIT_RANGE = {"per_order": (100, 10_000), "monthly": (100, 50_000), "cod": (0, 1_000)}
+_LIMIT_RE = re.compile(
+    r"^(order|per order|month|monthly|cash|cod)(?: cap| limit)?(?: to)?\s*(?:rs\.?|₹)?\s*"
+    r"(\d{1,6}|off)$"
+)
+_LIMIT_WHICH = {
+    "order": "per_order",
+    "per order": "per_order",
+    "month": "monthly",
+    "monthly": "monthly",
+    "cash": "cod",
+    "cod": "cod",
+}
+
+
+def _parse_limit(word: str) -> tuple[str, int] | None:
+    """("per_order" | "monthly" | "cod", rupees) from the approver's words, or None."""
+    found = _LIMIT_RE.match(word.replace(",", ""))
+    if found is None:
+        return None
+    which = _LIMIT_WHICH[found.group(1)]
+    if found.group(2) == "off":
+        return (which, 0) if which == "cod" else None
+    return which, int(found.group(2))
+
+
+def _approver_seats(conn: sqlite3.Connection, hid: str) -> int:
+    """Approvers active or invited in this household."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM members WHERE household_id = ? AND role = ? "
+        "AND status IN ('invited', 'active')",
+        (hid, Role.KID.value),
+    ).fetchone()
+    return int(row[0])
 
 
 # Which outbox message asks each settings question.
@@ -446,6 +499,8 @@ class Actions:
             Action.ADD_MORE: self._add_more,
             Action.CHANGE: self._change,
             Action.URGENT: self._urgent,
+            Action.SWITCH_APPROVER: self._switch_approver,
+            Action.EMERGENCY_COD: self._emergency_cod,
             Action.APPROVE: self._approve,
             Action.REJECT: self._reject,
             Action.PAY: self._pay,
@@ -466,6 +521,8 @@ class Actions:
         self.register_prompt(PromptKind.FORGET, _forget)
         self.register_prompt(PromptKind.AGENT, self._agent_press)
         self.register_prompt(PromptKind.CHOICE, self._pick)
+        self.register_prompt(PromptKind.APPROVER, self._pick_approver)
+        self.register_prompt(PromptKind.LIMITS, self._limits_press)
         self.after = AfterDelivery(self)  # registers the after-delivery prompts
         self.nudge = DailyNudge(self)  # registers the daily nudge prompt
 
@@ -510,6 +567,10 @@ class Actions:
             return self._guard("settings word", lambda: self._settings(number))
         if kind == "urgent":
             return self._guard("urgent word", lambda: self.ask_urgent(number))
+        if kind == "approver":
+            return self._guard("approver word", lambda: self._ask_approver(number))
+        if kind == "daily":
+            return self._guard("daily word", lambda: self.nudge.ask_daily(number))
         try:
             wanted = PromptKind(kind)
         except ValueError:
@@ -540,7 +601,6 @@ class Actions:
         member = gdb.member_for_number(self.db.conn(), number)
         if not gdb.is_active(member):
             return _result("not_found")
-        policy = self.gate.policy
         with self.db.tx() as conn:
             household = gdb.get_household(conn, member["household_id"])
             approver = gdb.approver_of(conn, member["household_id"])
@@ -549,6 +609,7 @@ class Actions:
             spent = self.gate.spent_this_month(
                 conn, {"store_account": household["store_account"], "id": ""}, self._now()
             )
+            caps = self.gate.limits(conn, household["id"])
             gdb.enqueue_to(
                 conn,
                 member["member_id"],
@@ -559,8 +620,8 @@ class Actions:
                     "voice": bool(member["voice"]),
                     "approver": approver["label"],
                     "address": household["address_text"],
-                    "order_cap": policy.per_order_cap_paise,
-                    "month_left": max(0, policy.monthly_cap_paise - spent),
+                    "order_cap": caps.per_order,
+                    "month_left": max(0, caps.monthly - spent),
                 },
             )
         return _result("asked")
@@ -832,6 +893,12 @@ class Actions:
         if contact is not None:
             return self._contact(me, hid, contact)
         word = " ".join((text or "").split()).strip(".!?").lower()
+        if word in LIMITS_WORDS:
+            return self._show_limits(me, hid)
+        if (proposed := _parse_limit(word)) is not None:
+            return self._propose_limit(me, hid, *proposed)
+        if word in BACKUP_WORDS:
+            return self._ask_backup(me, hid)
         if word in ("add", "ಸೇರಿಸಿ"):
             full = len(gdb.askers_of(conn, hid)) >= gdb.MAX_ASKERS
             self._tell(me, "add_full" if full else "add_ask_contact")
@@ -857,12 +924,16 @@ class Actions:
             self._tell(me, "add_no_id")
             return _result("add_no_id")
         with self.db.tx() as conn:
+            backup = self._backup_pending(conn, me)
             if gdb.member_for_number(conn, number, invited=True) is not None:
                 code = "add_number_taken"
-            elif len(gdb.askers_of(conn, hid)) >= gdb.MAX_ASKERS:
+            elif backup and _approver_seats(conn, hid) >= gdb.MAX_APPROVERS:
+                code = "backup_full"
+            elif not backup and len(gdb.askers_of(conn, hid)) >= gdb.MAX_ASKERS:
                 code = "add_full"
             else:
-                gdb.create_prompt(conn, me, PromptKind.ADD, {"number": number}, self._now())
+                payload = {"number": number, "backup": True} if backup else {"number": number}
+                gdb.create_prompt(conn, me, PromptKind.ADD, payload, self._now())
                 code = "add_ask_label"
             gdb.enqueue_to(conn, me, code, {})
         return _result(code)
@@ -870,9 +941,10 @@ class Actions:
     def _label(self, me: str, hid: str, text: str) -> dict[str, Any]:
         now = self._now()
         conn = self.db.conn()
-        pending = conn.execute(
+        pending = conn.execute(  # an add with its number: "add backup" alone waits for one
             "SELECT 1 FROM prompts WHERE member_id = ? AND kind = ? AND used_at IS NULL "
-            "AND expires_at > ? ORDER BY rowid DESC LIMIT 1",
+            "AND expires_at > ? AND json_extract(payload_json, '$.number') IS NOT NULL "
+            "ORDER BY rowid DESC LIMIT 1",
             (me, PromptKind.ADD.value, gdb.iso(now)),
         ).fetchone()
         if pending is None:
@@ -898,11 +970,15 @@ class Actions:
                 used = gdb.use_text_prompt(conn, me, PromptKind.ADD, now)
                 if used is None:
                     return _result("not_command")
-                number = json.loads(used["payload_json"])["number"]
+                stored = json.loads(used["payload_json"])
+                number = stored["number"]
+                backup = stored.get("backup") is True
+                household = gdb.get_household(conn, hid)
                 gdb.add_member(
                     conn,
                     household_id=hid,
-                    role=Role.PARENT,
+                    role=Role.KID if backup else Role.PARENT,
+                    store_account=f"{household['store_account']}-backup" if backup else None,
                     label=label,
                     number=number,
                     lang="en",  # they choose right after joining
@@ -910,16 +986,130 @@ class Actions:
                     now=now,
                     invited=True,
                 )
-                gdb.enqueue_to(conn, me, "invited", {"label": label})
+                gdb.enqueue_to(
+                    conn, me, "backup_invited" if backup else "invited", {"label": label}
+                )
         except gdb.MemberError as exc:  # rolled back: the add prompt is still open
             code = {
                 "label_taken": "add_label_taken",
                 "number_taken": "add_number_taken",
                 "too_many_askers": "add_full",
+                "approver_exists": "backup_full",
             }.get(exc.code, "add_bad_label")
             self._tell(me, code)
             return _result(code)
         return _result("invited")
+
+    # ----- the approver's own limits and backup (PRD v1.5 s. 9E) -------------------------
+
+    def _show_limits(self, me: str, hid: str) -> dict[str, Any]:
+        """ "limits": the household's caps now, and how to change them. Read only."""
+        with self.db.tx() as conn:
+            caps = self.gate.limits(conn, hid)
+            backup = _approver_seats(conn, hid) >= 2
+            gdb.enqueue_to(
+                conn,
+                me,
+                "limits_show",
+                {
+                    "order_cap": caps.per_order,
+                    "month_cap": caps.monthly,
+                    "cod_cap": caps.cod,
+                    "backup": backup,
+                },
+            )
+        return _result("asked")
+
+    def _propose_limit(self, me: str, hid: str, which: str, rupees: int) -> dict[str, Any]:
+        """ "order cap 2000", "month cap 8000", "cash cap 300", "cash off": code reads the
+        words. Nothing changes until the approver taps Save (rule 2)."""
+        with self.db.tx() as conn:
+            caps = self.gate.limits(conn, hid)
+            new = {"per_order": caps.per_order, "monthly": caps.monthly, "cod": caps.cod}
+            new[which] = rupees * 100
+            low, high = LIMIT_RANGE[which]
+            problem = None
+            if not low <= rupees <= high:
+                problem = "range"
+            elif new["monthly"] < new["per_order"]:
+                problem = "month_below_order"
+            elif new["cod"] > new["per_order"]:
+                problem = "cod_above_order"
+            if problem is not None:
+                gdb.enqueue_to(
+                    conn,
+                    me,
+                    "limits_bad",
+                    {"problem": problem, "which": which, "low": low * 100, "high": high * 100},
+                )
+                return _result("asked")
+            prompt_id = gdb.create_prompt(conn, me, PromptKind.LIMITS, new, self._now())
+            gdb.enqueue_to(
+                conn,
+                me,
+                "limits_confirm",
+                {
+                    "prompt_id": prompt_id,
+                    "order_cap": new["per_order"],
+                    "month_cap": new["monthly"],
+                    "cod_cap": new["cod"],
+                },
+            )
+        return _result("asked")
+
+    def _limits_press(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        """The approver's own Save or Cancel on proposed limits. One atomic write, audited."""
+        member = gdb.get_member(conn, me)
+        if member is None or member["role"] != Role.KID.value:
+            raise PromptRefused("not_found")
+        if action is Action.LIMITS_CANCEL:
+            gdb.enqueue_to(conn, me, "limits_kept", {})
+            return "kept", {}
+        new = json.loads(prompt["payload_json"])
+        try:
+            gdb.set_limits(
+                conn,
+                member["household_id"],
+                me,
+                per_order=int(new["per_order"]),
+                monthly=int(new["monthly"]),
+                cod=int(new["cod"]),
+                now=self._now(),
+            )
+        except sqlite3.IntegrityError:
+            raise PromptRefused("not_current") from None
+        gdb.enqueue_to(
+            conn,
+            me,
+            "limits_saved",
+            {"order_cap": new["per_order"], "month_cap": new["monthly"], "cod_cap": new["cod"]},
+        )
+        return "limits_saved", {}
+
+    def _backup_pending(self, conn: sqlite3.Connection, me: str) -> bool:
+        """An open "add backup" from this approver, waiting for the contact."""
+        row = conn.execute(
+            "SELECT payload_json FROM prompts WHERE member_id = ? AND kind = ? AND used_at IS NULL "
+            "AND expires_at > ? ORDER BY rowid DESC LIMIT 1",
+            (me, PromptKind.ADD.value, gdb.iso(self._now())),
+        ).fetchone()
+        if row is None:
+            return False
+        stored = json.loads(row["payload_json"])
+        return stored.get("backup") is True and "number" not in stored
+
+    def _ask_backup(self, me: str, hid: str) -> dict[str, Any]:
+        """ "add backup": the next shared contact becomes an invited backup approver, who joins
+        only by tapping Join. Optional: households without one work as before."""
+        with self.db.tx() as conn:
+            if _approver_seats(conn, hid) >= gdb.MAX_APPROVERS:
+                gdb.enqueue_to(conn, me, "backup_full", {})
+                return _result("asked")
+            gdb.create_prompt(conn, me, PromptKind.ADD, {"backup": True}, self._now())
+            gdb.enqueue_to(conn, me, "backup_ask_contact", {})
+        return _result("asked")
 
     def _ask_remove(self, me: str, hid: str) -> dict[str, Any]:
         with self.db.tx() as conn:
@@ -1019,7 +1209,10 @@ class Actions:
                 await self._close_unpaid(mandate_id, "stopped_before_payment")
             nudge_order = extra.pop("_nudge_order", None)
             if nudge_order is not None:
-                extra.update(await self.nudge.build_order(*nudge_order))
+                nudge_mid, nudge_items, open_add = nudge_order
+                extra.update(
+                    await self.nudge.build_order(nudge_mid, nudge_items, open_add=open_add)
+                )
             if kind is PromptKind.REMOVE and code == "removed":
                 await self._release_for(member["household_id"])
         finally:
@@ -1085,6 +1278,8 @@ class Actions:
             return None
         if role is Role.PARENT and row["asker_id"] != member["member_id"]:
             return None
+        if role is Role.KID and row["approver_id"] and row["approver_id"] != member["member_id"]:
+            return None
         try:
             wanted = Action(action)
         except ValueError:
@@ -1097,6 +1292,11 @@ class Actions:
 
     def _now(self) -> datetime:
         return self.gate.clock()
+
+    def _store_for_row(self, row: sqlite3.Row) -> Any:
+        hh = gdb.get_household(self.db.conn(), row["household_id"])
+        primary = hh["store_account"] if hh is not None else None
+        return store_for(self.store, row["store_account"], primary)
 
     def _row(self, mandate_id: str) -> sqlite3.Row:
         row = gdb.get_mandate(self.db.conn(), mandate_id)
@@ -1200,15 +1400,22 @@ class Actions:
                 return "not_current"
             if gdb.expire_one(conn, row, now):
                 return "expired"
-            approver = gdb.approver_of(conn, row["household_id"])
+            approver = gdb.mandate_approver(conn, row)
             if approver is None:
                 return "not_current"
+            backup = gdb.backup_approver_of(conn, row["household_id"], approver["member_id"])
+            extra = {"has_backup": True, "backup_label": backup["label"]} if backup else {}
             if gdb.has_event(conn, mandate_id, "marked_urgent"):
                 gdb.enqueue_to(
                     conn,
                     by,
                     "urgent_sent",
-                    {"mandate_id": mandate_id, "again": True, "approver_label": approver["label"]},
+                    {
+                        "mandate_id": mandate_id,
+                        "again": True,
+                        "approver_label": approver["label"],
+                        **extra,
+                    },
                 )
                 return "urgent"
             card = {
@@ -1218,12 +1425,12 @@ class Actions:
                 "buttons": self._card_buttons(),
                 "urgent": True,
             }
-            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
+            gdb.enqueue_to(conn, approver["member_id"], "kid_card", card)
             gdb.enqueue_to(
                 conn,
                 by,
                 "urgent_sent",
-                {"mandate_id": mandate_id, "approver_label": approver["label"]},
+                {"mandate_id": mandate_id, "approver_label": approver["label"], **extra},
             )
             append_audit(conn, row["household_id"], mandate_id, "marked_urgent", {"by": by}, now)
         return "urgent"
@@ -1248,6 +1455,409 @@ class Actions:
             return _result("asked")
         code = self._mark_urgent(row["id"], member["member_id"], self._now())
         return _result("asked" if code == "urgent" else code)
+
+    # ----- backup approver & preferred approver (Phase 3) --------------------------------
+
+    def _ask_approver(self, number: str) -> dict[str, Any]:
+        """Asker asks to choose their preferred approver."""
+        member = gdb.member_for_number(self.db.conn(), number)
+        if not gdb.is_active(member) or member["role"] != Role.PARENT.value:
+            return _result("not_found")
+        with self.db.tx() as conn:
+            approvers = gdb.approvers_of(conn, member["household_id"])
+            if len(approvers) <= 1:
+                label = approvers[0]["label"] if approvers else ""
+                gdb.enqueue_to(
+                    conn, member["member_id"], "approver_only_one", {"approver_label": label}
+                )
+                return _result("asked")
+            options = [{"member_id": a["member_id"], "label": a["label"]} for a in approvers]
+            prompt_id = gdb.create_prompt(
+                conn, member["member_id"], PromptKind.APPROVER, {"options": options}, self._now()
+            )
+            gdb.enqueue_to(
+                conn,
+                member["member_id"],
+                "choose_approver",
+                {"prompt_id": prompt_id, "labels": [o["label"] for o in options]},
+            )
+        return _result("asked")
+
+    def _pick_approver(
+        self, conn: sqlite3.Connection, prompt: sqlite3.Row, me: str, action: Action, option: Any
+    ) -> tuple[str, dict[str, Any]]:
+        options = json.loads(prompt["payload_json"]).get("options") or []
+        if not isinstance(option, int) or not 0 <= option < len(options):
+            raise PromptRefused("not_found")
+        chosen = options[option]
+        try:
+            gdb.set_preferred_approver(conn, me, chosen["member_id"], self._now())
+        except ValueError:
+            raise PromptRefused("not_current") from None
+        gdb.enqueue_to(conn, me, "approver_set", {"approver_label": chosen["label"]})
+        return "approver_set", {}
+
+    async def _switch_approver(self, mandate_id: str, by: str) -> str:
+        """Shift a waiting PARENT_CONFIRMED order to the household's backup approver.
+        Tidies Approver 1's cart (Rule 7), aborts Mandate 1, re-searches fresh (Rule 5),
+        checks/fills Approver 2's cart (Rule 7 + caps), and sends a fresh card to Approver 2."""
+        now = self._now()
+        with self.db.tx() as conn:
+            row = gdb.get_mandate(conn, mandate_id)
+            if row is None or row["asker_id"] != by or row["state"] != State.PARENT_CONFIRMED.value:
+                return "not_current"
+            if gdb.expire_one(conn, row, now):
+                return "expired"
+            household = gdb.get_household(conn, row["household_id"])
+            current = gdb.mandate_approver(conn, row)
+            if household is None or current is None:
+                return "not_current"
+            backup = gdb.backup_approver_of(conn, row["household_id"], current["member_id"])
+            if backup is None:
+                return "not_current"
+            old_acct = row["store_account"]
+            new_acct = gdb.approver_store_account(household, backup)
+
+        async with AsyncExitStack() as stack:
+            for acct in sorted({old_acct, new_acct}):
+                await stack.enter_async_context(self.gate.account_lock(acct))
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if row is None or row["state"] != State.PARENT_CONFIRMED.value:
+                    return "not_current"
+                if gdb.expire_one(conn, row, self._now()):
+                    return "expired"
+                old_hash = row["cart_hash"]
+                old_max = row["max_total_paise"]
+                request_items = json.loads(row["request_json"])["items"]
+            # 1. Tidy Approver 1's cart ONLY if it still matches what Ordr wrote (Rule 7).
+            old_store = store_for(self.store, old_acct, household["store_account"])
+            try:
+                old_live = await old_store.get_cart()
+                if old_live.lines and cart_hash(old_live, store=self.store.store_id) == old_hash:
+                    await old_store.clear_cart()
+            except StoreUnavailable:
+                pass
+            # 2. Abort Mandate 1 so Approver 1's old card stops working immediately.
+            with self.db.tx() as conn:
+                if not transition(
+                    conn,
+                    mandate_id,
+                    State.PARENT_CONFIRMED,
+                    State.ABORTED,
+                    event="reassigned",
+                    data={"by": by, "to_approver": backup["member_id"]},
+                    set_fields={"reason": "switched to backup approver"},
+                    now=self._now(),
+                ):
+                    return self._lost(mandate_id)
+                gdb.enqueue_to(
+                    conn,
+                    current["member_id"],
+                    "switched_away",
+                    {"asker_label": asker_label(conn, by), "backup_label": backup["label"]},
+                )
+            # 3. Re-search every item fresh (Rule 5).
+            for item in request_items:
+                try:
+                    found, _ = await self.gate._find_again(household, item)
+                except StoreUnavailable:
+                    found = None
+                if found is None:
+                    with self.db.tx() as conn:
+                        gdb.enqueue_to(conn, by, "order_failed", {"code": "not_available"})
+                    return "not_available"
+            # 4. Create Mandate 2 on Approver 2's store account.
+            now2 = self._now()
+            try:
+                with self.db.tx() as conn:
+                    new_id = gdb.create_mandate(
+                        conn,
+                        household_id=household["id"],
+                        asker_id=by,
+                        request_json=row["request_json"],
+                        ttl=timedelta(minutes=self.gate.policy.mandate_ttl_minutes),
+                        now=now2,
+                        approver_id=backup["member_id"],
+                        store_account=new_acct,
+                    )
+            except gdb.OrderAlreadyOpen:
+                with self.db.tx() as conn:
+                    gdb.enqueue_to(conn, by, "order_failed", {"code": "not_available"})
+                return "order_already_open"
+            # 5. Check Approver 2's cart (Rule 7).
+            new_store = store_for(self.store, new_acct, household["store_account"])
+            try:
+                live2 = await new_store.get_cart()
+                if not self.gate._is_ours(new_acct, live2):
+                    self.gate._ask_kid(household, by, new_id, live2)
+                    return "waiting_for_kid"
+                await new_store.update_cart(
+                    household["address_id"],
+                    [(i["sku_id"], i["spin_id"], i["qty"]) for i in request_items],
+                )
+                cart2 = await new_store.get_cart()
+                problem = compare_cart(request_items, cart2, household)
+                if problem:
+                    raise GateError("not_available", problem)
+                with self.db.tx() as conn:
+                    new_row = gdb.get_mandate(conn, new_id)
+                self.gate._prepare(new_row, household, request_items, cart2)
+            except (GateError, StoreUnavailable) as exc:
+                code = exc.code if isinstance(exc, GateError) else "store_error"
+                self.gate._abort(new_id, code, str(exc), notify=(Role.PARENT,))
+                return code
+            # 6. If total is within the already-confirmed ceiling, auto-confirm onto Approver 2.
+            if cart2.total_paise <= old_max:
+                with self.db.tx() as conn:
+                    m2 = gdb.get_mandate(conn, new_id)
+                    card2 = _card(m2)
+                    kid_card2 = {
+                        **card2,
+                        "asker_label": asker_label(conn, by),
+                        "waiting": gdb.held_count(conn, new_acct),
+                        "buttons": self._card_buttons(),
+                    }
+                    transition(
+                        conn,
+                        new_id,
+                        State.PREPARED,
+                        State.PARENT_CONFIRMED,
+                        event="parent_confirmed",
+                        data={"by": by, "switched_from": mandate_id},
+                        outbox=[
+                            OutboxMsg(Role.KID, "kid_card", kid_card2),
+                            OutboxMsg(
+                                Role.PARENT,
+                                "switched_to_backup",
+                                {
+                                    "mandate_id": new_id,
+                                    "backup_label": backup["label"],
+                                    "buttons": [
+                                        Action.CHANGE.value,
+                                        Action.URGENT.value,
+                                        Action.STOP.value,
+                                    ],
+                                },
+                            ),
+                        ],
+                        now=self._now(),
+                    )
+            return "switched"
+
+    # ----- opt-in Emergency COD (Phase 4) ------------------------------------------------
+
+    def _confirmed_at(self, conn: sqlite3.Connection, mandate_id: str) -> datetime | None:
+        ev = conn.execute(
+            "SELECT ts FROM audit_log WHERE mandate_id = ? AND event = 'parent_confirmed' "
+            "ORDER BY seq DESC LIMIT 1",
+            (mandate_id,),
+        ).fetchone()
+        return datetime.fromisoformat(ev["ts"]) if ev else None
+
+    def _cod_unlocked(self, conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+        """Cash on delivery only when every approver had the chance (PRD v1.5 s. 9E): with a
+        backup, this order must be the one the asker sent to the backup; with one approver,
+        the asker must have tapped Urgent on it."""
+        switched = (
+            conn.execute(
+                "SELECT 1 FROM audit_log WHERE mandate_id = ? AND event = 'parent_confirmed' "
+                "AND json_extract(data_json, '$.switched_from') IS NOT NULL",
+                (row["id"],),
+            ).fetchone()
+            is not None
+        )
+        if len(gdb.approvers_of(conn, row["household_id"])) >= 2:
+            return switched
+        return switched or gdb.has_event(conn, row["id"], "marked_urgent")
+
+    def sweep_emergency_cod(self) -> list[str]:
+        """Offer opt-in Emergency COD to askers whose small order waited past the timeout."""
+        policy = self.gate.policy
+        now = self._now()
+        day = now.astimezone(IST).strftime("%Y-%m-%d")
+        wait = timedelta(minutes=policy.emergency_cod_after_minutes)
+        rows = (
+            self.db.conn()
+            .execute(
+                "SELECT id FROM mandates WHERE state = ? AND expires_at > ? ORDER BY created_at",
+                (State.PARENT_CONFIRMED.value, gdb.iso(now)),
+            )
+            .fetchall()
+        )
+        offered: list[str] = []
+        for entry in rows:
+            mid = entry["id"]
+            try:
+                with self.db.tx() as conn:
+                    row = gdb.get_mandate(conn, mid)
+                    if row is None:
+                        continue
+                    cod_cap = self.gate.limits(conn, row["household_id"]).cod
+                    if (
+                        cod_cap <= 0
+                        or row["state"] != State.PARENT_CONFIRMED.value
+                        or gdb.is_self_order(conn, mid)
+                        or not self._cod_unlocked(conn, row)
+                        or row["max_total_paise"] > cod_cap
+                        or gdb.has_event(conn, mid, "emergency_cod_offered")
+                        or gdb.cod_count_today(conn, row["household_id"], day)
+                        >= policy.emergency_cod_daily_limit
+                    ):
+                        continue
+                    confirmed = self._confirmed_at(conn, mid)
+                    if confirmed is None or confirmed + wait > now:
+                        continue
+                    gdb.enqueue_to(
+                        conn,
+                        row["asker_id"],
+                        "emergency_cod_offer",
+                        {
+                            "mandate_id": mid,
+                            "total_paise": row["total_paise"],
+                            "cap_paise": cod_cap,
+                        },
+                    )
+                    append_audit(conn, row["household_id"], mid, "emergency_cod_offered", {}, now)
+                    offered.append(mid)
+            except Exception as exc:
+                log.error("emergency COD sweep failed: %s", type(exc).__name__)
+        return offered
+
+    async def _emergency_cod(self, mandate_id: str, by: str) -> str:
+        """Opt-in low-cap Cash on Delivery when all approvers time out. Full Rule 8 + Rule 9."""
+        policy = self.gate.policy
+        row0 = self._row(mandate_id)
+        with self.db.tx() as conn:
+            cod_cap = self.gate.limits(conn, row0["household_id"]).cod
+        if cod_cap <= 0:
+            return "not_current"
+        async with self.gate.account_lock(row0["store_account"]):
+            now = self._now()
+            day = now.astimezone(IST).strftime("%Y-%m-%d")
+            wait = timedelta(minutes=policy.emergency_cod_after_minutes)
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                if (
+                    row is None
+                    or row["asker_id"] != by
+                    or row["state"] != State.PARENT_CONFIRMED.value
+                ):
+                    return "not_current"
+                if gdb.expire_one(conn, row, now):
+                    return "expired"
+                if not self._cod_unlocked(conn, row):
+                    return "not_current"
+                if row["max_total_paise"] > cod_cap:
+                    return "over_cap"
+                if (
+                    gdb.cod_count_today(conn, row["household_id"], day)
+                    >= policy.emergency_cod_daily_limit
+                ):
+                    return "not_current"
+                confirmed = self._confirmed_at(conn, mandate_id)
+                if confirmed is None or confirmed + wait > now:
+                    return "not_current"
+                if not transition(
+                    conn,
+                    mandate_id,
+                    State.PARENT_CONFIRMED,
+                    State.APPROVED,
+                    event="emergency_cod_approved",
+                    data={"by": by, "max_total_paise": row["max_total_paise"]},
+                    set_fields={"approval_sig": sign_approval(self._key, _approval(row, by))},
+                    now=now,
+                ):
+                    return "not_current"
+            # Full Rule 8 checks on live cart before checkout_cod.
+            store = self._store_for_row(row0)
+            try:
+                approved = self._approved_cart(self._row(mandate_id))
+                live = await store.get_cart()
+                seen = {"total_paise": live.total_paise, "max_total_paise": row0["max_total_paise"]}
+                if (
+                    not live.lines
+                    or cart_hash(live, store=self.store.store_id) != row0["cart_hash"]
+                ):
+                    raise _Blocked("cart_changed", seen)
+                if not 0 < live.total_paise <= min(row0["max_total_paise"], cod_cap):
+                    raise _Blocked("over_ceiling", seen)
+                if not live.all_in_stock:
+                    raise _Blocked("out_of_stock", seen)
+                if not live.serviceable:
+                    raise _Blocked("not_serviceable", seen)
+                known = frozenset(o.order_id for o in await store.get_orders())
+                with self.db.tx() as conn:
+                    moved = transition(
+                        conn,
+                        mandate_id,
+                        State.APPROVED,
+                        State.COMMITTING,
+                        event="committing",
+                        data={"known_order_ids": sorted(known), "payment_method": CASH},
+                        now=self._now(),
+                    )
+                if not moved:
+                    return self._lost(mandate_id)
+            except _Blocked as exc:
+                return self._block(mandate_id, exc.reason, exc.data)
+            except StoreUnavailable as exc:
+                return self._block(mandate_id, "store_error", {"detail": str(exc)})
+            # Single checkout_cod call + Rule 9 read-back.
+            try:
+                placed = await store.checkout_cod(approved.address_id)
+                orders = await store.get_orders()
+            except StoreUnavailable as exc:
+                return self._review(
+                    mandate_id, State.COMMITTING, "checkout_unclear", None, {"detail": str(exc)}
+                )
+            new = [o for o in orders if o.order_id not in known]
+            if (
+                len(new) != 1
+                or new[0].order_id != placed.order_id
+                or new[0].payment_method != CASH
+                or new[0].status != "CONFIRMED"
+                or new[0].total_paise > min(row0["max_total_paise"], cod_cap)
+            ):
+                return self._review(mandate_id, State.COMMITTING, "order_count", placed.order_id)
+            with self.db.tx() as conn:
+                row = gdb.get_mandate(conn, mandate_id)
+                asker = gdb.get_member(conn, by)
+                receipt = {
+                    **_card(row),
+                    "order_id": placed.order_id,
+                    "total_paise": placed.total_paise,
+                }
+                del receipt["fees_paise"]
+                moved = transition(
+                    conn,
+                    mandate_id,
+                    State.COMMITTING,
+                    State.PAID,
+                    event="paid_cod",
+                    data={
+                        "order_id": placed.order_id,
+                        "total_paise": placed.total_paise,
+                        "day": day,
+                    },
+                    set_fields={"order_id": placed.order_id},
+                    outbox=[OutboxMsg(Role.PARENT, "receipt_cod", receipt)],
+                    now=self._now(),
+                )
+                if moved:
+                    for app_row in gdb.approvers_of(conn, row["household_id"]):
+                        gdb.enqueue_to(
+                            conn,
+                            app_row["member_id"],
+                            "approver_cod_alert",
+                            {
+                                "mandate_id": mandate_id,
+                                "asker_label": asker["label"] if asker else "Asker",
+                                "order_id": placed.order_id,
+                                "total_paise": placed.total_paise,
+                            },
+                        )
+            return "paid_cod" if moved else self._lost(mandate_id)
 
     async def _change(self, mandate_id: str, by: str) -> str:
         """Change (PRD v1.5 s. 9E): the asker's own confirmed order goes back to PREPARED before
@@ -1593,7 +2203,7 @@ class Actions:
         row = gdb.get_mandate(conn, mandate_id)
         if row is None or row["state"] != State.APPROVED.value:
             raise _Blocked("not_approved")
-        approver = gdb.approver_of(conn, row["household_id"])
+        approver = gdb.mandate_approver(conn, row)
         if approver is None or not verify_approval(
             self._key, _approval(row, approver["member_id"]), row["approval_sig"]
         ):
@@ -1604,10 +2214,11 @@ class Actions:
 
     def _check_caps(self, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
         policy, ceiling = self.gate.policy, row["max_total_paise"]
-        if ceiling > policy.per_order_cap_paise:
+        caps = self.gate.limits(conn, row["household_id"])
+        if ceiling > caps.per_order:
             raise _Blocked("over_cap", {"cap": "per_order"})
         spent = self.gate.spent_this_month(conn, row, self._now())
-        if spent + ceiling > policy.monthly_cap_paise:
+        if spent + ceiling > caps.monthly:
             raise _Blocked("over_cap", {"cap": "per_month"})
         if UPI not in policy.allowed_payment:
             raise _Blocked("payment_not_allowed")
@@ -1617,7 +2228,8 @@ class Actions:
         with self.db.tx() as conn:
             row = self._check_approval(conn, mandate_id)
         approved = self._approved_cart(row)
-        live = await self.store.get_cart()
+        store = self._store_for_row(row)
+        live = await store.get_cart()
         seen = {
             "total_paise": live.total_paise,
             "max_total_paise": row["max_total_paise"],
@@ -1638,7 +2250,7 @@ class Actions:
             raise _Blocked("not_serviceable", seen)
         with self.db.tx() as conn:
             self._check_caps(conn, row)
-        known = frozenset(order.order_id for order in await self.store.get_orders())
+        known = frozenset(order.order_id for order in await store.get_orders())
         return _Plan(approved, row["max_total_paise"], known)
 
     def _approved_cart(self, row: sqlite3.Row) -> Cart:
@@ -1691,15 +2303,16 @@ class Actions:
     async def _commit(self, mandate_id: str, plan: _Plan) -> str:
         """COMMITTING only. The one and only checkout call. Every bad end is NEEDS_REVIEW."""
         placed: Placed | None = None
+        store = self._store_for_row(self._row(mandate_id))
         try:
             try:
-                placed = await self.store.checkout(plan.cart.address_id)
+                placed = await store.checkout(plan.cart.address_id)
             except StoreUnavailable as exc:
                 return await self._checkout_unclear(mandate_id, plan, exc)
             with self.db.tx() as conn:
                 gdb.record_order(conn, mandate_id, placed.order_id, placed.paas_id, self._now())
             try:
-                orders = await self.store.get_orders()
+                orders = await store.get_orders()
             except StoreUnavailable as exc:
                 return self._review(
                     mandate_id,
@@ -1991,7 +2604,8 @@ class Actions:
                 )
             return self._lost(mandate_id)
         await self.store.confirm_order(row["order_id"], row["paas_id"])
-        found = [o for o in await self.store.get_orders() if o.order_id == row["order_id"]]
+        store = self._store_for_row(row)
+        found = [o for o in await store.get_orders() if o.order_id == row["order_id"]]
         problem = "order_count"
         if len(found) == 1:
             problem = _order_problem(
@@ -2098,9 +2712,10 @@ class Actions:
                 or row["expires_at"] <= gdb.iso(now)
             ):
                 return False
-            approver = gdb.approver_of(conn, row["household_id"])
+            approver = gdb.mandate_approver(conn, row)
             if approver is None or not gdb.mark_reminded(conn, mandate_id, now):
                 return False
+            backup = gdb.backup_approver_of(conn, row["household_id"], approver["member_id"])
             card = {
                 **_card(row),
                 "mandate_id": mandate_id,
@@ -2108,16 +2723,15 @@ class Actions:
                 "buttons": self._card_buttons(),
                 "reminder": True,
             }
-            enqueue(conn, row["household_id"], OutboxMsg(Role.KID, "kid_card", card))
-            enqueue(
-                conn,
-                row["household_id"],
-                OutboxMsg(
-                    Role.PARENT,
-                    "still_waiting",
-                    {"mandate_id": mandate_id, "approver_label": approver["label"]},
-                ),
-            )
+            gdb.enqueue_to(conn, approver["member_id"], "kid_card", card)
+            still_body: dict[str, Any] = {
+                "mandate_id": mandate_id,
+                "approver_label": approver["label"],
+            }
+            if backup is not None:
+                still_body["has_backup"] = True
+                still_body["backup_label"] = backup["label"]
+            enqueue(conn, row["household_id"], OutboxMsg(Role.PARENT, "still_waiting", still_body))
             append_audit(conn, row["household_id"], mandate_id, "approver_reminded", {}, now)
         return True
 
@@ -2144,7 +2758,7 @@ class Actions:
                     code = "status"
                 except StoreUnavailable as exc:
                     log.warning("delivery status unclear: %s", exc)
-                    sends.append(("track_unknown", {}))
+                    sends.append(("track_fallback", _track_fallback_body(row, now)))
                     code = "unknown"
             elif paid_rows:
                 resolved: list[tuple[sqlite3.Row, Delivery]] = []
@@ -2345,10 +2959,26 @@ def _track_body(row: sqlite3.Row, delivery: Delivery) -> dict[str, Any]:
     """A tracking message's payload: the store's stage and minutes, and item names from the
     saved quote (store data, checked against the store order before PAID). Never the model."""
     lines = json.loads(row["quote_json"])["lines"]
-    return {
+    out: dict[str, Any] = {
         "mandate_id": row["id"],
         "stage": delivery.stage,
         "minutes_left": delivery.minutes_left,
+        "items": [str(line["name"]) for line in lines[:TRACK_NAMES]],
+        "more": max(0, len(lines) - TRACK_NAMES),
+    }
+    if delivery.detail:
+        out["detail"] = delivery.detail
+    return out
+
+
+def _track_fallback_body(row: sqlite3.Row, now: datetime) -> dict[str, Any]:
+    """Tier 3 fallback when the store cannot be reached: tell the asker what the gate knows."""
+    lines = json.loads(row["quote_json"])["lines"]
+    created = datetime.fromisoformat(row["created_at"])
+    minutes_ago = max(0, int((now - created).total_seconds() // 60))
+    return {
+        "order_id": str(row["order_id"] or ""),
+        "minutes_ago": minutes_ago,
         "items": [str(line["name"]) for line in lines[:TRACK_NAMES]],
         "more": max(0, len(lines) - TRACK_NAMES),
     }

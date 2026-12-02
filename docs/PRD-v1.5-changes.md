@@ -21,7 +21,7 @@
 
 **Members table** (Niranjan, P0). One row per person: `member_id` (stable, random), `household_id`, `role`, `label`, `number`, `lang`, `voice`, `status`, `created_at`, `joined_at`.
 - `status` is one of `invited`, `active`, `removed`, `expired`. Moves: invited to active (Join), removed (No, or the approver removes the invite) or expired (24 h), and active to removed. Nothing else (database trigger).
-- One approver per household. Up to 5 askers, counting invited and active.
+- One approver per household, plus an optional backup approver (2 Dec, max 2). Up to 5 askers, counting invited and active.
 - One number belongs to one household only, counting invited and active. Labels are unique in a household (case blind).
 - Removed and expired rows stay for the log. Their number and label are free again.
 - Every check uses `member_id` and role, looked up from the number on each call. Never from a tool argument (rule 6).
@@ -216,7 +216,21 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - The asker's waiting message has three buttons: "✏ Change", "⚡ Urgent" / "⚡ ತುರ್ತು", "❌ Stop". The words "urgent", "it is urgent", "emergency", "ಅರ್ಜೆಂಟ್", "ತುರ್ತು" (whole message) do the same for the asker's order waiting for approval.
 - Urgent is an order button (asker only, own order, `PARENT_CONFIRMED`). The approver gets the same card again with the head "⚡ URGENT: {label} needs this order soon" and the same buttons. Once per order (audit `marked_urgent`); a second tap tells the asker "{approver} already knows". The asker hears "I have told {approver} it is urgent. Nothing is bought until they approve. If it cannot wait, please call them."
 - No earlier timed reminder was added: the urgent card is itself the immediate nudge, and the normal reminder (section 8) still comes later. Never an automatic approval or payment.
-- Backup approver (W4 part 2): not built. Roadmap and Q&A line.
+- Backup approver (W4 part 2): built 2 Dec, see below.
+
+**As built: Finals polish additions (2 Dec)**
+- **Natural-speech routing & approver voice**: `route_request` now also handles `urgent`, `share`, and `daily`. Approver voice notes are transcribed and routed strictly through code-only commands (`help`, `my settings`, `language`, `voice`, `log`, `add`, `remove`, `edit_how`) without ever reaching the LLM. Voice-on approvers receive spoken replies.
+- **3-tier Swiggy delivery fallback**: `StoreClient.delivery_status` parses Demo Mart stages strictly, falls back to Swiggy-shaped status/ETA fields (sanitized via `untrusted.py`), falls back to `get_orders`, and if the store is unreachable `where_is` answers with gate-known confirmation info (`track_fallback`) so the asker is never left hanging.
+- **Multiple & backup approvers with separate Demo Mart carts**: `members` allows up to 2 approvers (`MAX_APPROVERS = 2`, configurable via `--backup-approver` or `backup_approver` in `household.local.json`). `DemoStore` supports per-account carts (`?account=` and `/api/accounts` in Demo Mart). Askers can pick a preferred approver (`"approver"`) or tap `"📨 Send to backup"` on reminders/urgent replies, which tidies Approver 1's cart (Rule 7), invalidates Approver 1's card, re-searches fresh (Rule 5), fills Approver 2's cart (Rule 7 + caps), and sends Approver 2 a fresh card.
+- **Opt-in Emergency COD**: Off by default (`emergency_cod_cap_paise: 0` in `policy.json`). When an approver opts in (e.g. Rs 300 cap, 1 order/day, after `emergency_cod_after_minutes`), the asker gets an explicit `"💵 Cash on delivery"` button (never triggered by the LLM), verified with full Rule 8 cart checks and Rule 9 order read-back, alerting all active approvers.
+- **Custom daily routine schedules**: `daily_routines` table stores per-asker items, cadence (`daily`, `weekdays`, `off`), and IST hour (`7`, `8`, `18`). Askers manage via `"daily list"` (`Schedule` / `Time` / `Clear`). Morning nudges include `"➕ Add more"` to open the 10-min add window on top of daily staples.
+
+**Decided 2 Dec (team call): backup approver, emergency cash on delivery, approver-set limits**
+- **Backup approver, optional.** The approver sends "add backup", shares the contact and types a name; the backup taps Join (same invite flow as an asker, role approver, own store account `<account>-backup`). Or `--backup-approver` at setup. Max 2 approvers (invited counts). No backup: everything works as before.
+- **Sending to the backup is the asker's tap.** "📨 Send to backup" appears on the Urgent reply and the reminder. The first approver's card stops working at once (ABORTED, `reassigned`), their cart is cleared only if it is still exactly Ordr's (rule 7), every item is searched again (rule 5), and the backup's cart is filled after the rule 7 check. If the new total is within the ceiling the asker already confirmed, the order goes to the backup as confirmed (the asker's tap on Send to backup is that confirmation); else the asker gets a new read-back. The backup still approves and pays by tap.
+- **Emergency cash on delivery, off by default.** Only the approver turns it on, by setting a cash cap ("cash cap 300"; max Rs 1,000, never above the per-order cap). It unlocks only when every approver had the order: with one approver, after the asker tapped Urgent; with a backup, only for the order the asker sent to the backup. Then, 15 minutes after the last Confirm, the asker gets "💵 Cash on delivery" (a tap, never voice or text). Once a day. Same final checks as an approved order (rule 8), one `checkout_cod`, read-back (rule 9), and every approver is told at once. No UPI, no money taken from anyone's account; the asker pays cash at the door. Demo store only: we have not checked that Swiggy's MCP offers cash on delivery.
+- **The approver sets the limits.** "limits" shows per order, per month, cash on delivery and backup. "order cap 2000", "month cap 8000", "cash cap 300", "cash off" are read by code (never the model) and only propose: nothing changes until the approver taps "✅ Save" (rule 2). Ranges: per order Rs 100 to 10,000, per month Rs 100 to 50,000 and not below per order, cash Rs 0 to 1,000 and not above per order. One atomic write (`household_limits`, audit `limits_changed`). No row: policy.json defaults. Final checks at approval read the household's limits.
+- **Kept out:** daily routines and the approver voice commands from #112 stay as Arya built them; the 3-tier delivery fallback too. A database made before 2 Dec gets the new columns at start (`_add_new_columns`).
 
 **As built: UX-A, short spoken scripts (2 Dec)**
 - A voice-on asker's voice note no longer reads the whole message. Code writes a short script for the read-back, "sent for approval", held, rejected, stopped, receipt and delivery status, in English and Kannada. The bot still adds one hint per button after it.
@@ -234,7 +248,7 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - Why: the payment page link (s. 9B) is the message a fake would copy, so the phrase stays there. Elsewhere it was one more line with no action behind it.
 
 **Rejected or roadmap**
-- **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, earlier reminder, backup approver.
+- **Emergency wallet or auto-pay**: rejected. It breaks the one promise ("it can shop, but it can't buy"). Real emergencies go by phone call. Pitch answer: urgent flag, backup approver, and opt-in cash on delivery (below), which spends no one's money without a tap.
 - **Referral rewards**: roadmap. Ordr charges nothing per order, so "3 free orders" has no meaning yet. Built: "share" sends the home page link.
 - **Live delivery status from Swiggy**: depends on live access. The demo store has the stages (9C).
 

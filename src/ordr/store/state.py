@@ -31,6 +31,8 @@ from ordr.store.catalogue import (
 )
 
 MIN_ORDER_PAISE = 4900
+DEFAULT_ACCOUNT = "demo-instamart-account"
+_ACCOUNT_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
 SMALL_CART_FEE_PAISE = 2000
 SMALL_CART_UNDER_PAISE = 9900
 HANDLING_FEE_PAISE = 500
@@ -107,14 +109,44 @@ class DemoStore:
     def reset(self) -> None:
         with self._lock:
             self.products = load_catalogue()
-            self.cart: dict[str, int] = {}  # spin_id -> qty
-            self.cart_address_id = "addr_home"
+            self.carts: dict[str, dict[str, int]] = {DEFAULT_ACCOUNT: {}}
+            self.cart_addresses: dict[str, str] = {DEFAULT_ACCOUNT: "addr_home"}
             self.extra_fee_paise = 0
             self.orders: list[dict[str, Any]] = []
             # The help page's "Request refund" (PRD v1.5 s. 9D): order_id -> line indexes.
             # Demo only: a mark in the store, no money moves, Ordr is never told.
             self.refunds: dict[str, set[int]] = {}
             self._ids = itertools.count(100001)
+
+    def _acct(self, account: str | None = None) -> str:
+        name = (account or "").strip() or DEFAULT_ACCOUNT
+        if not _ACCOUNT_RE.fullmatch(name):
+            raise StoreError(f"Unknown account {account!r}")
+        if name not in self.carts:
+            self.carts[name] = {}
+        if name not in self.cart_addresses:
+            self.cart_addresses[name] = "addr_home"
+        return name
+
+    @property
+    def cart(self) -> dict[str, int]:
+        return self.carts[DEFAULT_ACCOUNT]
+
+    @cart.setter
+    def cart(self, value: dict[str, int]) -> None:
+        self.carts[DEFAULT_ACCOUNT] = value
+
+    @property
+    def cart_address_id(self) -> str:
+        return self.cart_addresses[DEFAULT_ACCOUNT]
+
+    @cart_address_id.setter
+    def cart_address_id(self, value: str) -> None:
+        self.cart_addresses[DEFAULT_ACCOUNT] = value
+
+    def app_accounts(self) -> list[str]:
+        with self._lock:
+            return list(self.carts.keys())
 
     def switch_add_expensive_item(self) -> None:
         """As if another AI assistant on the same account added a Rs 1,999 item."""
@@ -285,10 +317,11 @@ class DemoStore:
             "maxQuantity": v["max_qty"],
         }
 
-    def _bill(self) -> tuple[int, dict[str, int], int]:
+    def _bill(self, account: str | None = None) -> tuple[int, dict[str, int], int]:
         """Item total of in-stock lines, fee lines, to-pay. All in paise."""
+        acct = self._acct(account)
         item_total = 0
-        for spin_id, qty in self.cart.items():
+        for spin_id, qty in self.carts[acct].items():
             _, v = self._find(None, spin_id)  # type: ignore[misc]
             if v["in_stock"]:
                 item_total += v["price_paise"] * qty
@@ -304,10 +337,11 @@ class DemoStore:
                 fees["Surge fee"] = self.extra_fee_paise
         return item_total, fees, item_total + sum(fees.values())
 
-    def _cart_view(self) -> dict:
-        item_total, fees, to_pay = self._bill()
-        items = [self._cart_item(s, q) for s, q in self.cart.items()]
-        address = self._address(self.cart_address_id)
+    def _cart_view(self, account: str | None = None) -> dict:
+        acct = self._acct(account)
+        item_total, fees, to_pay = self._bill(acct)
+        items = [self._cart_item(s, q) for s, q in self.carts[acct].items()]
+        address = self._address(self.cart_addresses[acct])
         view: dict[str, Any] = {
             "selectedAddress": address["id"],
             "selectedAddressDetails": {
@@ -344,15 +378,18 @@ class DemoStore:
                 }
         return view
 
-    def get_cart(self) -> dict:
+    def get_cart(self, account: str | None = None) -> dict:
         with self._lock:
-            view = self._cart_view()
+            view = self._cart_view(account)
             view["availablePaymentMethods"] = ["UPI"]
             return view
 
-    def update_cart(self, address_id: str | None, items: list[dict]) -> dict:
+    def update_cart(
+        self, address_id: str | None, items: list[dict], account: str | None = None
+    ) -> dict:
         """Replaces the whole cart. Whatever was there is gone."""
         with self._lock:
+            acct = self._acct(account)
             if address_id is not None:
                 self._address(address_id)
             new_cart: dict[str, int] = {}
@@ -386,19 +423,20 @@ class DemoStore:
                     )
                     total_qty = cap
                 new_cart[spin_id] = total_qty
-            self.cart = new_cart
+            self.carts[acct] = new_cart
             if address_id is not None:
-                self.cart_address_id = address_id
-            view = self._cart_view()
+                self.cart_addresses[acct] = address_id
+            view = self._cart_view(acct)
             if removed:
                 view["removedOutOfStockItems"] = removed
             if reduced:
                 view["reducedQuantityItems"] = reduced
             return view
 
-    def clear_cart(self) -> dict:
+    def clear_cart(self, account: str | None = None) -> dict:
         with self._lock:
-            self.cart = {}
+            acct = self._acct(account)
+            self.carts[acct] = {}
             return {"verified": True}
 
     # ----- payment and orders ------------------------------------------------------------
@@ -433,9 +471,11 @@ class DemoStore:
         intent_app: str | None = None,
         generate_upi_qr: bool | None = None,
         confirm_duplicate: bool | None = None,
+        account: str | None = None,
     ) -> dict:
         """Buys whatever is in the server-side cart. Takes no items."""
         with self._lock:
+            acct = self._acct(account)
             self._expire()
             self._address(address_id)
             method = (payment_method or "UPI").strip()
@@ -445,29 +485,38 @@ class DemoStore:
                 method = "Cash"
             else:
                 raise StoreError(f"Unsupported paymentMethod {payment_method!r}")
-            if not self.cart:
+            cart = self.carts[acct]
+            if not cart:
                 raise StoreError("Cart is empty")
-            lines = [self._cart_item(s, q) for s, q in self.cart.items()]
+            lines = [self._cart_item(s, q) for s, q in cart.items()]
             if any(not line["isInStockAndAvailable"] for line in lines):
                 raise StoreError("Some items are out of stock. Refresh the cart.")
-            item_total, fees, to_pay = self._bill()
+            item_total, fees, to_pay = self._bill(acct)
             if item_total < MIN_ORDER_PAISE:
                 raise StoreError(f"Minimum order value is Rs {MIN_ORDER_PAISE // 100}")
             now = self.clock()
             wanted = {line["skuId"]: line["quantity"] for line in lines}
             for old in self.orders:
                 recent = now - old["created_at"] < DUPLICATE_WINDOW_S
-                if recent and old["status"] != "FAILED" and self._lines_key(old) == wanted:
+                if (
+                    recent
+                    and old.get("account", DEFAULT_ACCOUNT) == acct
+                    and old["status"] != "FAILED"
+                    and self._lines_key(old) == wanted
+                ):
                     if not confirm_duplicate:
                         raise StoreError(
                             "DUPLICATE_ORDER: probable duplicate of a recent order. Re-checkout "
                             "with confirmDuplicate=true only if the user confirms."
                         )
                     break
-            address = self._address(self.cart_address_id)  # the cart's address, not the argument
+            address = self._address(
+                self.cart_addresses[acct]
+            )  # the cart's address, not the argument
             n = next(self._ids)
             order = {
                 "order_id": f"IM-{n}",
+                "account": acct,
                 # Random: the payment page is /pay/<paasId>, so it must not be guessable.
                 "paas_id": f"paas{secrets.token_hex(8)}",
                 "transaction_id": f"txn{n}",
@@ -486,7 +535,7 @@ class DemoStore:
                 "address": address,
             }
             self.orders.append(order)
-            self.cart = {}
+            self.carts[acct] = {}
             common = {
                 "orderId": order["order_id"],
                 "addressId": address["id"],
@@ -706,14 +755,21 @@ class DemoStore:
         raise StoreError(f"Unknown orderId {order_id!r}")
 
     def get_orders(
-        self, count: int = 10, order_type: str | None = None, active_only: bool = False
+        self,
+        count: int = 10,
+        order_type: str | None = None,
+        active_only: bool = False,
+        account: str | None = None,
     ) -> dict:
         with self._lock:
             self._expire()
             if order_type not in (None, "INSTAMART"):
                 return {"orders": [], "hasMore": False}
+            filter_acct = self._acct(account) if account is not None else None
             rows = []
             for order in reversed(self.orders):
+                if filter_acct is not None and order.get("account", DEFAULT_ACCOUNT) != filter_acct:
+                    continue
                 found = self._stage(order)
                 stage = found[0] if found else None
                 active = order["status"] in ("PENDING_PAYMENT", "CONFIRMED") and (
@@ -793,11 +849,12 @@ class DemoStore:
                 if counts.get(key)
             ]
 
-    def app_cart(self) -> dict:
+    def app_cart(self, account: str | None = None) -> dict:
         with self._lock:
-            item_total, fees, to_pay = self._bill()
+            acct = self._acct(account)
+            item_total, fees, to_pay = self._bill(acct)
             lines = []
-            for spin_id, qty in self.cart.items():
+            for spin_id, qty in self.carts[acct].items():
                 product, v = self._find(None, spin_id)  # type: ignore[misc]
                 lines.append(
                     {
@@ -815,38 +872,45 @@ class DemoStore:
                 )
             mrp_total = sum(line["mrp_paise"] * line["qty"] for line in lines if line["in_stock"])
             return {
+                "account": acct,
                 "lines": lines,
                 "item_total_paise": item_total,
                 "mrp_total_paise": mrp_total,
                 "fees": [{"label": k, "paise": v} for k, v in fees.items()],
                 "to_pay_paise": to_pay,
-                "address": self._address(self.cart_address_id)["addressLine"],
+                "address": self._address(self.cart_addresses[acct])["addressLine"],
                 "min_order_paise": MIN_ORDER_PAISE,
                 "free_delivery_from_paise": FREE_DELIVERY_FROM_PAISE,
                 "small_cart_under_paise": SMALL_CART_UNDER_PAISE,
             }
 
-    def app_adjust(self, spin_id: str, delta: int) -> dict:
+    def app_adjust(self, spin_id: str, delta: int, account: str | None = None) -> dict:
         """Add or remove units, as the cart page's buttons do. Same limits as update_cart."""
         with self._lock:
+            acct = self._acct(account)
             found = self._find(None, spin_id)
             if not found:
                 raise StoreError(f"Unknown item {spin_id!r}")
             _, v = found
             if delta > 0 and not v["in_stock"]:
                 raise StoreError("Out of stock")
-            qty = min(self.cart.get(spin_id, 0) + delta, v["max_qty"])
+            cart = self.carts[acct]
+            qty = min(cart.get(spin_id, 0) + delta, v["max_qty"])
             if qty <= 0:
-                self.cart.pop(spin_id, None)
+                cart.pop(spin_id, None)
             else:
-                self.cart[spin_id] = qty
-            return self.app_cart()
+                cart[spin_id] = qty
+            return self.app_cart(acct)
 
-    def app_checkout(self) -> dict:
+    def app_checkout(self, account: str | None = None) -> dict:
         """Checkout from the store web app. Places a demo Cash order and empties the cart."""
         with self._lock:
+            acct = self._acct(account)
             placed = self.checkout(
-                self.cart_address_id, payment_method="Cash", confirm_duplicate=True
+                self.cart_addresses[acct],
+                payment_method="Cash",
+                confirm_duplicate=True,
+                account=acct,
             )
             return {"order_id": placed["orderId"]}
 
@@ -881,10 +945,15 @@ class DemoStore:
             view["address"] = order["address"]["addressLine"]
         return view
 
-    def app_orders(self) -> list[dict]:
+    def app_orders(self, account: str | None = None) -> list[dict]:
         with self._lock:
             self._expire()
-            return [self._app_order(o, full=False) for o in reversed(self.orders)]
+            filter_acct = self._acct(account) if account is not None else None
+            return [
+                self._app_order(o, full=False)
+                for o in reversed(self.orders)
+                if filter_acct is None or o.get("account", DEFAULT_ACCOUNT) == filter_acct
+            ]
 
     def app_order(self, order_id: str) -> dict:
         with self._lock:

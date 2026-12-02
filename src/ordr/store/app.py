@@ -207,10 +207,18 @@ def create_app(
     def categories(_: Request) -> Response:
         return _json(store.app_categories())
 
-    def cart(_: Request) -> Response:
-        return _json(store.app_cart())
+    def accounts(_: Request) -> Response:
+        return _json({"accounts": store.app_accounts()})
+
+    def cart(request: Request) -> Response:
+        account = request.query_params.get("account") or None
+        try:
+            return _json(store.app_cart(account=account))
+        except StoreError as exc:
+            return _json({"error": str(exc)}, 400)
 
     async def cart_add(request: Request) -> Response:
+        account = request.query_params.get("account") or None
         try:
             body = await request.json()
             spin_id, delta = body["spin_id"], body["delta"]
@@ -224,16 +232,21 @@ def create_app(
         ):
             return _json({"error": "Send spin_id and a whole-number delta."}, 400)
         try:
-            return _json(store.app_adjust(spin_id, delta))
+            return _json(store.app_adjust(spin_id, delta, account=account))
         except StoreError as exc:
             return _json({"error": str(exc)}, 400)
 
-    def orders(_: Request) -> Response:
-        return _json(store.app_orders())
-
-    def cart_checkout(_: Request) -> Response:
+    def orders(request: Request) -> Response:
+        account = request.query_params.get("account") or None
         try:
-            return _json(store.app_checkout())
+            return _json(store.app_orders(account=account))
+        except StoreError as exc:
+            return _json({"error": str(exc)}, 400)
+
+    def cart_checkout(request: Request) -> Response:
+        account = request.query_params.get("account") or None
+        try:
+            return _json(store.app_checkout(account=account))
         except StoreError as exc:
             return _json({"error": str(exc)}, 400)
 
@@ -384,6 +397,7 @@ def create_app(
             Route("/icons/{file}", icon),
             Route("/api/products", products),
             Route("/api/categories", categories),
+            Route("/api/accounts", accounts),
             Route("/api/cart", cart),
             Route("/api/cart/add", cart_add, methods=["POST"]),
             Route("/api/cart/checkout", cart_checkout, methods=["POST"]),
