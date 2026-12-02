@@ -247,3 +247,29 @@ def test_parse_products_reads_sponsored_flag():
     base["products"][0]["sponsored"] = "yes"
     with pytest.raises(StoreUnavailable):
         parse_products(base)
+
+
+def test_parse_delivery_swiggy_fallback_and_sanitization():
+    from ordr.gate.store_client import parse_delivery
+
+    d = parse_delivery(
+        {
+            "orderId": "IM-1",
+            "statusText": "Rider picked up your order, arriving in 6 mins",
+        },
+        "IM-1",
+    )
+    assert d.stage == "OUT_FOR_DELIVERY"
+    assert d.minutes_left == 6
+    assert d.detail is not None and "Rider picked up" in d.detail
+
+    # Unsafe status text with phone number / URL is dropped from detail
+    d2 = parse_delivery(
+        {
+            "orderId": "IM-2",
+            "statusText": "Packed! Call 9876543210 or visit https://evil.example",
+        },
+        "IM-2",
+    )
+    assert d2.stage == "PACKED"
+    assert d2.detail is None

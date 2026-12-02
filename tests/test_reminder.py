@@ -177,16 +177,16 @@ def test_the_asker_message_names_the_approver_and_keeps_stop(lang):
 async def test_one_household_failing_does_not_stop_the_others(w, monkeypatch):
     mandate_id = await w.confirmed()
     w.now[0] += 10 * MIN
-    real = gdb.approver_of
+    real = gdb.mandate_approver
     calls = []
 
-    def flaky(conn, household_id):
-        calls.append(household_id)
+    def flaky(conn, row):
+        calls.append(row["id"])
         if len(calls) == 1:
             raise RuntimeError("boom")
-        return real(conn, household_id)
+        return real(conn, row)
 
-    monkeypatch.setattr(gdb, "approver_of", flaky)
+    monkeypatch.setattr(gdb, "mandate_approver", flaky)
     assert reminded(w) == []  # failed, and rolled back: no row, so it is tried again
     assert reminded(w) == [mandate_id]
 

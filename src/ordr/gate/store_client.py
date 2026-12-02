@@ -6,6 +6,7 @@ Paying is not here. The simulated UPI PIN is in `upi.py`.
 """
 
 import asyncio
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -16,10 +17,13 @@ from fastmcp import Client
 
 from ordr.contracts import Cart, CartLine
 from ordr.gate.messages import MAX_ORDER_ID
+from ordr.untrusted import clean_product_text, question_problem
 
 STORE_ID = "demo-instamart"
+DEFAULT_ACCOUNT = "demo-instamart-account"
 ITEM_TOTAL_LABEL = "Item total"
 UPI = "UPI"
+CASH = "Cash"
 PENDING_PAYMENT = "PENDING_PAYMENT"
 ORDERS_READ = 50
 PAYMENT_STATUSES = frozenset({"PENDING", "SUCCESS", "FAILED"})
@@ -59,6 +63,14 @@ class Placed:
 
 
 @dataclass(frozen=True)
+class PlacedCod:
+    """What checkout returned for a Cash on Delivery order (confirmed immediately)."""
+
+    order_id: str
+    total_paise: int
+
+
+@dataclass(frozen=True)
 class StoreOrder:
     """One order as get_orders shows it. It has no spinId (TRD section 5)."""
 
@@ -70,6 +82,8 @@ class StoreOrder:
     address_id: str
     address_text: str
     total_paise: int
+    current_status: str | None = None
+    status_message: str | None = None
 
 
 @dataclass(frozen=True)
@@ -94,6 +108,7 @@ class Delivery:
 
     stage: str
     minutes_left: int | None
+    detail: str | None = None
 
     @property
     def rank(self) -> int:
@@ -263,6 +278,22 @@ def parse_checkout(data: dict) -> Placed:
     )
 
 
+def parse_checkout_cod(data: dict) -> PlacedCod:
+    """Only a Cash on Delivery order that is confirmed is accepted."""
+    _same(data.get("paymentMethod"), CASH, "payment method")
+    _same(data.get("status"), "CONFIRMED", "checkout status")
+    order_id = _text(data.get("orderId"), "orderId")
+    if len(" ".join(order_id.split())) > MAX_ORDER_ID:
+        raise _fail("orderId is too long")
+    return PlacedCod(order_id=order_id, total_paise=paise(data.get("cartTotal"), "checkout total"))
+
+
+def _acct_args(account: str | None) -> dict[str, Any]:
+    if account and account != DEFAULT_ACCOUNT:
+        return {"account": account}
+    return {}
+
+
 def parse_orders(data: dict) -> list[StoreOrder]:
     out: list[StoreOrder] = []
     for raw in _list(data.get("orders"), "orders"):
@@ -276,6 +307,8 @@ def parse_orders(data: dict) -> list[StoreOrder]:
             )
         if _whole(order.get("itemCount"), "itemCount") != items.total():
             raise _fail("itemCount")
+        raw_cur = order.get("currentStatus")
+        raw_msg = order.get("statusMessage")
         out.append(
             StoreOrder(
                 order_id=_text(order.get("orderId"), "orderId"),
@@ -286,6 +319,12 @@ def parse_orders(data: dict) -> list[StoreOrder]:
                 address_id=_text(address.get("id"), "order address id"),
                 address_text=_text(address.get("addressLine"), "order address"),
                 total_paise=paise(order.get("totalAmount"), "order total"),
+                current_status=raw_cur.strip()
+                if isinstance(raw_cur, str) and raw_cur.strip()
+                else None,
+                status_message=raw_msg.strip()
+                if isinstance(raw_msg, str) and raw_msg.strip()
+                else None,
             )
         )
     if len({order.order_id for order in out}) != len(out):
@@ -313,22 +352,103 @@ def parse_payment_status(data: dict, order_id: str, paas_id: str) -> PaymentStat
     )
 
 
+_ETA_NUM = re.compile(r"\b(\d{1,3})\s*(?:min|mins|minute|minutes)\b", re.IGNORECASE)
+
+
+def _infer_stage(text: str) -> str | None:
+    """Map free-form Swiggy status text to one of DELIVERY_STAGES, or None."""
+    low = " ".join(text.lower().split())
+    if not low:
+        return None
+    if any(k in low for k in ("delivered", "completed", "complete")):
+        return "DELIVERED"
+    if any(
+        k in low
+        for k in (
+            "out_for_delivery",
+            "out for delivery",
+            "picked",
+            "arriving",
+            "on the way",
+            "assigned",
+            "dispatched",
+        )
+    ):
+        return "OUT_FOR_DELIVERY"
+    if any(k in low for k in ("packed", "packing", "preparing", "ready")):
+        return "PACKED"
+    if any(k in low for k in ("placed", "confirmed", "accepted", "received")):
+        return "PLACED"
+    return None
+
+
+def _safe_detail(value: Any) -> str | None:
+    """Short, sanitized status note from a store response, or None if empty/unsafe."""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if question_problem(value) is not None:
+        return None
+    cleaned = clean_product_text(value, 80)
+    if not cleaned or question_problem(cleaned) is not None:
+        return None
+    return cleaned
+
+
+def _extract_eta(data: dict) -> int | None:
+    for key in ("etaMinutes", "sla", "eta"):
+        raw = data.get(key)
+        if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 1:
+            return min(raw, MAX_ETA_MINUTES)
+    for key in ("etaText", "eta", "statusText", "statusMessage"):
+        raw = data.get(key)
+        if isinstance(raw, str):
+            m = _ETA_NUM.search(raw)
+            if m:
+                val = int(m.group(1))
+                if val >= 1:
+                    return min(val, MAX_ETA_MINUTES)
+    return None
+
+
 def parse_delivery(data: dict, order_id: str) -> Delivery:
-    """Only a known stage counts. Anything odd raises, so a bad answer is never sent on."""
-    _same(data.get("orderId"), order_id, "orderId")
+    """Demo Mart strict stage parsing, with best-effort fallback for Swiggy-shaped responses."""
+    if "orderId" in data:
+        _same(data.get("orderId"), order_id, "orderId")
     stage = data.get("stage")
-    if stage not in DELIVERY_STAGES:
+    if stage in DELIVERY_STAGES and isinstance(data.get("delivered"), bool):
+        if _flag(data.get("delivered"), "delivered") is not (stage == "DELIVERED"):
+            raise _fail("delivered flag")
+        minutes = data.get("etaMinutes")
+        if stage != "OUT_FOR_DELIVERY" or minutes is None:
+            return Delivery(stage, None)
+        minutes = _whole(minutes, "etaMinutes", minimum=1)
+        return Delivery(stage, min(minutes, MAX_ETA_MINUTES))
+    # Best-effort Swiggy-shaped fallback (no Demo Mart `stage` field).
+    if data.get("delivered") is True:
+        return Delivery(
+            "DELIVERED", None, _safe_detail(data.get("statusText") or data.get("statusMessage"))
+        )
+    candidates = [
+        data.get(k)
+        for k in ("statusText", "statusMessage", "currentStatus", "orderStatus", "status")
+        if isinstance(data.get(k), str) and data.get(k).strip()
+    ]
+    inferred = None
+    for text in candidates:
+        inferred = _infer_stage(text)
+        if inferred is not None:
+            break
+    if inferred is None:
         raise _fail("delivery stage")
-    if _flag(data.get("delivered"), "delivered") is not (stage == "DELIVERED"):
-        raise _fail("delivered flag")
-    minutes = data.get("etaMinutes")
-    if stage != "OUT_FOR_DELIVERY" or minutes is None:
-        return Delivery(stage, None)
-    minutes = _whole(minutes, "etaMinutes", minimum=1)
-    return Delivery(stage, min(minutes, MAX_ETA_MINUTES))
+    eta = _extract_eta(data) if inferred == "OUT_FOR_DELIVERY" else None
+    detail = _safe_detail(candidates[0]) if candidates else None
+    return Delivery(inferred, eta, detail)
 
 
 # ----- the client --------------------------------------------------------------------------
+
+
+_ACCOUNT_TOOLS = frozenset({"get_cart", "update_cart", "clear_cart", "checkout", "get_orders"})
 
 
 class StoreClient:
@@ -336,14 +456,27 @@ class StoreClient:
 
     store_id = STORE_ID
 
-    def __init__(self, target: Any, timeout: float = 15.0) -> None:
+    def __init__(self, target: Any, timeout: float = 15.0, account: str | None = None) -> None:
         self._target = target
         self._timeout = timeout
+        self._account = account if account and account != DEFAULT_ACCOUNT else None
+
+    def for_account(self, account: str | None) -> "StoreClient":
+        """Return a client scoped to `account` (or `self` for the default account)."""
+        wanted = account if account and account != DEFAULT_ACCOUNT else None
+        if wanted == self._account:
+            return self
+        return StoreClient(self._target, self._timeout, account=wanted)
 
     async def _call(self, tool: str, args: dict[str, Any]) -> dict:
+        call_args = (
+            {**args, "account": self._account}
+            if self._account is not None and tool in _ACCOUNT_TOOLS
+            else args
+        )
         try:
             async with asyncio.timeout(self._timeout), Client(self._target) as client:
-                result = await client.call_tool(tool, args)
+                result = await client.call_tool(tool, call_args)
         except Exception as exc:  # tool error, network, timeout, protocol: all the same to us
             error = StoreUnavailable(f"{tool} failed: {type(exc).__name__}")
             error.duplicate = "DUPLICATE_ORDER" in str(exc)
@@ -381,16 +514,33 @@ class StoreClient:
         args = {"addressId": address_id, "paymentMethod": UPI}
         return parse_checkout(await self._call("checkout", args))
 
+    async def checkout_cod(self, address_id: str) -> PlacedCod:
+        """Emergency Cash on Delivery checkout (opt-in, low-cap, button-gated)."""
+        args = {"addressId": address_id, "paymentMethod": CASH}
+        return parse_checkout_cod(await self._call("checkout", args))
+
     async def get_orders(self) -> list[StoreOrder]:
         args = {"count": ORDERS_READ, "orderType": "INSTAMART"}
         return parse_orders(await self._call("get_orders", args))
 
     async def delivery_status(self, order_id: str, address_id: str) -> Delivery:
-        """Read only. Never changes the order (PRD v1.5 s. 9C)."""
+        """Read only. Never changes the order (PRD v1.5 s. 9C).
+        Tier 1: get_delivery_status. Tier 2: fall back to get_orders if shape is unparseable."""
         data = await self._call(
             "get_delivery_status", {"orderId": order_id, "addressId": address_id}
         )
-        return parse_delivery(data, order_id)
+        try:
+            return parse_delivery(data, order_id)
+        except StoreUnavailable:
+            orders = await self.get_orders()
+            for order in orders:
+                if order.order_id == order_id:
+                    for raw in (order.status_message, order.current_status, order.status):
+                        if raw:
+                            stage = _infer_stage(raw)
+                            if stage is not None:
+                                return Delivery(stage, None, _safe_detail(raw))
+            raise
 
     async def check_payment_status(self, order_id: str, paas_id: str) -> PaymentStatus:
         data = await self._call("check_payment_status", {"paasId": paas_id, "orderId": order_id})

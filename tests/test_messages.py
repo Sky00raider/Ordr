@@ -138,6 +138,35 @@ def payload(kind: str, **more) -> dict:
             "items": ["Nandini Toned Milk", "Farm Fresh Eggs"],
             "more": 0,
         },
+        "track_fallback": {
+            "order_id": "IM-100001",
+            "minutes_ago": 5,
+            "items": ["Nandini Toned Milk"],
+            "more": 0,
+        },
+        "switched_away": {"asker_label": "Amma", "backup_label": "Priya"},
+        "switched_to_backup": {"mandate_id": "m2", "backup_label": "Priya"},
+        "choose_approver": {"prompt_id": "p1", "labels": ["Ravi", "Priya"]},
+        "approver_set": {"approver_label": "Priya"},
+        "approver_only_one": {"approver_label": "Ravi"},
+        "emergency_cod_offer": {"mandate_id": "m1", "total_paise": 20000, "cap_paise": 30000},
+        "receipt_cod": {"order_id": "IM-100001", "total_paise": 20000},
+        "approver_cod_alert": {
+            "asker_label": "Amma",
+            "order_id": "IM-100001",
+            "total_paise": 20000,
+        },
+        "daily_menu": {
+            "prompt_id": "p1",
+            "items": ["Nandini Toned Milk"],
+            "more": 0,
+            "cadence": "daily",
+            "hour_ist": 8,
+        },
+        "daily_confirm": {"prompt_id": "p1", "items": ["Nandini Toned Milk"], "more": 0},
+        "daily_pick_cadence": {"prompt_id": "p1"},
+        "daily_pick_time": {"prompt_id": "p1"},
+        "daily_saved": {"cadence": "daily", "hour_ist": 8},
     }.get(kind, {"label": "Amma"})
     return {**base, **more}
 

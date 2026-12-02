@@ -94,8 +94,14 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.PROBLEM_SEND: timedelta(minutes=5),
     PromptKind.PROBLEM_NOTED: timedelta(hours=48),
     PromptKind.NUDGE: timedelta(hours=12),
+    PromptKind.APPROVER: timedelta(hours=24),
+    PromptKind.DAILY_MENU: timedelta(hours=24),
+    PromptKind.DAILY_SCHEDULE: timedelta(hours=24),
+    PromptKind.DAILY_TIME: timedelta(hours=24),
+    PromptKind.DAILY_SAVE: timedelta(minutes=15),
 }
 MAX_ASKERS = 5
+MAX_APPROVERS = 2
 MAX_PHRASE = 100  # characters of a remembered phrase
 MAX_LABEL = 40  # characters, after whitespace is collapsed
 MAX_NUMBER_DIGITS = 20
@@ -180,12 +186,18 @@ CREATE TABLE IF NOT EXISTS members (
     lang TEXT NOT NULL CHECK (lang IN ('en', 'kn')),
     voice INTEGER NOT NULL CHECK (voice IN (0, 1)),
     status TEXT NOT NULL CHECK (status IN ('invited', 'active', 'removed', 'expired')),
+    store_account TEXT,
+    preferred_approver_id TEXT REFERENCES members(member_id),
     created_at TEXT NOT NULL,
     joined_at TEXT,
     CHECK ((status = 'invited') = (joined_at IS NULL) OR status IN ('removed', 'expired'))
 );
-CREATE UNIQUE INDEX IF NOT EXISTS one_approver ON members(household_id)
-    WHERE role = '{Role.KID.value}' AND status = 'active';
+DROP INDEX IF EXISTS one_approver;
+CREATE TRIGGER IF NOT EXISTS max_approvers_insert BEFORE INSERT ON members
+WHEN NEW.role = '{Role.KID.value}' AND NEW.status IN ('invited', 'active') AND (
+    SELECT COUNT(*) FROM members WHERE household_id = NEW.household_id
+    AND role = '{Role.KID.value}' AND status IN ('invited', 'active')) >= {MAX_APPROVERS}
+BEGIN SELECT RAISE(ABORT, 'max_approvers: too many approvers'); END;
 CREATE UNIQUE INDEX IF NOT EXISTS one_household_per_number ON members(number)
     WHERE status IN ('invited', 'active');
 CREATE UNIQUE INDEX IF NOT EXISTS one_label ON members(household_id, lower(label))
@@ -193,6 +205,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_label ON members(household_id, lower(label
 CREATE TRIGGER IF NOT EXISTS member_fixed BEFORE UPDATE ON members
 WHEN NEW.member_id IS NOT OLD.member_id OR NEW.household_id IS NOT OLD.household_id
   OR NEW.role IS NOT OLD.role OR NEW.number IS NOT OLD.number
+  OR NEW.store_account IS NOT OLD.store_account
   OR NEW.created_at IS NOT OLD.created_at
   OR (OLD.joined_at IS NOT NULL AND NEW.joined_at IS NOT OLD.joined_at)
 BEGIN SELECT RAISE(ABORT, 'member_fixed: column is fixed'); END;
@@ -225,6 +238,7 @@ CREATE TABLE IF NOT EXISTS mandates (
     id TEXT PRIMARY KEY,
     household_id TEXT NOT NULL REFERENCES households(id),
     asker_id TEXT NOT NULL REFERENCES members(member_id),
+    approver_id TEXT REFERENCES members(member_id),
     store_account TEXT NOT NULL,
     state TEXT NOT NULL,
     request_json TEXT NOT NULL,
@@ -263,6 +277,7 @@ WHEN NEW.request_json IS NOT OLD.request_json
 BEGIN SELECT RAISE(ABORT, 'seal_request: column is fixed'); END;
 CREATE TRIGGER IF NOT EXISTS seal_asker BEFORE UPDATE ON mandates
 WHEN NEW.asker_id IS NOT OLD.asker_id OR NEW.household_id IS NOT OLD.household_id
+  OR NEW.approver_id IS NOT OLD.approver_id
 BEGIN SELECT RAISE(ABORT, 'seal_asker: column is fixed'); END;
 CREATE TRIGGER IF NOT EXISTS seal_stop BEFORE UPDATE ON mandates
 WHEN OLD.stop_requested_at IS NOT NULL AND NEW.stop_requested_at IS NOT OLD.stop_requested_at
@@ -287,6 +302,14 @@ CREATE TABLE IF NOT EXISTS item_memory (
     qty INTEGER NOT NULL CHECK (qty > 0),
     last_confirmed TEXT NOT NULL,
     PRIMARY KEY (member_id, phrase)
+);
+CREATE TABLE IF NOT EXISTS daily_routines (
+    member_id TEXT PRIMARY KEY REFERENCES members(member_id),
+    household_id TEXT NOT NULL REFERENCES households(id),
+    items_json TEXT NOT NULL,
+    cadence TEXT NOT NULL CHECK (cadence IN ('daily', 'weekdays', 'off')),
+    hour_ist INTEGER NOT NULL CHECK (hour_ist BETWEEN 0 AND 23),
+    updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS reminders (
     mandate_id TEXT PRIMARY KEY REFERENCES mandates(id),
@@ -479,13 +502,19 @@ def verify_chain(conn: sqlite3.Connection) -> bool:
 def recipient(
     conn: sqlite3.Connection, household_id: str, role: Role, payload: Mapping[str, Any]
 ) -> str:
-    """Who gets a message for this role: the approver, or the asker who made the mandate."""
+    """Who gets a message for this role: the mandate's approver, or the asker who made it."""
+    mandate_id = payload.get("mandate_id")
     if role is Role.KID:
+        if isinstance(mandate_id, str):
+            mandate = get_mandate(conn, mandate_id)
+            if mandate is not None and mandate["household_id"] == household_id:
+                row = mandate_approver(conn, mandate)
+                if row is not None:
+                    return row["member_id"]
         row = approver_of(conn, household_id)
         if row is None:
             raise RuntimeError("household has no approver")
         return row["member_id"]
-    mandate_id = payload.get("mandate_id")
     row = get_mandate(conn, mandate_id) if isinstance(mandate_id, str) else None
     if row is None or row["household_id"] != household_id:
         raise RuntimeError("asker messages need this household's mandate")
@@ -608,10 +637,11 @@ def add_member(
     voice: bool,
     now: datetime | None = None,
     invited: bool = False,
+    store_account: str | None = None,
 ) -> str:
     """Add one member inside a transaction. Returns the new random `member_id`.
 
-    Active at once (setup), or `invited`: an asker who becomes active only by tapping Join.
+    Active at once (setup), or `invited`: becomes active only by tapping Join.
     Raises MemberError: bad_role, bad_lang, bad_number, bad_label, no_household,
     approver_exists, too_many_askers, number_taken, label_taken.
     """
@@ -623,17 +653,19 @@ def add_member(
     number, label = clean_number(number), clean_label(label)
     if get_household(conn, household_id) is None:
         raise MemberError("no_household")
-    if invited and role is not Role.PARENT:
-        raise MemberError("bad_role")
     if member_for_number(conn, number, invited=True) is not None:
         raise MemberError("number_taken")
     now = now or utc_now()
     member_id = secrets.token_hex(16)
     status = "invited" if invited else "active"
+    acct = (
+        store_account.strip() if isinstance(store_account, str) and store_account.strip() else None
+    )
     try:
         conn.execute(
             "INSERT INTO members (member_id, household_id, role, label, number, lang, voice, "
-            "status, created_at, joined_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "status, store_account, created_at, joined_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 member_id,
                 household_id,
@@ -643,6 +675,7 @@ def add_member(
                 lang,
                 int(bool(voice)),
                 status,
+                acct,
                 iso(now),
                 None if invited else iso(now),
             ),
@@ -653,7 +686,7 @@ def add_member(
             raise MemberError("label_taken") from exc
         if "max_askers" in text:
             raise MemberError("too_many_askers") from exc
-        if "members.household_id" in text:
+        if "max_approvers" in text or "members.household_id" in text:
             raise MemberError("approver_exists") from exc
         if "members.number" in text:
             raise MemberError("number_taken") from exc
@@ -803,11 +836,154 @@ def askers_of(conn: sqlite3.Connection, household_id: str) -> list[sqlite3.Row]:
     ).fetchall()
 
 
-def approver_of(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
+def approvers_of(conn: sqlite3.Connection, household_id: str) -> list[sqlite3.Row]:
+    """All active approvers in this household, primary (oldest) first."""
     return conn.execute(
-        "SELECT * FROM members WHERE household_id = ? AND role = ? AND status = 'active'",
+        "SELECT * FROM members WHERE household_id = ? AND role = ? AND status = 'active' "
+        "ORDER BY created_at, rowid",
         (household_id, Role.KID.value),
+    ).fetchall()
+
+
+def approver_of(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
+    rows = approvers_of(conn, household_id)
+    return rows[0] if rows else None
+
+
+def backup_approver_of(
+    conn: sqlite3.Connection, household_id: str, current_approver_id: str | None
+) -> sqlite3.Row | None:
+    """Another active approver in this household besides `current_approver_id`, or None."""
+    for row in approvers_of(conn, household_id):
+        if row["member_id"] != current_approver_id:
+            return row
+    return None
+
+
+def approver_store_account(household: sqlite3.Row, approver: sqlite3.Row | None) -> str:
+    if approver is not None and approver["store_account"]:
+        return str(approver["store_account"])
+    return str(household["store_account"])
+
+
+def target_approver_for(
+    conn: sqlite3.Connection, household_id: str, asker: sqlite3.Row
+) -> sqlite3.Row | None:
+    """Preferred active approver for this asker if set and active, else primary approver."""
+    if asker["role"] == Role.KID.value:
+        return asker
+    pref = asker["preferred_approver_id"]
+    if pref:
+        chosen = get_member(conn, pref)
+        if (
+            chosen is not None
+            and chosen["household_id"] == household_id
+            and chosen["role"] == Role.KID.value
+            and chosen["status"] == "active"
+        ):
+            return chosen
+    return approver_of(conn, household_id)
+
+
+def mandate_approver(conn: sqlite3.Connection, mandate: sqlite3.Row) -> sqlite3.Row | None:
+    """The approver assigned to this mandate (or primary approver for legacy rows)."""
+    assigned = mandate["approver_id"]
+    if assigned:
+        row = get_member(conn, assigned)
+        if row is not None and row["status"] == "active":
+            return row
+    return approver_of(conn, mandate["household_id"])
+
+
+def set_preferred_approver(
+    conn: sqlite3.Connection, asker_id: str, approver_id: str, now: datetime | None = None
+) -> None:
+    assert conn.in_transaction, "preferred approver changes inside a transaction"
+    asker = get_member(conn, asker_id)
+    approver = get_member(conn, approver_id)
+    if (
+        asker is None
+        or approver is None
+        or asker["status"] != "active"
+        or approver["status"] != "active"
+        or approver["role"] != Role.KID.value
+        or approver["household_id"] != asker["household_id"]
+    ):
+        raise ValueError("invalid approver choice")
+    conn.execute(
+        "UPDATE members SET preferred_approver_id = ? WHERE member_id = ?",
+        (approver_id, asker_id),
+    )
+    append_audit(
+        conn,
+        asker["household_id"],
+        None,
+        "preferred_approver_set",
+        {"member_id": asker_id, "approver_id": approver_id},
+        now,
+    )
+
+
+def cod_count_today(conn: sqlite3.Connection, household_id: str, day_ist: str) -> int:
+    row = conn.execute(
+        "SELECT COUNT(*) FROM audit_log WHERE household_id = ? AND event = 'paid_cod' "
+        "AND json_extract(data_json, '$.day') = ?",
+        (household_id, day_ist),
     ).fetchone()
+    return int(row[0]) if row else 0
+
+
+def get_daily_routine(conn: sqlite3.Connection, member_id: str) -> sqlite3.Row | None:
+    return conn.execute("SELECT * FROM daily_routines WHERE member_id = ?", (member_id,)).fetchone()
+
+
+def upsert_daily_routine(
+    conn: sqlite3.Connection,
+    *,
+    member_id: str,
+    household_id: str,
+    items: list[dict[str, Any]],
+    cadence: str = "daily",
+    hour_ist: int = 8,
+    now: datetime | None = None,
+) -> None:
+    assert conn.in_transaction
+    stamp = iso(now or utc_now())
+    conn.execute(
+        "INSERT INTO daily_routines "
+        "(member_id, household_id, items_json, cadence, hour_ist, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(member_id) DO UPDATE SET "
+        "items_json = excluded.items_json, cadence = excluded.cadence, "
+        "hour_ist = excluded.hour_ist, updated_at = excluded.updated_at",
+        (member_id, household_id, _json(items), cadence, hour_ist, stamp),
+    )
+    append_audit(
+        conn,
+        household_id,
+        None,
+        "daily_routine_saved",
+        {"member_id": member_id, "cadence": cadence, "hour_ist": hour_ist, "count": len(items)},
+        now,
+    )
+
+
+def delete_daily_routine(
+    conn: sqlite3.Connection, member_id: str, now: datetime | None = None
+) -> bool:
+    assert conn.in_transaction
+    member = get_member(conn, member_id)
+    gone = conn.execute("DELETE FROM daily_routines WHERE member_id = ?", (member_id,)).rowcount
+    if gone and member is not None:
+        append_audit(
+            conn,
+            member["household_id"],
+            None,
+            "daily_routine_cleared",
+            {"member_id": member_id},
+            now,
+        )
+    return bool(gone)
 
 
 # ----- prompts -----------------------------------------------------------------------------
@@ -1209,6 +1385,8 @@ def create_mandate(
     ttl: timedelta,
     now: datetime | None = None,
     held: bool = False,
+    approver_id: str | None = None,
+    store_account: str | None = None,
 ) -> str:
     """Reserve the mandate row in WAITING_FOR_CART, with no cart, hash, quote or totals.
 
@@ -1231,17 +1409,25 @@ def create_mandate(
     asker = get_member(conn, asker_id) if isinstance(asker_id, str) else None
     if asker is None or asker["status"] != "active" or asker["household_id"] != household_id:
         raise ValueError("asker must be an active member of this household")
+    target = (
+        get_member(conn, approver_id)
+        if approver_id is not None
+        else target_approver_for(conn, household_id, asker)
+    )
+    assigned_approver = target["member_id"] if target is not None else None
+    account = store_account or approver_store_account(household, target)
     now = now or utc_now()
     mandate_id = uuid.uuid4().hex
     try:
         conn.execute(
-            "INSERT INTO mandates (id, household_id, asker_id, store_account, state, "
-            "request_json, nonce, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO mandates (id, household_id, asker_id, approver_id, store_account, state, "
+            "request_json, nonce, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 mandate_id,
                 household_id,
                 asker_id,
-                household["store_account"],
+                assigned_approver,
+                account,
                 state.value,
                 request_json,
                 secrets.token_hex(16),
@@ -1251,7 +1437,7 @@ def create_mandate(
         )
     except sqlite3.IntegrityError as exc:
         if "max_held" in str(exc):
-            raise QueueFull(household["store_account"]) from exc
+            raise QueueFull(account) from exc
         if "asker_id" in str(exc):
             raise AlreadyHeld(asker_id) from exc
         if "store_account" in str(exc):

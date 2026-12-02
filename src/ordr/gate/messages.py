@@ -510,6 +510,11 @@ T["en"].update(
         "track_line": "Order from {label}: {stage}.",
         "track_none": "You have no order on the way.",
         "track_unknown": "I could not check the store just now. Please ask again in a minute.",
+        "track_fallback": (
+            "Your order ({order_id}, confirmed {minutes} min ago) is at the store. "
+            "Live tracking is not available right now. Check the store app or ask again soon."
+        ),
+        "track_detail": "Store update: {detail}",
         # Daily nudge (PRD v1.5 s. 9E / 11A).
         "nudge_ask": "Need {items} today? Tap {yes} to build your order, or {no}.",
         "nudge_no": "Okay, nothing ordered today.",
@@ -519,6 +524,39 @@ T["en"].update(
         "nudge_and": "{a} and {b}",
         "ad_tag": "Ad",
         "ad_spoken": "sponsored",
+        # Backup approver (Phase 3)
+        "switched_away": "{label} sent this order to {backup}. The card above no longer works.",
+        "switched_to_backup": (
+            "Sent to {backup} for approval. Nothing is ordered until they approve."
+        ),
+        "choose_approver": "Who should approve your orders by default? Tap their name.",
+        "approver_set": "Okay. Your orders will go to {approver} first.",
+        "approver_only_one": "Your family has one approver right now: {approver}.",
+        # Opt-in Emergency COD (Phase 4)
+        "emergency_cod_offer": (
+            "No approver has answered yet. Because your order ({total}) is under the "
+            "emergency cash limit ({cap}), you can tap {cod} to pay cash at the door, or {stop}."
+        ),
+        "receipt_cod_head": "Order confirmed (Cash on Delivery). Pay cash at the door.",
+        "receipt_cod_total": "Cash to pay at delivery: {total}.",
+        "approver_cod_alert": (
+            "Alert: {label} placed an emergency Cash on Delivery order ({order_id}) for {total} "
+            "because no approver responded in time. No online payment was taken."
+        ),
+        # Custom daily routine (Phase 5)
+        "daily_empty": (
+            "You have no daily list saved yet. Say something like 'set 2 milk and 1 bread as "
+            "my daily order' to create one."
+        ),
+        "daily_menu": "Your daily list: {items}. Schedule: {cadence} at {hour}.",
+        "daily_confirm": "Save {items} as your daily list? Tap {save} or {cancel}.",
+        "daily_pick_cadence": "How often should I ask about your daily list?",
+        "daily_pick_time": "What time should I ask about your daily list?",
+        "daily_saved": "Saved your daily list ({cadence} at {hour}).",
+        "daily_cleared": "Cleared your daily list.",
+        "cadence_daily": "Every day",
+        "cadence_weekdays": "Weekdays",
+        "cadence_off": "Paused",
     }
 )
 # TODO(Farzin): check every Kannada tracking string below.
@@ -539,6 +577,11 @@ T["kn"].update(
         "track_line": "{label} ಅವರ ಆರ್ಡರ್: {stage}.",
         "track_none": "ನಿಮ್ಮ ಯಾವುದೇ ಆರ್ಡರ್ ದಾರಿಯಲ್ಲಿ ಇಲ್ಲ.",
         "track_unknown": "ಈಗ ಅಂಗಡಿಯಿಂದ ಮಾಹಿತಿ ಸಿಗಲಿಲ್ಲ. ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳಿ.",
+        "track_fallback": (
+            "ನಿಮ್ಮ ಆರ್ಡರ್ ({order_id}, {minutes} ನಿಮಿಷದ ಹಿಂದೆ ದೃಢಪಟ್ಟಿದೆ) ಅಂಗಡಿಯಲ್ಲಿದೆ. "
+            "ಲೈವ್ ಟ್ರ್ಯಾಕಿಂಗ್ ಈಗ ಲಭ್ಯವಿಲ್ಲ. ಅಂಗಡಿ ಆ್ಯಪ್ ನೋಡಿ ಅಥವಾ ಒಂದು ನಿಮಿಷದ ನಂತರ ಮತ್ತೆ ಕೇಳಿ."
+        ),
+        "track_detail": "ಅಂಗಡಿ ಮಾಹಿತಿ: {detail}",
         # TODO(Farzin): check daily nudge Kannada strings (PRD v1.5 s. 9E).
         "nudge_ask": "ಇಂದು {items} ಬೇಕೇ? ಆರ್ಡರ್ ಮಾಡಲು {yes} ಒತ್ತಿ, ಇಲ್ಲವಾದರೆ {no} ಒತ್ತಿ.",
         "nudge_no": "ಸರಿ, ಇಂದು ಏನನ್ನೂ ಆರ್ಡರ್ ಮಾಡಿಲ್ಲ.",
@@ -547,6 +590,34 @@ T["kn"].update(
         # TODO(Farzin): check Kannada sponsored pick labels (PRD v1.5 s. 9E).
         "ad_tag": "ಜಾಹೀರಾತು",
         "ad_spoken": "ಪ್ರಾಯೋಜಿತ",
+        # Backup approver (Phase 3)
+        "switched_away": "{label} ಈ ಆರ್ಡರ್ ಅನ್ನು {backup} ಅವರಿಗೆ ಕಳುಹಿಸಿದ್ದಾರೆ. ಮೇಲಿನ ಕಾರ್ಡ್ ಈಗ ಕೆಲಸ ಮಾಡುವುದಿಲ್ಲ.",
+        "switched_to_backup": "ಒಪ್ಪಿಗೆಗಾಗಿ {backup} ಅವರಿಗೆ ಕಳುಹಿಸಲಾಗಿದೆ. ಅವರು ಒಪ್ಪುವವರೆಗೆ ಆರ್ಡರ್ ಆಗುವುದಿಲ್ಲ.",
+        "choose_approver": "ನಿಮ್ಮ ಆರ್ಡರ್‌ಗಳಿಗೆ ಯಾರು ಮೊದಲು ಒಪ್ಪಿಗೆ ನೀಡಬೇಕು? ಅವರ ಹೆಸರು ಒತ್ತಿ.",
+        "approver_set": "ಸರಿ. ನಿಮ್ಮ ಆರ್ಡರ್‌ಗಳು ಮೊದಲು {approver} ಅವರಿಗೆ ಹೋಗುತ್ತವೆ.",
+        "approver_only_one": "ನಿಮ್ಮ ಮನೆಯಲ್ಲಿ ಈಗ ಒಬ್ಬರೇ ಒಪ್ಪಿಗೆದಾರರಿದ್ದಾರೆ: {approver}.",
+        # Opt-in Emergency COD (Phase 4)
+        "emergency_cod_offer": (
+            "ಇನ್ನೂ ಯಾರೂ ಒಪ್ಪಿಗೆ ನೀಡಿಲ್ಲ. ನಿಮ್ಮ ಆರ್ಡರ್ ({total}) ತುರ್ತು ನಗದು ಮಿತಿ ({cap}) ಒಳಗಿದೆ. "
+            "ಮನೆಬಾಗಿಲಲ್ಲಿ ನಗದು ನೀಡಲು {cod} ಒತ್ತಿ, ಅಥವಾ {stop} ಒತ್ತಿ."
+        ),
+        "receipt_cod_head": "ಆರ್ಡರ್ ದೃಢಪಟ್ಟಿದೆ (ನಗದು ಪಾವತಿ). ಮನೆಬಾಗಿಲಲ್ಲಿ ನಗದು ನೀಡಿ.",
+        "receipt_cod_total": "ಡೆಲಿವರಿಯಲ್ಲಿ ನೀಡಬೇಕಾದ ನಗದು: {total}.",
+        "approver_cod_alert": (
+            "ಎಚ್ಚರಿಕೆ: ಯಾರೂ ಉತ್ತರಿಸದ ಕಾರಣ {label} ತುರ್ತು ನಗದು ಆರ್ಡರ್ ({order_id}, {total}) ಮಾಡಿದ್ದಾರೆ. "
+            "ಆನ್‌ಲೈನ್ ಪಾವತಿ ಆಗಿಲ್ಲ."
+        ),
+        # Custom daily routine (Phase 5)
+        "daily_empty": "ನಿಮ್ಮ ದೈನಂದಿನ ಪಟ್ಟಿ ಇನ್ನೂ ಇಲ್ಲ. '2 ಹಾಲು ಮತ್ತು 1 ಬ್ರೆಡ್ ದೈನಂದಿನ ಪಟ್ಟಿಗೆ ಸೇರಿಸಿ' ಎಂದು ಹೇಳಿ.",
+        "daily_menu": "ನಿಮ್ಮ ದೈನಂದಿನ ಪಟ್ಟಿ: {items}. ವೇಳಾಪಟ್ಟಿ: {cadence}, {hour}.",
+        "daily_confirm": "{items} ಅನ್ನು ದೈನಂದಿನ ಪಟ್ಟಿಯಾಗಿ ಉಳಿಸಬೇಕೇ? {save} ಅಥವಾ {cancel} ಒತ್ತಿ.",
+        "daily_pick_cadence": "ದೈನಂದಿನ ಪಟ್ಟಿ ಎಷ್ಟು ಸಲ ಕೇಳಬೇಕು?",
+        "daily_pick_time": "ದೈನಂದಿನ ಪಟ್ಟಿ ಯಾವ ಸಮಯಕ್ಕೆ ಕೇಳಬೇಕು?",
+        "daily_saved": "ದೈನಂದಿನ ಪಟ್ಟಿ ಉಳಿಸಲಾಗಿದೆ ({cadence}, {hour}).",
+        "daily_cleared": "ದೈನಂದಿನ ಪಟ್ಟಿ ಅಳಿಸಲಾಗಿದೆ.",
+        "cadence_daily": "ಪ್ರತಿದಿನ",
+        "cadence_weekdays": "ವಾರದ ದಿನಗಳು",
+        "cadence_off": "ನಿಲ್ಲಿಸಲಾಗಿದೆ",
     }
 )
 
@@ -948,6 +1019,7 @@ FRESH_ORDER_KINDS = (
     "handoff_cancelled",
     "handoff_failed",
     "handed_off",
+    "emergency_cod_offer",
 )
 # Who each kind is written for. Rendering any other pair is refused.
 KIND_ROLES: dict[str, frozenset[Role]] = {
@@ -1000,6 +1072,7 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "delivery_line": frozenset({Role.KID}),
     "track_none": frozenset({Role.PARENT}),
     "track_unknown": frozenset({Role.PARENT}),
+    "track_fallback": frozenset({Role.PARENT}),
     "track_state": frozenset({Role.PARENT}),
     "settings_show": BOTH,
     # After delivery (PRD v1.5 s. 9D): the asker's check and problem steps, the approver's
@@ -1019,6 +1092,21 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "nudge_ask": frozenset({Role.PARENT}),
     "nudge_no": frozenset({Role.PARENT}),
     "nudge_unavailable": frozenset({Role.PARENT}),
+    "switched_away": frozenset({Role.KID}),
+    "switched_to_backup": frozenset({Role.PARENT}),
+    "choose_approver": frozenset({Role.PARENT}),
+    "approver_set": frozenset({Role.PARENT}),
+    "approver_only_one": frozenset({Role.PARENT}),
+    "emergency_cod_offer": frozenset({Role.PARENT}),
+    "receipt_cod": frozenset({Role.PARENT}),
+    "approver_cod_alert": frozenset({Role.KID}),
+    "daily_empty": frozenset({Role.PARENT}),
+    "daily_menu": frozenset({Role.PARENT}),
+    "daily_confirm": frozenset({Role.PARENT}),
+    "daily_pick_cadence": frozenset({Role.PARENT}),
+    "daily_pick_time": frozenset({Role.PARENT}),
+    "daily_saved": frozenset({Role.PARENT}),
+    "daily_cleared": frozenset({Role.PARENT}),
     **{
         kind: frozenset({Role.KID})
         for kind in (
@@ -1059,9 +1147,24 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "problem_extra": PromptKind.PROBLEM_SEND,
     "problem_report": PromptKind.PROBLEM_NOTED,
     "nudge_ask": PromptKind.NUDGE,
+    "choose_approver": PromptKind.APPROVER,
+    "daily_menu": PromptKind.DAILY_MENU,
+    "daily_confirm": PromptKind.DAILY_SAVE,
+    "daily_pick_cadence": PromptKind.DAILY_SCHEDULE,
+    "daily_pick_time": PromptKind.DAILY_TIME,
 }
 # Kinds whose builder writes option buttons itself: (action, label, option), labels from data.
-OPTION_KINDS = frozenset({"remove_choose", "choice_ask", "problem_which", "problem_why"})
+OPTION_KINDS = frozenset(
+    {
+        "remove_choose",
+        "choice_ask",
+        "problem_which",
+        "problem_why",
+        "choose_approver",
+        "daily_pick_cadence",
+        "daily_pick_time",
+    }
+)
 # Kinds that become a list message when they have more than 3 buttons.
 LIST_KINDS = frozenset({"choice_ask", "problem_which", "problem_why"})
 # Kinds with a link button where the channel has one: kind -> its label's template key.
@@ -1403,7 +1506,8 @@ def _edit_how(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_
 
 def _urgent_sent(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
     key = "urgent_again" if p.get("again") is True else "urgent_sent"
-    return _plain(_t(lang, key, approver=_name(p, "approver_label"))), []
+    buttons = [Action.SWITCH_APPROVER] if p.get("has_backup") is True else []
+    return _plain(_t(lang, key, approver=_name(p, "approver_label"))), buttons
 
 
 def _kid_card(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -1558,8 +1662,30 @@ def _delivery_status(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> 
     if more:
         items = _t(lang, "track_more", items=items, n=more)
     draft = _plain(_t(lang, key, **values), _t(lang, "track_items", items=items))
+    raw_detail = p.get("detail")
+    if isinstance(raw_detail, str) and raw_detail.strip():
+        draft.end.append(_t(lang, "track_detail", detail=_clean(raw_detail, "detail", 80)))
     if role is Role.PARENT:
         draft.spoken = draft.head  # the stage only: item names are in the text
+    return draft, []
+
+
+def _track_fallback(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    order_id = _clean(p.get("order_id") or "order", "order_id", MAX_ORDER_ID)
+    minutes = _whole(p.get("minutes_ago", 0), "minutes_ago")
+    names = p.get("items") or []
+    head = _t(lang, "track_fallback", order_id=order_id, minutes=minutes)
+    if isinstance(names, Sequence) and not isinstance(names, str) and names:
+        shown = [_clean(name, "item", TRACK_NAME) for name in names[:MAX_TRACK_ITEMS]]
+        items = ", ".join(shown)
+        more = _whole(p.get("more", 0), "more")
+        if more:
+            items = _t(lang, "track_more", items=items, n=more)
+        draft = _plain(head, _t(lang, "track_items", items=items))
+    else:
+        draft = _plain(head)
+    if role is Role.PARENT:
+        draft.spoken = head
     return draft, []
 
 
@@ -1988,7 +2114,145 @@ def _nudge_ask(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[
         yes=label(Action.NUDGE_YES, lang),
         no=label(Action.NUDGE_NO, lang),
     )
-    return _plain(text), [Action.NUDGE_YES, Action.NUDGE_NO]
+    return _plain(text), [Action.NUDGE_YES, Action.NUDGE_ADD, Action.NUDGE_NO]
+
+
+def _fmt_hour(hour: int) -> str:
+    if hour == 0:
+        return "12:00 AM"
+    if hour < 12:
+        return f"{hour}:00 AM"
+    if hour == 12:
+        return "12:00 PM"
+    return f"{hour - 12}:00 PM"
+
+
+def _nudge_items_text(p: Mapping[str, Any], lang: str) -> str:
+    names = p["items"]
+    shown = [_clean(name, "item", TRACK_NAME) for name in names[:MAX_TRACK_ITEMS]]
+    more = _whole(p.get("more", 0), "more")
+    if len(shown) == 1 and not more:
+        return shown[0]
+    if len(shown) == 2 and not more:
+        return _t(lang, "nudge_and", a=shown[0], b=shown[1])
+    items = ", ".join(shown)
+    if more:
+        items = _t(lang, "track_more", items=items, n=more)
+    return items
+
+
+def _switched_away(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return (
+        _plain(
+            _t(
+                lang,
+                "switched_away",
+                label=_name(p, "asker_label"),
+                backup=_name(p, "backup_label"),
+            )
+        ),
+        [],
+    )
+
+
+def _switched_to_backup(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    return (
+        _plain(_t(lang, "switched_to_backup", backup=_name(p, "backup_label"))),
+        [Action.CHANGE, Action.URGENT, Action.STOP],
+    )
+
+
+def _choose_approver(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    labels = p.get("labels") or []
+    buttons: list[tuple[Action, str, int | None]] = [
+        (Action.PICK_APPROVER, f"{i + 1}. {_clean(lbl, 'label', 16)}", i)
+        for i, lbl in enumerate(labels[:3])
+    ]
+    return _plain(_t(lang, "choose_approver")), buttons
+
+
+def _emergency_cod_offer(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "emergency_cod_offer",
+        total=money(p["total_paise"], lang),
+        cap=money(p["cap_paise"], lang),
+        cod=label(Action.EMERGENCY_COD, lang),
+        stop=label(Action.STOP, lang),
+    )
+    return _plain(text), [Action.EMERGENCY_COD, Action.STOP]
+
+
+def _receipt_cod(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    oid = _clean(p["order_id"], "order_id", MAX_ORDER_ID)
+    total = money(p["total_paise"], lang)
+    draft = _plain(
+        _t(lang, "receipt_cod_head"),
+        _t(lang, "order_id", order_id=oid),
+        _t(lang, "receipt_cod_total", total=total),
+    )
+    draft.spoken = f"{_t(lang, 'receipt_cod_head')} {_t(lang, 'receipt_cod_total', total=total)}"
+    return draft, []
+
+
+def _approver_cod_alert(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    return (
+        _plain(
+            _t(
+                lang,
+                "approver_cod_alert",
+                label=_name(p, "asker_label"),
+                order_id=_clean(p["order_id"], "order_id", MAX_ORDER_ID),
+                total=money(p["total_paise"], lang),
+            )
+        ),
+        [],
+    )
+
+
+def _daily_menu(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    cadence = _t(lang, f"cadence_{p['cadence']}")
+    hour = _fmt_hour(_whole(p["hour_ist"], "hour_ist"))
+    text = _t(lang, "daily_menu", items=_nudge_items_text(p, lang), cadence=cadence, hour=hour)
+    return _plain(text), [Action.DAILY_SCHEDULE, Action.DAILY_TIME, Action.DAILY_CLEAR]
+
+
+def _daily_confirm(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    text = _t(
+        lang,
+        "daily_confirm",
+        items=_nudge_items_text(p, lang),
+        save=label(Action.DAILY_SAVE, lang),
+        cancel=label(Action.DAILY_CANCEL, lang),
+    )
+    return _plain(text), [Action.DAILY_SAVE, Action.DAILY_CANCEL]
+
+
+def _daily_pick_cadence(
+    p: Mapping[str, Any], role: Role, lang: str, dup: bool
+) -> tuple[_Draft, list]:
+    opts = [
+        (Action.DAILY_SET_CADENCE, _t(lang, f"cadence_{c}"), i)
+        for i, c in enumerate(("daily", "weekdays", "off"))
+    ]
+    return _plain(_t(lang, "daily_pick_cadence")), opts
+
+
+def _daily_pick_time(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    opts = [(Action.DAILY_SET_TIME, _fmt_hour(h), i) for i, h in enumerate((7, 8, 18))]
+    return _plain(_t(lang, "daily_pick_time")), opts
+
+
+def _daily_saved(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    cadence = _t(lang, f"cadence_{p['cadence']}")
+    hour = _fmt_hour(_whole(p["hour_ist"], "hour_ist"))
+    return _plain(_t(lang, "daily_saved", cadence=cadence, hour=hour)), []
 
 
 def _problem_which(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
@@ -2116,6 +2380,7 @@ BUILDERS = {
     "delivery_line": _delivery_line,
     "track_none": _fixed("track_none"),
     "track_unknown": _fixed("track_unknown"),
+    "track_fallback": _track_fallback,
     "track_state": _track_state,
     "settings_show": _settings_show,
     "choice_ask": _choice_ask,
@@ -2133,6 +2398,21 @@ BUILDERS = {
     "nudge_ask": _nudge_ask,
     "nudge_no": _fixed("nudge_no"),
     "nudge_unavailable": _fixed("nudge_unavailable"),
+    "switched_away": _switched_away,
+    "switched_to_backup": _switched_to_backup,
+    "choose_approver": _choose_approver,
+    "approver_set": _approver_fixed("approver_set"),
+    "approver_only_one": _approver_fixed("approver_only_one"),
+    "emergency_cod_offer": _emergency_cod_offer,
+    "receipt_cod": _receipt_cod,
+    "approver_cod_alert": _approver_cod_alert,
+    "daily_empty": _fixed("daily_empty"),
+    "daily_menu": _daily_menu,
+    "daily_confirm": _daily_confirm,
+    "daily_pick_cadence": _daily_pick_cadence,
+    "daily_pick_time": _daily_pick_time,
+    "daily_saved": _daily_saved,
+    "daily_cleared": _fixed("daily_cleared"),
     **{
         kind: _fixed(kind)
         for kind in (
