@@ -63,7 +63,7 @@ async def test_change_goes_back_to_prepared_and_tells_both(w):
     readback = w.outbox("readback")[-1]
     assert readback["to"] == "parent" and readback["changing"] is True
     text = render("readback", Role.PARENT, readback, lang="en").text
-    assert text.startswith("Your order is back with you")
+    assert text.startswith("✏ Your order is back with you")
     assert not WRITES & set(w.calls[calls:])  # nothing in the store changes
 
 

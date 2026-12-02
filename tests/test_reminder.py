@@ -158,7 +158,7 @@ async def test_the_reminder_card_leaves_out_the_queue_line(w):
         text = render("kid_card", Role.KID, card, lang=lang, phrase="blue kettle").text
         assert "waiting" not in text and "ಕಾಯುತ್ತಿದೆ" not in text
     text = render("kid_card", Role.KID, card, lang="en", phrase="blue kettle").text
-    assert text.startswith("Reminder: order from Amma:")
+    assert text.startswith("⏰ Reminder: order from Amma:")
 
 
 @pytest.mark.parametrize("lang", ["en", "kn"])

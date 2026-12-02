@@ -134,7 +134,7 @@ async def test_one_card_to_the_approver_and_nothing_to_the_asker(w):
         assert [a for a, _ in shown.buttons] == [Action.APPROVE, Action.REJECT]
         assert PHRASE in shown.text and "Rs 375" in shown.text.replace("ರೂ", "Rs")
     assert render("kid_card", Role.KID, card, lang="en", phrase=PHRASE).text.startswith(
-        "Your AI made this list. Please check it:"
+        "🤖 Your AI made this list. Please check it:"
     )
     # The outbox sends it now, while the order is PREPARED.
     assert _stale(w.db.conn(), "kid_card", card) is None
