@@ -28,13 +28,13 @@ An **asker** (elder parent, cook, anyone who cannot or should not pay) sends a W
 ## Decisions (do not reopen)
 - WhatsApp is Ordr's only channel for people. Telegram is for testing and backup (Meta appeal pending, Vonage sandbox hoped for the final demo). Ordr web pages may only explain and link into the chat (home page) or show the demo (local judge screen, read-only, 127.0.0.1). No sign-in, forms, setup, approvals or payments on the web. The demo store app is the store's UI, not Ordr's, so it is allowed.
 - Phase 1: the WhatsApp bot is the only MCP client. Phase 2: outside MCP agents (Claude Code, Claude Desktop) connect with per-member keys on a separate endpoint (an asker's, or the approver's own for one tap). They still cannot Confirm, Approve or pay.
-- Generic roles: asker and approver, no hard-coded types. Each member has a label, language (`en`, `kn`) and voice on or off. One approver per household, up to 5 askers. One open order per approver; others wait in Ordr's queue, never in the store cart.
+- Generic roles: asker and approver, no hard-coded types. Each member has a label, language (`en`, `kn`) and voice on or off. One approver per household plus an optional backup approver (max 2), up to 5 askers. One open order per approver; others wait in Ordr's queue, never in the store cart.
 - Store account is the approver's, who pays. Delivery to the household's fixed saved address.
 - Demo store is a dummy Swiggy Instamart: Swiggy's documented tool names, made-up products. Label it "Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders. Live access pending." No Swiggy logo, colours or badge.
 - Hoped-for vendors: Swiggy Instamart, Zepto. Access is pending. ONDC is a roadmap line only (no shopping MCP). A second dummy store is last priority.
 - Groceries and essentials only. No prescription medicines.
-- Safe-phrase kept on the approver's approve, pay, cart and key messages (PRD v1.5 s. 9E). Two caps, fixed at setup: Rs 1,500 per order, Rs 6,000 per month (placeholders).
-- No emergency wallet or auto-pay: urgent flag, earlier reminder, backup approver instead. Sponsored items only as a labelled first tap choice for vague requests (PRD v1.5 s. 9E).
+- Safe-phrase kept on the approver's approve, pay, cart and key messages (PRD v1.5 s. 9E). Caps set by the approver in chat ("limits", then tap Save): defaults Rs 1,500 per order, Rs 6,000 per month (PRD v1.5 s. 9E).
+- No emergency wallet or auto-pay: urgent flag, backup approver, and opt-in emergency cash on delivery (approver turns it on, low cap, only after every approver had the order, asker's tap) instead. Sponsored items only as a labelled first tap choice for vague requests (PRD v1.5 s. 9E).
 - Dropped: Flatmate Gate. Roadmap: Razorpay, live vendors, cross-store checks.
 
 ## Rules the code must keep

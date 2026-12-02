@@ -68,6 +68,16 @@ from ordr.gate.messages import MessageTooLong, check_fits
 from ordr.gate.store_client import StoreClient, StoreProduct, StoreUnavailable
 from ordr.untrusted import clean_product_text
 
+
+@dataclass(frozen=True)
+class Limits:
+    """A household's caps in paise. `cod` 0 means cash on delivery is off."""
+
+    per_order: int
+    monthly: int
+    cod: int
+
+
 log = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -522,7 +532,8 @@ class Gate:
             if exc.code == "over_cap":
                 monthly = exc.reason == "per_month"
                 why = "over_cap_month" if monthly else "over_cap_order"
-                cap = self.policy.monthly_cap_paise if monthly else self.policy.per_order_cap_paise
+                caps = self.limits(self.db.conn(), household["id"])
+                cap = caps.monthly if monthly else caps.per_order
         except StoreUnavailable:
             pass
         except BaseException:
@@ -665,16 +676,26 @@ class Gate:
             out["one_tap"] = True
         return out
 
+    def limits(self, conn: sqlite3.Connection, household_id: str) -> Limits:
+        """The household's caps: the approver's own (PRD v1.5 s. 9E), else policy.json."""
+        row = gdb.get_limits(conn, household_id)
+        if row is None:
+            return Limits(
+                self.policy.per_order_cap_paise,
+                self.policy.monthly_cap_paise,
+                self.policy.emergency_cod_cap_paise,
+            )
+        return Limits(row["per_order_cap_paise"], row["monthly_cap_paise"], row["cod_cap_paise"])
+
     def _check_caps(self, row: sqlite3.Row, cart: Cart, now: datetime) -> int:
         """The caps and the size check on a cart the store read back. Returns the price ceiling.
         Writes nothing. Raises over_cap (reason per_order or per_month) or order_too_large."""
         # Ceiling = total + slack, never above a cap. Only the total itself can be over a cap:
         # a Rs 1,480 cart under a Rs 1,500 cap gets a Rs 1,500 ceiling, not a refusal.
-        if cart.total_paise > self.policy.per_order_cap_paise:
+        caps = self.limits(self.db.conn(), row["household_id"])
+        if cart.total_paise > caps.per_order:
             raise GateError("over_cap", "per_order")
-        max_total = min(
-            cart.total_paise + self.policy.surge_ceiling_paise, self.policy.per_order_cap_paise
-        )
+        max_total = min(cart.total_paise + self.policy.surge_ceiling_paise, caps.per_order)
         try:  # every card must show every item line and the address, in full
             check_fits(
                 [
@@ -694,7 +715,7 @@ class Gate:
         except (MessageTooLong, ValueError) as exc:
             raise GateError("order_too_large", type(exc).__name__) from exc
         with self.db.tx() as conn:
-            left = self.policy.monthly_cap_paise - self.spent_this_month(conn, row, now)
+            left = caps.monthly - self.spent_this_month(conn, row, now)
         if cart.total_paise > left:
             raise GateError("over_cap", "per_month")
         # Only ever lowers the ceiling, so the cards checked above still fit.

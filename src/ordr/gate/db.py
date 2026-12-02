@@ -99,6 +99,7 @@ PROMPT_TTL: dict[PromptKind, timedelta] = {
     PromptKind.DAILY_SCHEDULE: timedelta(hours=24),
     PromptKind.DAILY_TIME: timedelta(hours=24),
     PromptKind.DAILY_SAVE: timedelta(minutes=15),
+    PromptKind.LIMITS: timedelta(minutes=15),
 }
 MAX_ASKERS = 5
 MAX_APPROVERS = 2
@@ -303,6 +304,15 @@ CREATE TABLE IF NOT EXISTS item_memory (
     last_confirmed TEXT NOT NULL,
     PRIMARY KEY (member_id, phrase)
 );
+CREATE TABLE IF NOT EXISTS household_limits (
+    household_id TEXT PRIMARY KEY REFERENCES households(id),
+    per_order_cap_paise INTEGER NOT NULL CHECK (per_order_cap_paise > 0),
+    monthly_cap_paise INTEGER NOT NULL CHECK (monthly_cap_paise >= per_order_cap_paise),
+    cod_cap_paise INTEGER NOT NULL
+        CHECK (cod_cap_paise >= 0 AND cod_cap_paise <= per_order_cap_paise),
+    updated_at TEXT NOT NULL,
+    updated_by TEXT NOT NULL REFERENCES members(member_id)
+);
 CREATE TABLE IF NOT EXISTS daily_routines (
     member_id TEXT PRIMARY KEY REFERENCES members(member_id),
     household_id TEXT NOT NULL REFERENCES households(id),
@@ -401,6 +411,32 @@ def _json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
+# Columns added on 2 Dec (backup approver). A database made before then gets them here, before
+# the schema runs, and its two seal triggers are made again so they cover the new columns.
+_NEW_COLUMNS = {
+    "members": (
+        ("store_account", "TEXT"),
+        ("preferred_approver_id", "TEXT REFERENCES members(member_id)"),
+    ),
+    "mandates": (("approver_id", "TEXT REFERENCES members(member_id)"),),
+}
+
+
+def _add_new_columns(conn: sqlite3.Connection) -> None:
+    added = False
+    for table, columns in _NEW_COLUMNS.items():
+        have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if not have:
+            continue  # a new database: the schema makes the table with every column
+        for name, kind in columns:
+            if name not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                added = True
+    if added:
+        conn.execute("DROP TRIGGER IF EXISTS member_fixed")
+        conn.execute("DROP TRIGGER IF EXISTS seal_asker")
+
+
 class Database:
     """One SQLite file. Each thread gets its own connection."""
 
@@ -409,6 +445,7 @@ class Database:
         self._local = threading.local()
         self._all: list[sqlite3.Connection] = []
         self._guard = threading.Lock()
+        _add_new_columns(self.conn())
         self.conn().executescript(SCHEMA)
 
     def conn(self) -> sqlite3.Connection:
@@ -931,6 +968,46 @@ def cod_count_today(conn: sqlite3.Connection, household_id: str, day_ist: str) -
         (household_id, day_ist),
     ).fetchone()
     return int(row[0]) if row else 0
+
+
+def get_limits(conn: sqlite3.Connection, household_id: str) -> sqlite3.Row | None:
+    """The approver's own caps for this household, or None (policy.json defaults)."""
+    return conn.execute(
+        "SELECT * FROM household_limits WHERE household_id = ?", (household_id,)
+    ).fetchone()
+
+
+def set_limits(
+    conn: sqlite3.Connection,
+    household_id: str,
+    by: str,
+    *,
+    per_order: int,
+    monthly: int,
+    cod: int,
+    now: datetime | None = None,
+) -> None:
+    """Save the approver's caps (paise) in one statement, with an audit row. The table checks
+    monthly >= per order and 0 <= cash on delivery <= per order."""
+    assert conn.in_transaction, "limits change inside a transaction"
+    stamp = iso(now or utc_now())
+    conn.execute(
+        "INSERT INTO household_limits (household_id, per_order_cap_paise, monthly_cap_paise, "
+        "cod_cap_paise, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(household_id) DO UPDATE SET "
+        "per_order_cap_paise = excluded.per_order_cap_paise, "
+        "monthly_cap_paise = excluded.monthly_cap_paise, cod_cap_paise = excluded.cod_cap_paise, "
+        "updated_at = excluded.updated_at, updated_by = excluded.updated_by",
+        (household_id, per_order, monthly, cod, stamp, by),
+    )
+    append_audit(
+        conn,
+        household_id,
+        None,
+        "limits_changed",
+        {"by": by, "per_order": per_order, "monthly": monthly, "cod": cod},
+        now,
+    )
 
 
 def get_daily_routine(conn: sqlite3.Connection, member_id: str) -> sqlite3.Row | None:

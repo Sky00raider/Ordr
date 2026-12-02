@@ -106,6 +106,8 @@ async def test_emergency_cod_happy_path_and_approver_alert(tmp_path):
             )
         )["mandate_id"]
         assert (await actions.act(ASKER_NUM, "c1", Action.CONFIRM.value, mid))["ok"]
+        # Cash on delivery unlocks only after Urgent (PRD v1.5 s. 9E, 2 Dec)
+        assert (await actions.act(ASKER_NUM, "u1", Action.URGENT.value, mid))["ok"]
 
         # Too early: refused
         assert actions.sweep_emergency_cod() == []

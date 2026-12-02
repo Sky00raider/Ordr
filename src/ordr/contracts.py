@@ -125,6 +125,9 @@ class Action(StrEnum):
     DAILY_SET_TIME = "daily_set_time"  # carries `option`: 0=7am, 1=8am, 2=6pm
     DAILY_SAVE = "daily_save"
     DAILY_CANCEL = "daily_cancel"
+    # The approver's own limits (PRD v1.5 s. 9E): typed words only propose, Save applies
+    LIMITS_SAVE = "limits_save"
+    LIMITS_CANCEL = "limits_cancel"
 
 
 class PromptKind(StrEnum):
@@ -150,6 +153,7 @@ class PromptKind(StrEnum):
     DAILY_SCHEDULE = "daily_schedule"  # pick cadence
     DAILY_TIME = "daily_time"  # pick hour
     DAILY_SAVE = "daily_save"  # confirm saving items to daily routine
+    LIMITS = "limits"  # the approver's proposed caps: Save / Cancel
 
 
 _ORDER_ACTIONS = (
@@ -222,6 +226,8 @@ PROMPT_ACTIONS: dict[Action, PromptKind] = {
     Action.DAILY_SET_TIME: PromptKind.DAILY_TIME,
     Action.DAILY_SAVE: PromptKind.DAILY_SAVE,
     Action.DAILY_CANCEL: PromptKind.DAILY_SAVE,
+    Action.LIMITS_SAVE: PromptKind.LIMITS,
+    Action.LIMITS_CANCEL: PromptKind.LIMITS,
 }
 # Prompt kinds answered by text instead of a button. Still one member, once, unexpired, newest.
 TEXT_KINDS = frozenset({PromptKind.ADD})
@@ -287,6 +293,8 @@ LABELS: dict[Action, str] = {
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 Say again",
     Action.FORGET: "🗑 Forget",
+    Action.LIMITS_SAVE: "✅ Save",
+    Action.LIMITS_CANCEL: "↩ Cancel",
     Action.KEEP: "↩ Keep",
     Action.NEW_KEY: "🔑 Get key",
     Action.END_KEY: "🔌 Disconnect",
@@ -330,6 +338,8 @@ LABELS_KN: dict[Action, str] = {
     Action.DECLINE_JOIN: "❌ No / ಬೇಡ",
     Action.SAY_AGAIN: "🎤 ಮತ್ತೆ ಹೇಳಿ",
     Action.FORGET: "🗑 ಮರೆತುಬಿಡಿ",
+    Action.LIMITS_SAVE: "✅ ಉಳಿಸಿ",
+    Action.LIMITS_CANCEL: "↩ ಬೇಡ",
     Action.KEEP: "↩ ಇರಲಿ",
     Action.NEW_KEY: "🔑 ಕೀ ಪಡೆಯಿರಿ",
     Action.END_KEY: "🔌 ಸಂಪರ್ಕ ತೆಗೆಯಿರಿ",

@@ -708,6 +708,31 @@ T["en"].update(
         "problem_noted": "{approver} has seen your report.",
         "problem_none": "I could not find an order delivered in the last 2 days.",
         "report_store": "🛒 Report to store",
+        "limits_head": "Your limits for this family:",
+        "limits_new_head": "New limits:",
+        "limits_order": "Per order: up to {amount}",
+        "limits_month": "Per month: up to {amount}",
+        "limits_cod_on": "Emergency cash on delivery: on, up to {amount}, once a day, only after "
+        "Urgent and when no approver answers",
+        "limits_cod_off": "Emergency cash on delivery: off",
+        "limits_backup_yes": "Backup approver: added",
+        "limits_backup_no": 'Backup approver: none. Send "add backup" to add one',
+        "limits_how": 'To change one, send for example "order cap 2000", "month cap 8000", '
+        '"cash cap 300" or "cash off". Nothing changes until you tap Save.',
+        "limits_confirm": "Tap {save} to use these, or {cancel} to keep the old ones.",
+        "limits_saved_head": "Saved. Your limits now:",
+        "limits_kept": "Nothing changed. Your limits are as before.",
+        "limits_bad_range": "That amount is outside what Ordr allows: {low} to {high}. Nothing "
+        "changed.",
+        "limits_bad_month_below_order": "The monthly limit cannot be below the per-order limit. "
+        "Nothing changed.",
+        "limits_bad_cod_above_order": "Cash on delivery cannot be above the per-order limit. "
+        "Nothing changed.",
+        "backup_ask_contact": "Share the backup approver's contact here. They get a Join button. "
+        "If you do not answer an order, the asker can send it to them.",
+        "backup_full": 'This family already has two approvers. Send "remove" first to change one.',
+        "backup_invited": "I have invited {label} as the backup approver. They join by tapping "
+        "Join. They approve and pay from their own store account.",
         "edit_how": "To change {label}'s order, tap {open} on the card above and edit "
         "the cart in the store app, then pay there. Or tap {reject} and ask {label} to tap "
         "{change}. Ordr never changes an order from typed words.",
@@ -749,6 +774,28 @@ T["kn"].update(
         "problem_noted": "{approver} ನಿಮ್ಮ ದೂರು ನೋಡಿದ್ದಾರೆ.",
         "problem_none": "ಕಳೆದ 2 ದಿನಗಳಲ್ಲಿ ತಲುಪಿದ ಯಾವುದೇ ಆರ್ಡರ್ ಸಿಗಲಿಲ್ಲ.",
         "report_store": "🛒 ಅಂಗಡಿಗೆ ತಿಳಿಸಿ",
+        "limits_head": "ಈ ಕುಟುಂಬಕ್ಕೆ ನಿಮ್ಮ ಮಿತಿಗಳು:",
+        "limits_new_head": "ಹೊಸ ಮಿತಿಗಳು:",
+        "limits_order": "ಪ್ರತಿ ಆರ್ಡರ್: {amount} ವರೆಗೆ",
+        "limits_month": "ಪ್ರತಿ ತಿಂಗಳು: {amount} ವರೆಗೆ",
+        "limits_cod_on": "ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ: ಆನ್, {amount} ವರೆಗೆ, ದಿನಕ್ಕೆ ಒಮ್ಮೆ, ತುರ್ತು "
+        "ಒತ್ತಿದ ನಂತರ ಯಾರೂ ಒಪ್ಪದಿದ್ದಾಗ ಮಾತ್ರ",
+        "limits_cod_off": "ತುರ್ತು ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ: ಆಫ್",
+        "limits_backup_yes": "ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇದ್ದಾರೆ",
+        "limits_backup_no": 'ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರು: ಇಲ್ಲ. ಸೇರಿಸಲು "add backup" ಕಳುಹಿಸಿ',
+        "limits_how": 'ಬದಲಿಸಲು ಉದಾಹರಣೆಗೆ "order cap 2000", "month cap 8000", "cash cap 300" '
+        'ಅಥವಾ "cash off" ಕಳುಹಿಸಿ. Save ಒತ್ತುವವರೆಗೆ ಏನೂ ಬದಲಾಗುವುದಿಲ್ಲ.',
+        "limits_confirm": "ಇವುಗಳನ್ನು ಬಳಸಲು {save} ಒತ್ತಿ, ಹಳೆಯವು ಇರಲು {cancel} ಒತ್ತಿ.",
+        "limits_saved_head": "ಉಳಿಸಲಾಗಿದೆ. ನಿಮ್ಮ ಮಿತಿಗಳು ಈಗ:",
+        "limits_kept": "ಏನೂ ಬದಲಾಗಿಲ್ಲ. ನಿಮ್ಮ ಮಿತಿಗಳು ಹಿಂದಿನಂತೆಯೇ ಇವೆ.",
+        "limits_bad_range": "ಈ ಮೊತ್ತಕ್ಕೆ Ordr ಅನುಮತಿಸುವುದಿಲ್ಲ: {low} ರಿಂದ {high}. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "limits_bad_month_below_order": "ತಿಂಗಳ ಮಿತಿ ಪ್ರತಿ ಆರ್ಡರ್ ಮಿತಿಗಿಂತ ಕಡಿಮೆ ಇರಬಾರದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "limits_bad_cod_above_order": "ಕ್ಯಾಶ್ ಆನ್ ಡೆಲಿವರಿ ಪ್ರತಿ ಆರ್ಡರ್ ಮಿತಿಗಿಂತ ಹೆಚ್ಚು ಇರಬಾರದು. ಏನೂ ಬದಲಾಗಿಲ್ಲ.",
+        "backup_ask_contact": "ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರ ಸಂಪರ್ಕವನ್ನು ಇಲ್ಲಿ ಹಂಚಿಕೊಳ್ಳಿ. ಅವರಿಗೆ Join ಬಟನ್ "
+        "ಬರುತ್ತದೆ. ನೀವು ಉತ್ತರಿಸದಿದ್ದರೆ ಆರ್ಡರ್ ಅವರಿಗೆ ಕಳುಹಿಸಬಹುದು.",
+        "backup_full": 'ಈ ಕುಟುಂಬಕ್ಕೆ ಈಗಾಗಲೇ ಇಬ್ಬರು ಒಪ್ಪಿಗೆದಾರರಿದ್ದಾರೆ. ಬದಲಿಸಲು ಮೊದಲು "remove" ಕಳುಹಿಸಿ.',
+        "backup_invited": "{label} ಅವರನ್ನು ಬ್ಯಾಕಪ್ ಒಪ್ಪಿಗೆದಾರರಾಗಿ ಆಹ್ವಾನಿಸಿದ್ದೇನೆ. ಅವರು Join ಒತ್ತಿ "
+        "ಸೇರುತ್ತಾರೆ. ಅವರು ತಮ್ಮದೇ ಅಂಗಡಿ ಖಾತೆಯಿಂದ ಒಪ್ಪಿ ಪಾವತಿಸುತ್ತಾರೆ.",
         "edit_how": "{label} ಅವರ ಆರ್ಡರ್ ಬದಲಿಸಲು ಮೇಲಿನ ಕಾರ್ಡ್‌ನಲ್ಲಿ {open} ಒತ್ತಿ, ಅಂಗಡಿ ಆ್ಯಪ್‌ನಲ್ಲಿ "
         "ಕಾರ್ಟ್ ಬದಲಿಸಿ ಅಲ್ಲೇ ಪಾವತಿಸಿ. ಅಥವಾ {reject} ಒತ್ತಿ, {label} ಅವರಿಗೆ {change} ಒತ್ತಲು ಹೇಳಿ. "
         "ಬರೆದ ಮಾತುಗಳಿಂದ Ordr ಆರ್ಡರ್ ಬದಲಿಸುವುದಿಲ್ಲ.",
@@ -1076,6 +1123,15 @@ KIND_ROLES: dict[str, frozenset[Role]] = {
     "track_fallback": frozenset({Role.PARENT}),
     "track_state": frozenset({Role.PARENT}),
     "settings_show": BOTH,
+    # The approver's own limits and backup (PRD v1.5 s. 9E)
+    "limits_show": frozenset({Role.KID}),
+    "limits_confirm": frozenset({Role.KID}),
+    "limits_saved": frozenset({Role.KID}),
+    "limits_kept": frozenset({Role.KID}),
+    "limits_bad": frozenset({Role.KID}),
+    "backup_ask_contact": frozenset({Role.KID}),
+    "backup_full": frozenset({Role.KID}),
+    "backup_invited": frozenset({Role.KID}),
     # After delivery (PRD v1.5 s. 9D): the asker's check and problem steps, the approver's
     # report and All OK line.
     "arrival_ask": frozenset({Role.PARENT}),
@@ -1149,6 +1205,7 @@ PROMPT_KINDS: dict[str, PromptKind] = {
     "problem_report": PromptKind.PROBLEM_NOTED,
     "nudge_ask": PromptKind.NUDGE,
     "choose_approver": PromptKind.APPROVER,
+    "limits_confirm": PromptKind.LIMITS,
     "daily_menu": PromptKind.DAILY_MENU,
     "daily_confirm": PromptKind.DAILY_SAVE,
     "daily_pick_cadence": PromptKind.DAILY_SCHEDULE,
@@ -1741,6 +1798,48 @@ def _settings_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tu
         _t(lang, "settings_change", approver=approver),
     ]
     return _plain(_t(lang, "settings_head"), *lines), []
+
+
+def _limits_lines(p: Mapping[str, Any], lang: str) -> list[str]:
+    cod = _whole(p["cod_cap"], "cod_cap", minimum=0)
+    return [
+        _t(lang, "limits_order", amount=money(p["order_cap"], lang)),
+        _t(lang, "limits_month", amount=money(p["month_cap"], lang)),
+        _t(lang, "limits_cod_on", amount=money(cod, lang)) if cod else _t(lang, "limits_cod_off"),
+    ]
+
+
+def _limits_show(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    lines = _limits_lines(p, lang)
+    lines.append(_t(lang, "limits_backup_yes" if p.get("backup") is True else "limits_backup_no"))
+    lines.append(_t(lang, "limits_how"))
+    return _plain(_t(lang, "limits_head"), *lines), []
+
+
+def _limits_confirm(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    ask = _t(
+        lang,
+        "limits_confirm",
+        save=label(Action.LIMITS_SAVE, lang),
+        cancel=label(Action.LIMITS_CANCEL, lang),
+    )
+    draft = _plain(_t(lang, "limits_new_head"), *_limits_lines(p, lang), ask)
+    return draft, [Action.LIMITS_SAVE, Action.LIMITS_CANCEL]
+
+
+def _limits_saved(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    return _plain(_t(lang, "limits_saved_head"), *_limits_lines(p, lang)), []
+
+
+def _limits_bad(p: Mapping[str, Any], role: Role, lang: str, dup: bool) -> tuple[_Draft, list]:
+    problem = p["problem"]
+    if problem == "range":
+        text = _t(lang, "limits_bad_range", low=money(p["low"], lang), high=money(p["high"], lang))
+    elif problem in ("month_below_order", "cod_above_order"):
+        text = _t(lang, f"limits_bad_{problem}")
+    else:
+        raise MissingTemplate(f"limits_bad/{problem}")
+    return _plain(text), []
 
 
 def _plain(text: str, *extra: str) -> _Draft:
@@ -2384,6 +2483,14 @@ BUILDERS = {
     "track_fallback": _track_fallback,
     "track_state": _track_state,
     "settings_show": _settings_show,
+    "limits_show": _limits_show,
+    "limits_confirm": _limits_confirm,
+    "limits_saved": _limits_saved,
+    "limits_kept": _fixed("limits_kept"),
+    "limits_bad": _limits_bad,
+    "backup_ask_contact": _fixed("backup_ask_contact"),
+    "backup_full": _fixed("backup_full"),
+    "backup_invited": _fixed("backup_invited"),
     "choice_ask": _choice_ask,
     "choice_expired": _fixed("choice_expired"),
     "arrival_ask": _arrival_ask,
