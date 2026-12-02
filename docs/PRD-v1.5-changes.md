@@ -232,6 +232,11 @@ Judges asked for edge cases and polish. Demo goal: a judge holds the asker phone
 - **The approver sets the limits.** "limits" shows per order, per month, cash on delivery and backup. "order cap 2000", "month cap 8000", "cash cap 300", "cash off" are read by code (never the model) and only propose: nothing changes until the approver taps "✅ Save" (rule 2). Ranges: per order Rs 100 to 10,000, per month Rs 100 to 50,000 and not below per order, cash Rs 0 to 1,000 and not above per order. One atomic write (`household_limits`, audit `limits_changed`). No row: policy.json defaults. Final checks at approval read the household's limits.
 - **Kept out:** daily routines and the approver voice commands from #112 stay as Arya built them; the 3-tier delivery fallback too. A database made before 2 Dec gets the new columns at start (`_add_new_columns`).
 
+**Fixed 2 Dec (phone test): Approve duplicate, and "I have checked it"**
+- Bug: Ordr's duplicate window is 120 minutes, the store's is 10. Approving a duplicate within 10 minutes always hit the store's `DUPLICATE_ORDER` refusal, so the order went to NEEDS_REVIEW with no order ID and blocked the account.
+- Now the one checkout sends `confirmDuplicate` only when the mandate is sealed `is_duplicate` (the card said "Approve duplicate" and the approver tapped it). This is the approver being asked (v1.4.2 s. 4, "the kid is asked"), not Ordr deciding. A store refusal Ordr did not warn about is still NEEDS_REVIEW, never retried.
+- "I have checked it" now answers the approver ("Thank you for checking. Orders work again..."). Before, it said nothing, so a second tap showed "This button is no longer active".
+
 **As built: UX-A, short spoken scripts (2 Dec)**
 - A voice-on asker's voice note no longer reads the whole message. Code writes a short script for the read-back, "sent for approval", held, rejected, stopped, receipt and delivery status, in English and Kannada. The bot still adds one hint per button after it.
 - Read-back script: "{asker}, your list: Annapurna Whole Wheat Atta, 5 kilo. 2 of Kaveri Toned Milk, 1 litre. Total 345 rupees." Units and money are spelled out. No address, no ceiling, no "x", no "Rs". Over 5 lines: the first 3 and "And N more items." A duplicate adds one warning sentence. Add item still says only the "Added" line.

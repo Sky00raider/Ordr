@@ -506,12 +506,17 @@ class StoreClient:
         """Empties the whole store cart. Only for a cart that is exactly what Ordr wrote."""
         await self._call("clear_cart", {})
 
-    async def checkout(self, address_id: str) -> Placed:
-        """Buys the server-side cart. UPI is always explicit and confirmDuplicate is never sent.
+    async def checkout(self, address_id: str, *, approved_duplicate: bool = False) -> Placed:
+        """Buys the server-side cart. UPI is always explicit.
 
-        Never call this twice for one mandate. An error does not mean nothing was ordered.
+        confirmDuplicate is sent only with `approved_duplicate`: the approver tapped Approve on
+        a card that Ordr marked as a duplicate (sealed `is_duplicate`). Never on Ordr's own, and
+        never as a retry. Never call this twice for one mandate. An error does not mean nothing
+        was ordered.
         """
-        args = {"addressId": address_id, "paymentMethod": UPI}
+        args: dict[str, Any] = {"addressId": address_id, "paymentMethod": UPI}
+        if approved_duplicate:
+            args["confirmDuplicate"] = True
         return parse_checkout(await self._call("checkout", args))
 
     async def checkout_cod(self, address_id: str) -> PlacedCod:

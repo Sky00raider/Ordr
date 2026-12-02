@@ -2052,6 +2052,8 @@ class Actions:
     async def _reviewed(self, mandate_id: str, by: str) -> str:
         with self.db.tx() as conn:
             done = gdb.mark_reviewed(conn, mandate_id, self._now())
+            if done:  # say so: without a reply the approver taps again and sees "no longer active"
+                gdb.enqueue_to(conn, by, "reviewed_ok", {"mandate_id": mandate_id})
         return "reviewed" if done else "not_current"
 
     # ----- Open in store (N8, PRD v1.4.2 s. 5) ------------------------------------------
@@ -2350,7 +2352,12 @@ class Actions:
         store = self._store_for_row(self._row(mandate_id))
         try:
             try:
-                placed = await store.checkout(plan.cart.address_id)
+                # The card said "Approve duplicate" and the approver tapped it (rule 9).
+                duplicate = bool(self._row(mandate_id)["is_duplicate"])
+                if duplicate:
+                    placed = await store.checkout(plan.cart.address_id, approved_duplicate=True)
+                else:
+                    placed = await store.checkout(plan.cart.address_id)
             except StoreUnavailable as exc:
                 return await self._checkout_unclear(mandate_id, plan, exc)
             with self.db.tx() as conn:
