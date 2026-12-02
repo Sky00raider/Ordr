@@ -473,9 +473,13 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').cat
 
 // ----- data ------------------------------------------------------------------------------------
 const S = {cart: null, cartText: '', cats: [], catBy: {}, all: null, localAt: 0, localDone: 0};
+// Timed refreshes send X-Ordr-Poll: 1, so the metrics dashboard can tell them from taps.
+let POLLING = false;
+function polled(fn) { return () => { POLLING = true; try { return fn(); } finally { POLLING = false; } }; }
 async function api(url, opts) {
   let r;
-  try { r = await fetch(url, {cache: 'no-store', ...opts}); } catch (e) { setLive(false); throw e; }
+  const headers = POLLING ? {'X-Ordr-Poll': '1'} : {};
+  try { r = await fetch(url, {cache: 'no-store', headers, ...opts}); } catch (e) { setLive(false); throw e; }
   setLive(true);
   const text = await r.text();
   let body = null;
@@ -630,7 +634,7 @@ let route = {name: ''};
 let page = {timers: [], onCart: null, onQuery: null, cleanup: null};
 const scrolls = {};
 let depth = 0;
-function every(ms, fn) { fn(); page.timers.push(setInterval(fn, ms)); }
+function every(ms, fn) { fn(); page.timers.push(setInterval(polled(fn), ms)); }
 function go(path, replace) {
   scrolls[location.pathname + location.search] = scrollY;
   if (replace) history.replaceState(null, '', path);
@@ -711,7 +715,7 @@ function viewHome() {
   };
   if (S.all) fill(S.all); else loadAll().then(fill);
   // Stock can change from the demo switches: refresh now and then, quietly.
-  page.timers.push(setInterval(() => loadAll().then(list => { if (route.name === 'home') { fill(list); } }), 15000));
+  page.timers.push(setInterval(() => polled(loadAll)().then(list => { if (route.name === 'home') { fill(list); } }), 15000));
   return root;
 }
 function viewCategories() {
@@ -970,7 +974,7 @@ function viewHelp(id) {
   } catch (e) { /* the views still work without pictures */ }
   await pollCart();
   render(false);
-  setInterval(pollCart, 1000);
+  setInterval(polled(pollCart), 1000);
 })();
 </script>
 </body>

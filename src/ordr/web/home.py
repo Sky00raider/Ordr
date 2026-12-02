@@ -29,6 +29,7 @@ from typing import Any
 
 import segno
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route
@@ -38,6 +39,7 @@ from ordr.contracts import LABELS, LABELS_KN, Action, Role
 from ordr.gate.messages import T as MESSAGE_TEXTS
 from ordr.gate.messages import money
 from ordr.gate.messages import render as render_message
+from ordr.metrics import MetricsMiddleware
 
 HOST = "127.0.0.1"
 STATIC = Path(__file__).parent / "static"
@@ -875,14 +877,16 @@ def create_home_app(bot_link: str = "", *, caps: tuple[int, int] | None = None) 
 
     routes = [Route("/", index, methods=["GET"])]
     routes += [Route(path, asset(path), methods=["GET"]) for path in files]
-    return Starlette(routes=routes)
+    return Starlette(routes=routes, middleware=[Middleware(MetricsMiddleware, service="home")])
 
 
 def main() -> None:
     import uvicorn
 
+    from ordr import metrics
     from ordr.config import Settings
 
     settings = Settings()
+    metrics.enable(settings.metrics_db_path, "home")
     app = create_home_app(settings.bot_link, caps=load_caps(settings.policy_path))
     uvicorn.run(app, host=HOST, port=settings.home_port, access_log=False)

@@ -64,6 +64,7 @@ Ports. Everything binds to `127.0.0.1`.
 | 8006 | Console channel, dev only (`CHANNEL=console`) | **Never** |
 | 8007 | Judge screen, read-only demo view (`python -m ordr.web.judge`) | **Never** |
 | 8008 | Ordr home page (`python -m ordr.web`) | Yes, to share the page |
+| 8009 | Observability dashboard, read-only (`python -m ordr.web.metrics`). Traffic, errors, latency (avg, P95) and active users, from requests recorded in `METRICS_DB_PATH` (default `metrics.db`). Also `/metrics` in Prometheus format | Only if judges need it off this laptop. No personal data: route templates, tool names, hashed device keys |
 
 **Never tunnel 8001, 8002, 8006 or 8007.** The gate refuses an `AGENT_PORT` of 8001 to 8004. `AGENT_PORT=0` turns the agent endpoint off.
 

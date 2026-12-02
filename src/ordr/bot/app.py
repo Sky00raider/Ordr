@@ -29,6 +29,7 @@ from ordr.bot.runtime import Runtime, build_runtime
 from ordr.bot.settings import BotSettings
 from ordr.bot.vonage import AUTH_HEADER, Vonage
 from ordr.contracts import Incoming
+from ordr.metrics import MetricsMiddleware
 
 log = logging.getLogger("ordr.bot.app")
 
@@ -122,6 +123,7 @@ def create_app(
     )
     app.state.pipeline = pipeline
     app.state.meta = meta
+    app.add_middleware(MetricsMiddleware, service="webhook")
 
     @app.get("/health")
     def health() -> dict:

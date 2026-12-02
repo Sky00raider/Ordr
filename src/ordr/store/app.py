@@ -26,10 +26,12 @@ from typing import Any
 
 import uvicorn
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
+from ordr.metrics import MetricsMiddleware
 from ordr.store.razorpay import Razorpay, RazorpayError, payment_problem
 from ordr.store.state import DemoStore, StoreError
 
@@ -392,7 +394,8 @@ def create_app(
             Route("/api/pay/{paas_id}/simulate", pay_simulated, methods=["POST"]),
             Route("/api/pay/{paas_id}/razorpay", pay_razorpay, methods=["POST"]),
             Route("/api/orders/{order_id}/refund", refund, methods=["POST"]),
-        ]
+        ],
+        middleware=[Middleware(MetricsMiddleware, service="store-app")],
     )
 
 
