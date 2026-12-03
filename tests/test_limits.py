@@ -273,3 +273,18 @@ def test_a_database_from_before_gets_the_new_columns(tmp_path):
     assert {"store_account", "preferred_approver_id"} <= members
     assert "approver_id" in mandates
     conn.close()
+
+
+async def test_an_invited_backup_can_be_withdrawn_from_remove(world):
+    db, _, actions, _ = world
+    actions.command(APPROVER, text="add backup")
+    actions.command(APPROVER, contact=BACKUP)
+    actions.command(APPROVER, text="Priya")
+    assert actions.command(APPROVER, text="remove")["code"] == "asked"
+    prompt = _last(db, "remove_choose")
+    assert prompt["labels"] == ["Amma", "Priya"]
+    out = await actions.act(APPROVER, "r1", Action.REMOVE_MEMBER.value, prompt["prompt_id"], 1)
+    assert out["code"] == "removed"
+    assert gdb.member_for_number(db.conn(), BACKUP, invited=True) is None
+    actions.command(APPROVER, text="add backup")
+    assert _last(db, "backup_full") is None  # the seat is free again

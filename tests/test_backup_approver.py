@@ -1,5 +1,6 @@
 """Tests for multiple/backup approvers and per-approver Demo Mart carts (Phase 3)."""
 
+import json
 from datetime import UTC, datetime
 
 from ordr.config import Policy
@@ -135,5 +136,130 @@ async def test_preferred_approver_selection(tmp_path):
         assert row["store_account"] == "demo-instamart-backup"
         assert STORE.carts["demo-instamart-backup"]
         assert STORE.carts["demo-instamart-account"] == {}
+    finally:
+        db.close()
+
+
+# ----- the primary approver removes the backup (2 Dec) ----------------------------------------
+
+
+def _world(tmp_path, now):
+    STORE.reset()
+    db = gdb.Database(tmp_path / "ordr.db")
+    create_household_with_members(
+        db,
+        address_id="addr_home",
+        address_text="12, 3rd Cross, Jayanagar 4th Block, Bengaluru 560011",
+        approver=MemberSpec("Primary", APP1_NUM, "en", False),
+        backup_approver=MemberSpec("Backup", APP2_NUM, "en", False),
+        backup_store_account="demo-instamart-backup",
+        askers=[MemberSpec("Amma", ASKER_NUM, "en", False)],
+        now=now,
+    )
+    gate = Gate(db, StoreClient(mcp), _policy(), TOKEN, clock=lambda: now)
+    return db, gate, Actions(gate, SimulatedUpi(STORE), SERVER_KEY)
+
+
+def _remove_prompt(db, number):
+    member = gdb.member_for_number(db.conn(), number)
+    rows = (
+        db.conn()
+        .execute(
+            "SELECT payload_json FROM outbox WHERE kind = 'remove_choose' AND member_id = ? "
+            "ORDER BY id",
+            (member["member_id"],),
+        )
+        .fetchall()
+    )
+    payloads = [json.loads(r["payload_json"]) for r in rows]
+    return payloads[-1]["prompt_id"], payloads[-1]["labels"]
+
+
+def _status(db, number):
+    row = (
+        db.conn()
+        .execute("SELECT status FROM members WHERE number = ? ORDER BY rowid DESC", (number,))
+        .fetchone()
+    )
+    return None if row is None else row["status"]
+
+
+async def test_the_primary_can_remove_the_backup_and_add_one_again(tmp_path):
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    db, _, actions = _world(tmp_path, now)
+    try:
+        assert actions.command(APP1_NUM, text="remove")["code"] == "asked"
+        prompt_id, labels = _remove_prompt(db, APP1_NUM)
+        assert labels == ["Amma", "Backup"]  # askers first, never the primary themself
+        out = await actions.act(APP1_NUM, "r1", Action.REMOVE_MEMBER.value, prompt_id, option=1)
+        assert out["code"] == "removed"
+        assert _status(db, APP2_NUM) == "removed"
+        assert _status(db, ASKER_NUM) == "active"
+        assert actions.command(APP2_NUM, text="remove")["code"] == "not_found"  # no longer counts
+        # The seat is free again: "add backup" asks for a contact, not "backup_full".
+        assert actions.command(APP1_NUM, text="add backup")["code"] == "asked"
+        kinds = [r["kind"] for r in db.conn().execute("SELECT kind FROM outbox ORDER BY id")]
+        assert kinds[-1] == "backup_ask_contact"
+    finally:
+        db.close()
+
+
+async def test_the_backup_never_sees_or_removes_the_primary(tmp_path):
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    db, _, actions = _world(tmp_path, now)
+    try:
+        assert actions.command(APP2_NUM, text="remove")["code"] == "asked"
+        prompt_id, labels = _remove_prompt(db, APP2_NUM)
+        assert labels == ["Amma"]
+        out = await actions.act(APP2_NUM, "r1", Action.REMOVE_MEMBER.value, prompt_id, option=1)
+        assert out["code"] == "not_found"  # out of range
+        assert _status(db, APP1_NUM) == "active"
+    finally:
+        db.close()
+
+
+async def test_a_stale_remove_list_cannot_remove_an_approver_who_became_primary(tmp_path):
+    """The list is checked again at the tap: the primary left, so the old list's backup
+    entry no longer counts for anyone."""
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    db, _, actions = _world(tmp_path, now)
+    try:
+        actions.command(APP1_NUM, text="remove")
+        prompt_id, _ = _remove_prompt(db, APP1_NUM)
+        with db.tx() as conn:  # the backup is the only approver now
+            gdb.remove_member(conn, gdb.member_for_number(conn, APP1_NUM)["member_id"])
+        out = await actions.act(APP1_NUM, "r1", Action.REMOVE_MEMBER.value, prompt_id, option=1)
+        assert out["code"] == "not_found"
+        assert _status(db, APP2_NUM) == "active"
+    finally:
+        db.close()
+
+
+async def test_removing_the_backup_stops_the_order_waiting_on_their_card(tmp_path):
+    now = datetime(2026, 12, 2, 10, 0, tzinfo=UTC)
+    db, gate, actions = _world(tmp_path, now)
+    try:
+        caller = gate.authenticate(TOKEN, ASKER_NUM)
+        item = (await gate.search_products(caller, "milk"))["products"][0]
+        line = {"sku_id": item["sku_id"], "spin_id": item["spin_id"], "qty": 2, "heard_as": "milk"}
+        m1 = (await gate.prepare_order(caller, [line]))["mandate_id"]
+        assert (await actions.act(ASKER_NUM, "c1", Action.CONFIRM.value, m1))["ok"]
+        assert (await actions.act(ASKER_NUM, "sw1", Action.SWITCH_APPROVER.value, m1))["ok"]
+        m2 = db.conn().execute("SELECT id FROM mandates WHERE id != ?", (m1,)).fetchone()["id"]
+        assert gdb.get_mandate(db.conn(), m2)["state"] == State.PARENT_CONFIRMED.value
+
+        actions.command(APP1_NUM, text="remove")
+        prompt_id, labels = _remove_prompt(db, APP1_NUM)
+        option = labels.index("Backup")
+        out = await actions.act(APP1_NUM, "r1", Action.REMOVE_MEMBER.value, prompt_id, option)
+        assert out["code"] == "removed"
+        assert gdb.get_mandate(db.conn(), m2)["state"] == State.ABORTED.value
+        # The removed backup's old card does nothing.
+        assert not (await actions.act(APP2_NUM, "a2", Action.APPROVE.value, m2))["ok"]
+        asker = gdb.member_for_number(db.conn(), ASKER_NUM)["member_id"]
+        told = db.conn().execute(
+            "SELECT 1 FROM outbox WHERE member_id = ? AND kind = 'stopped'", (asker,)
+        )
+        assert told.fetchone() is not None
     finally:
         db.close()

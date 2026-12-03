@@ -1,136 +1,160 @@
 <p align="center">
-  <img src="docs/assets/ordr-banner.png" alt="Ordr. You say it. They approve it." width="100%">
+  <img src="docs/assets/ordr-banner.png" alt="Ordr — You say it. They approve it." width="100%">
 </p>
 
 <p align="center">
-  <b>Grocery ordering for anyone who cannot order alone.</b><br>
+  <b>Voice-first grocery ordering with a deterministic MCP approval gate.</b><br>
   One person asks. Another approves and pays. The AI can shop, but it can't buy.
 </p>
 
 <p align="center">
   <a href="https://github.com/Sky00raider/Ordr/actions/workflows/test.yml"><img src="https://github.com/Sky00raider/Ordr/actions/workflows/test.yml/badge.svg?branch=main" alt="Tests"></a>
-  <img src="https://img.shields.io/badge/python-3.11%2B-336699" alt="Python 3.11 or newer">
-  <img src="https://img.shields.io/badge/MCP-FastMCP-12294A" alt="MCP with FastMCP">
-  <img src="https://img.shields.io/badge/store-demo%2C%20no%20real%20orders-C73E54" alt="Demo store, no real orders">
+  <img src="https://img.shields.io/badge/python-3.11%2B-336699" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/MCP-FastMCP-12294A" alt="FastMCP">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2ea44f" alt="MIT License"></a>
 </p>
 
 <p align="center">
-  <a href="#try-it">Try it</a> &nbsp;|&nbsp;
-  <a href="#the-problem">Problem</a> &nbsp;|&nbsp;
-  <a href="#the-idea">Idea</a> &nbsp;|&nbsp;
-  <a href="#see-it-work">See it work</a> &nbsp;|&nbsp;
-  <a href="#why-mcp">Why MCP</a> &nbsp;|&nbsp;
-  <a href="#what-is-built">What is built</a> &nbsp;|&nbsp;
-  <a href="#limits">Limits</a>
+  <a href="#quick-start">Quick Start</a> &nbsp;|&nbsp;
+  <a href="#why-ordr">Why Ordr</a> &nbsp;|&nbsp;
+  <a href="#architecture">Architecture</a> &nbsp;|&nbsp;
+  <a href="#key-features">Features</a> &nbsp;|&nbsp;
+  <a href="#see-it-work">Demo</a> &nbsp;|&nbsp;
+  <a href="#project-structure">Structure</a> &nbsp;|&nbsp;
+  <a href="#documentation">Docs</a>
 </p>
 
-Built by **DataBaes** for wHACKiest 2026, Track 1: Make MCP Matter.
+---
 
-> **Status:** working prototype. The demo store, the approval gate, the button presses, the checks, the simulated payment, the messages and the chat bot for typed orders are built, with tests. Open in store is built on the gate side; the store app's cart page plugs in next. Kannada voice comes next.
+## Why Ordr
 
-## Try it
-No WhatsApp, no API key and no accounts needed. Python 3.11 or newer.
+People who cannot or should not use shopping apps directly—such as elderly parents, cooks, or house help—still need groceries ordered for them. Today, someone else has to take a call or list, search each item, build the cart, and pay.
 
+Ordr separates the **asker** (who requests items by voice or text) from the **approver** (who reviews, approves, and pays).
+
+Letting an AI agent fill someone else's cart requires hard safety boundaries. In Swiggy Instamart's published MCP interface, `checkout` takes an address and a payment method, but no item list—it buys whatever is currently in the server-side cart, with no cancel tool. What was agreed to and what gets purchased can silently drift apart.
+
+**Ordr closes that gap** by sitting between the AI assistant and the store MCP server as a deterministic approval gate.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    A["Asker / Approver<br/>WhatsApp · Telegram · Console"] -->|"voice, text, button taps"| B["Ordr Bot & Webhook<br/>STT/TTS · LLM · Outbox"]
+    E["External AI Agents<br/>Claude Code · Desktop (MCP)"] -->|"per-member scoped key"| G
+    B -->|"5 safe MCP tools"| G["Ordr MCP Gate<br/>FastMCP · SQLite · Policy Engine"]
+    A -.->|"button taps (bypass LLM)"| G
+    G -->|"verified checkout only"| S["Store MCP & PWA<br/>Demo Instamart"]
+    G --> L["Tamper-Evident Audit Log"]
+    G --> W["Web Dashboards<br/>Home · Judge · Metrics"]
 ```
+
+### The Five AI Tools
+
+The AI assistant never receives `checkout`, address IDs, or approval controls. It only has access to:
+
+| Tool | Purpose |
+|---|---|
+| `search_products` | Search the store catalogue (results cached per household for 15 minutes) |
+| `prepare_order` | Build a cart from verified search item IDs and trigger a code-generated read-back |
+| `get_order_status` | Check the current state of an order |
+| `abort_order` | Cancel an open order for this household |
+| `get_audit_log` | Inspect the household's tamper-evident order history |
+
+---
+
+## Key Features
+
+- **Deterministic Approval Gate:** Button presses (`Confirm`, `Approve and pay`, `Open in store`, `Stop`, `Reject`, `Pay`, `Don't pay`) are handled directly by code and never pass through the LLM. Every approval is cryptographically bound to exact items, quantities, delivery address, and a price ceiling. Before `checkout` is called, Ordr re-reads the live cart and aborts with zero checkout calls if anything drifted.
+- **Voice-First & Multilingual:** Supports English and Kannada voice notes and text over WhatsApp (Meta Cloud API & Vonage) and Telegram, with speech-to-text and text-to-speech (ElevenLabs / Sarvam) and tap-to-choose disambiguation cards.
+- **Household Controls:** Supports up to 5 askers, a primary approver, and an optional backup approver. Approvers can configure per-order and monthly spending caps directly in chat, enable opt-in emergency cash on delivery, manage daily lists and nudges, and review delivery tracking and arrival checks.
+- **Demo Store PWA & Web Dashboards:** Includes an installable Demo Store web app (`Open in store` cart handoff), a static Home Page, a read-only Judge Demo Screen, and a live Observability Dashboard with a Prometheus `/metrics` endpoint.
+- **External MCP Agent Support:** Connects external MCP clients (such as Claude Code or Claude Desktop) via per-member scoped keys on a dedicated endpoint—still enforcing human confirmation and approval in chat.
+
+---
+
+## See It Work
+
+Recorded on two phones over WhatsApp:
+
+| Normal Order | Cart Changed After Confirm |
+|---|---|
+| ![Two phones showing the paid receipt for Rs 213, simulated UPI](docs/assets/demo-paid.png) | ![Two phones showing Order blocked, store total now Rs 2,189, approved up to Rs 245](docs/assets/demo-blocked.png) |
+| Asker confirms, approver approves and pays with simulated UPI. Receipts sent to both phones. | Live cart drifted to Rs 2,189 (approved ceiling Rs 245). Order blocked with zero checkout calls. |
+
+---
+
+## Quick Start
+
+### 1. Zero-Config Interactive Demo
+
+No WhatsApp account, API keys, or external services required. Requires **Python 3.11+**.
+
+```bash
 git clone https://github.com/Sky00raider/Ordr.git
 cd Ordr
 python -m venv .venv
-.venv\Scripts\activate          # macOS and Linux: source .venv/bin/activate
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 python -m ordr.demo
 ```
 
-It starts the demo store and the gate on your machine and runs six scenes over real MCP calls: the five tools the AI gets, a normal order, a cart changed after the asker confirms (refused, zero `checkout` calls), a price jump (refused), Stop, and the log. The assistant's item choices and the taps are scripted in this demo, and no AI model runs. Add `--pause` to step through it, or `--lang kn` for Kannada messages.
+This starts the demo store and approval gate locally and runs six end-to-end scenarios over real MCP calls: the five AI tools, a normal order, a tampered cart after confirmation (blocked), a price jump (blocked), cancellation, and audit log verification. Pass `--pause` to step through interactively or `--lang kn` for Kannada output.
 
-Run the tests with `pytest` (about 3 minutes).
+### 2. Full Local Stack
 
-## The problem
-If you can't use a shopping app, someone else has to order for you, item by item. They take the call or the list, ask back, search each item, fill the cart and pay.
-
-- **Elders** who find apps confusing. 66% of urban elders find technology confusing (HelpAge India 2025, 10 cities).
-- **Cooks and house help** who know what is needed but do not pay.
-
-The person who wants it is not the person who can buy it. Ordr calls them the **asker** and the **approver**.
-
-Letting an AI fill someone else's cart has to be safe. In Swiggy Instamart's published MCP, `checkout` takes an address and a payment method, but no items. It buys whatever is in the server-side cart at that moment, and no cancel tool is listed. What was agreed to and what gets bought can drift apart. Ordr closes that gap.
-
-## The idea
-1. The asker sends a WhatsApp voice note in Kannada or English (typed for now).
-2. The bot matches it to exact store items, asks if anything is unclear, and fills the cart in the approver's store account.
-3. The asker gets the order read back and taps **Confirm**.
-4. The approver gets a card and taps **Approve and pay**.
-5. Ordr re-reads the live cart. If it is not exactly what was approved, nothing is ordered.
-6. The approver pays with their own UPI PIN (simulated in the demo).
-
-In the code, the asker is the `parent` role and the approver is the `kid` role, from the elder example we built first. An asker can be anyone, for example an elder parent, a cook or a child; the approver adds each one and taps to approve every order.
-
-```mermaid
-flowchart LR
-    P["Asker on WhatsApp"] -->|"voice or text"| W["Ordr webhook"]
-    P -->|"button presses"| W
-    K["Approver on WhatsApp"] -->|"button presses"| W
-    W -->|"speech and text only"| B["WhatsApp bot: language model, MCP client"]
-    B -->|"five assistant tools"| G["Ordr MCP server"]
-    W -->|"button presses, never via the model"| G
-    G -->|"read-back, card, status"| W
-    G -->|"only Ordr can call checkout"| S["Dummy Instamart MCP"]
-    G --> L["Audit log"]
+```bash
+cp .env.example .env            # Configure CHANNEL, INTERNAL_TOKEN, SERVER_KEY, and LLM key
+python -m ordr.start            # Validates config and starts Store, Gate, and Bot
 ```
 
-## See it work
-Recorded on two phones over Vonage's WhatsApp sandbox. The order was spoken with the phone's voice typing.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for household setup (`python -m ordr.setup`), channel configuration (WhatsApp, Telegram, Console), web dashboards, and tunneling instructions.
 
-| A normal order | The cart changed after Confirm |
-|---|---|
-| ![Two phones showing the paid receipt for Rs 213, simulated UPI](docs/assets/demo-paid.png) | ![Two phones showing Order blocked, store total now Rs 2,189, approved up to Rs 245](docs/assets/demo-blocked.png) |
-| Confirm, approve, pay with simulated UPI. Receipt to both phones. | The live cart is Rs 2,189, approved up to Rs 245. Blocked, and nothing is ordered. |
+### 3. Development & Tests
 
-## Why MCP
-Stores already publish MCP servers, so an AI can search products and fill a cart. Our MCP server sits in between and gives the AI five tools. None of them is `checkout`.
+```bash
+ruff check .
+ruff format --check .
+pytest -q
+```
 
-| Tool the AI gets | What it does |
-|---|---|
-| `search_products` | Finds items in the store |
-| `prepare_order` | Builds the cart. Ordr sends the read-back |
-| `get_order_status` | Says where an order is |
-| `abort_order` | Stops this household's order |
-| `get_audit_log` | Shows what happened and when |
+---
 
-## What is built
-| Part | State |
-|---|---|
-| Demo store, 10 MCP tools | Built |
-| Gate: five assistant tools, caps, duplicate warning, item IDs only from a recent search | Built |
-| Confirm, Approve, Stop, Reject, Replace, Pay, Don't pay | Built |
-| Final checks, one `checkout` call per order, order read-back | Built |
-| Simulated UPI, receipts, review after an unclear result | Built |
-| Messages in English and Kannada | Built. Kannada wording not yet checked by a speaker |
-| Chat bot for typed orders, AI item matching | Built, with tests. Item matching accuracy not measured |
-| WhatsApp through Vonage's sandbox | Built. One full order and one blocked order run live on two phones |
-| WhatsApp through Meta's API, Telegram | Built, with tests. Not run live end to end |
-| Open in store: hand the confirmed cart to the approver in the store app. Ordr places no order on this path | Built on the gate, with tests. Needs the store app's cart page |
-| Kannada voice notes, household defaults | Next |
+## Project Structure
 
-## How it stays safe
-- The AI gets five tools and no `checkout`.
-- Confirmations are button presses handled by code. They never pass through the AI.
-- Approval is bound to the exact items, quantities and address, with a maximum total.
-- Every check runs again at approval. Any failure means zero order calls.
-- The order is read back before any payment message is sent.
-- The audit log is tamper-evident.
+```text
+├── src/ordr/
+│   ├── gate/        # MCP approval gate, policy checks, state machine, SQLite store, audit log
+│   ├── bot/         # WhatsApp (Meta/Vonage), Telegram, Console channels, LLM loop, STT/TTS
+│   ├── store/       # Demo grocery store MCP server, catalogue, and installable PWA
+│   ├── matching/    # Item matching evaluation harness
+│   ├── web/         # Home page, Judge demo screen, and Observability metrics dashboard
+│   ├── config.py    # Environment settings and policy.json loader
+│   ├── contracts.py # Shared data contracts and invariants
+│   ├── demo.py      # Self-contained 6-scene MCP demo runner
+│   ├── setup.py     # Household bootstrap CLI
+│   └── start.py     # Unified process launcher
+├── scripts/         # Catalogue builder and utility scripts
+├── tests/           # Unit, contract, and end-to-end test suite
+├── docs/            # Architecture (TRD), product specs (PRD), and external agent guide
+└── strata/          # Companion git-audit and README verification tool
+```
 
-## Limits
-- It governs only purchases made through Ordr.
-- It does not stop phone-call scams.
-- Groceries and daily essentials only. No prescription medicines.
+---
 
-## About the demo store
-Demo store modelled on Swiggy Instamart's published MCP tools. Not affiliated with Swiggy. No real orders. Live access pending.
+## Documentation
 
-## Docs
-- [Product spec](docs/Ordr-PRD-v1.4.md)
-- [Technical design](docs/TRD.md)
-- [Setup and contributing](CONTRIBUTING.md)
+- [Setup & Contributing Guide](CONTRIBUTING.md)
+- [Technical Design Document (TRD)](docs/TRD.md)
+- [Connecting External AI Agents (Claude Code / Desktop)](docs/agent-guide.md)
+- [Product Requirements (PRD v1.4)](docs/Ordr-PRD-v1.4.md) & [v1.5 Changes](docs/PRD-v1.5-changes.md)
 
-## Credits
-The approval pattern is known. We were inspired by Cite-Before-Act, airlock, VoiceGate and AP2 Cart Mandates.
+---
+
+## Disclaimer & License
+
+The included demo store is modelled on Swiggy Instamart's published MCP tool schemas for demonstration and testing purposes. Ordr is **not affiliated with Swiggy** and places **no real orders**.
+
+Released under the [MIT License](LICENSE).

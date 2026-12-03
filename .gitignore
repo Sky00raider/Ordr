@@ -10,7 +10,7 @@ household.local.json
 *.pem
 *.key
 credentials*.json
-.claude/settings.local.json
+.claude/
 
 # Voice notes and recordings
 *.ogg
@@ -23,6 +23,7 @@ credentials*.json
 # Databases and logs
 *.db
 *.db-*
+*.db.*
 *.sqlite*
 *.log
 
@@ -49,3 +50,4 @@ bot.db
 bot.db-wal
 bot.db-shm
 mcp_calls.jsonl
+console.key

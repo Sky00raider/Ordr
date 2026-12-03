@@ -11,9 +11,9 @@ archetype = "fintech"
 paths = { "src/ordr/bot/llm.py" = "brainwave", "src/ordr/bot/gemini.py" = "brainwave", "src/ordr/bot/speech.py" = "brainwave", "src/ordr/store/web/**" = "polish", "src/ordr/web/**" = "polish" }
 
 [hooks]
-# Only Niranjan changes the gate tables (CLAUDE.md). A warning, never a block.
+# Warn on changes to the gate database schema.
 protected = ["src/ordr/gate/db.py"]
 
 [readme]
-# CLAUDE.md "Never say" list: flagged in generated README text.
+# Terms flagged in generated README text.
 claims_warn = ["first", "only", "proves", "immutable", "real orders", "live Swiggy", "fully automatic", "stops scam calls"]

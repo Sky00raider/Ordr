@@ -1,32 +1,27 @@
-# Working on Ordr
+# Contributing & Development Guide
 
-Read `CLAUDE.md` first. Using Antigravity or another AI tool? Tell it to read `CLAUDE.md` too.
+## Setup (Python 3.11+)
 
-## Setup (Windows, Python 3.11 or newer)
-
-```
+```bash
 git clone https://github.com/Sky00raider/Ordr.git
 cd Ordr
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
-copy .env.example .env
-pytest
+cp .env.example .env            # Windows cmd: copy .env.example .env
+pytest -q
 ```
 
-## Who owns what
+## Repository Overview
 
-Full task list: `docs/TRD.md`, section 1.
-
-| Folder | Owner | Job |
-|---|---|---|
-| `src/ordr/gate/` | Niranjan | Checks, hash, states, audit log, MCP server |
-| `src/ordr/store/` | Niranjan (catalogue: Joel) | Dummy store and demo switches |
-| `src/ordr/bot/` | Arya | Webhook, channels (Telegram, Meta), pipeline, outbox sender, LLM loop, voice |
-| `src/ordr/matching/` | Arya | Item matching, household defaults |
-| `src/ordr/contracts.py` | Niranjan and Arya | Shared types. **Both agree before changing** |
-| Phones, accounts, manual tests | Joel | No code folder |
-| PPT, video, interviews, submission | Farzin | No code folder |
+| Path | Responsibility |
+|---|---|
+| `src/ordr/gate/` | Approval gate MCP server, policy checks, cart hashing, state machine, SQLite DB, audit log |
+| `src/ordr/store/` | Demo store MCP server, catalogue, and installable store web app (PWA) |
+| `src/ordr/bot/` | Webhook, channels (Meta WhatsApp, Vonage, Telegram, Console), pipeline, outbox, LLM loop, voice |
+| `src/ordr/matching/` | Item matching evaluation harness and household defaults |
+| `src/ordr/web/` | Static home page, read-only judge demo screen, and observability metrics dashboard |
+| `src/ordr/contracts.py` | Shared types and invariants across gate, bot, and store |
 
 ## Run
 
@@ -59,7 +54,7 @@ Ports. Everything binds to `127.0.0.1`.
 | 8001 | Store (dummy store MCP) | **Never** |
 | 8002 | Gate: bot's MCP and `/internal` | **Never** |
 | 8003 | Bot webhook (Meta or Vonage) | Yes, for the channel |
-| 8004 | Store app (Joel) | Yes, for Open in store |
+| 8004 | Store app (PWA) | Yes, for Open in store |
 | 8005 | Agent MCP, for outside AI agents (Phase 2) | Yes, only to demo an agent |
 | 8006 | Console channel, dev only (`CHANNEL=console`) | **Never** |
 | 8007 | Judge screen, read-only demo view (`python -m ordr.web.judge`) | **Never** |
@@ -96,14 +91,12 @@ Run the gate as one process. Never use `--workers` or start it twice: the per-ac
 
 **Agent endpoint (Phase 2).** An asker sends "connect AI" and taps Get key. The key is shown once in the chat and only its hash is stored. "disconnect AI" ends it. The approver is told both times. Set `AGENT_PUBLIC_URL` to the 8005 tunnel address plus `/mcp`, so the key message shows the full `claude mcp add` line. How to connect Claude Code and Claude Desktop: `docs/agent-guide.md`.
 
-**Database reset needed after the agent keys change.** It adds a prompt kind, and an existing `ordr.db` still has the old list in its `prompts` check. Stop the gate, delete `ordr.db` (and `-wal`, `-shm`), run setup again.
-
 ### Household setup (once)
 
 People are not in `.env`. With the store running, make the household, its approver and its first askers:
 
-```
-python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Niranjan" \
+```bash
+python -m ordr.setup --approver 91XXXXXXXXXX --approver-label "Primary Approver" \
     --asker "Amma,91XXXXXXXXXX,kn,voice" --asker "Lakshmi cook,91XXXXXXXXXX,kn,text"
 ```
 
@@ -154,8 +147,6 @@ Tunnel 8003 only on this domain. For the store app (8004, Open in store) use a s
 The webhook checks `X-Hub-Signature-256` on the raw body before reading it and answers 403 if it is wrong. With no `META_APP_SECRET` it answers 403 to everything.
 
 ### WhatsApp (Vonage Messages Sandbox)
-
-Live test on 1 Dec, through the ngrok static domain: a typed "language" reached the bot with a valid JWT, the language buttons arrived on the phone, and the tap set the language. Voice notes and the full order flow are not yet tested live. If every send gets 401, the API key or secret in `.env` is wrong: check them against the dashboard (Vonage's account balance call answers 401 too).
 
 1. In the Vonage dashboard, open the Messages API Sandbox and the WhatsApp tab. Copy the sandbox number into `VONAGE_FROM` (digits only, no `+`).
 2. **Join step:** from each demo phone (parent and kid), send the join phrase shown on that page to the sandbox number. A phone that has not joined gets a 403 on every send. Both phones must join.

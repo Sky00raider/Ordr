@@ -464,6 +464,28 @@ def _open_mandates(conn: sqlite3.Connection, asker_id: str) -> list[sqlite3.Row]
     ).fetchall()
 
 
+def _open_mandates_of_approver(conn: sqlite3.Connection, approver_id: str) -> list[sqlite3.Row]:
+    """Open or held orders assigned to this approver (e.g. sent to the backup)."""
+    return conn.execute(
+        f"SELECT * FROM mandates WHERE approver_id = ? "  # noqa: S608
+        f"AND (state IN ({gdb._open_list()}) OR state = 'HELD')",
+        (approver_id,),
+    ).fetchall()
+
+
+def _backups_removable_by(conn: sqlite3.Connection, hid: str, me: str) -> list[sqlite3.Row]:
+    """The other approvers (active or invited) `me` may remove: only when `me` is the primary
+    approver (the oldest active one). A backup can never remove the primary."""
+    primary = gdb.approver_of(conn, hid)
+    if primary is None or primary["member_id"] != me:
+        return []
+    return conn.execute(
+        "SELECT * FROM members WHERE household_id = ? AND role = ? AND member_id != ? "
+        "AND status IN ('invited', 'active') ORDER BY created_at, rowid",
+        (hid, Role.KID.value, me),
+    ).fetchall()
+
+
 class PromptRefused(Exception):
     """A prompt handler refuses the press. Nothing it or use_prompt wrote is kept."""
 
@@ -1213,14 +1235,18 @@ class Actions:
         return _result("asked")
 
     def _ask_remove(self, me: str, hid: str) -> dict[str, Any]:
+        """Askers, active or invited. The primary approver also sees the backup approver
+        (active or invited), after the askers. A backup never sees the primary."""
         with self.db.tx() as conn:
-            askers = gdb.askers_of(conn, hid)
-            if not askers:
+            people = list(gdb.askers_of(conn, hid)) + _backups_removable_by(conn, hid, me)
+            if not people:
                 gdb.enqueue_to(conn, me, "remove_none", {})
                 return _result("asked")
-            options = [{"member_id": a["member_id"], "label": a["label"]} for a in askers]
-            prompt_id = gdb.create_prompt(conn, me, PromptKind.REMOVE, {"options": options})
-            labels = [a["label"] for a in askers]
+            options = [{"member_id": a["member_id"], "label": a["label"]} for a in people]
+            prompt_id = gdb.create_prompt(
+                conn, me, PromptKind.REMOVE, {"options": options}, self._now()
+            )
+            labels = [a["label"] for a in people]
             for first in range(0, len(labels), 3):  # 3 buttons a message
                 gdb.enqueue_to(
                     conn,
@@ -1239,16 +1265,31 @@ class Actions:
             raise PromptRefused("not_found")
         target = gdb.get_member(conn, options[option]["member_id"])
         approver = gdb.get_member(conn, me)
+        hid = approver["household_id"]
+        backup = target is not None and target["role"] == Role.KID.value
         if (
             target is None
-            or target["household_id"] != approver["household_id"]
-            or target["role"] != Role.PARENT.value
+            or target["household_id"] != hid
+            or (not backup and target["role"] != Role.PARENT.value)
+            or (  # checked again at the tap: only the primary, only the other approver
+                backup
+                and target["member_id"]
+                not in {b["member_id"] for b in _backups_removable_by(conn, hid, me)}
+            )
             or not gdb.remove_member(conn, target["member_id"])
         ):
             raise PromptRefused("not_current")
         close: list[str] = []
-        for row in _open_mandates(conn, target["member_id"]):
-            if self._stop_in_tx(conn, row, me, self._now(), "asker removed") == "close_unpaid":
+        reason = "approver removed" if backup else "asker removed"
+        rows = _open_mandates(conn, target["member_id"])
+        if backup:  # orders waiting on the backup's card, or being paid on their account
+            rows += _open_mandates_of_approver(conn, target["member_id"])
+        seen: set[str] = set()
+        for row in rows:
+            if row["id"] in seen:
+                continue
+            seen.add(row["id"])
+            if self._stop_in_tx(conn, row, me, self._now(), reason) == "close_unpaid":
                 close.append(row["id"])
         gdb.enqueue_to(conn, me, "removed", {"label": target["label"]})
         return "removed", {"_close_unpaid": close}

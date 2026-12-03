@@ -259,8 +259,8 @@ T: dict[str, dict[str, str]] = {
         "invited": "Invited {label}. Share this Ordr chat with {label} and ask them to send hi "
         "within 24 hours. They will get a Join button right away. Nothing starts until they "
         "tap it.",
-        "joined": "✅ {label} joined Ordr. When they ask for groceries, you will get an approval card "
-        "here before anything is ordered or paid.",
+        "joined": "✅ {label} joined Ordr. When they ask for groceries, you will get an approval "
+        "card here before anything is ordered or paid.",
         "declined": "{label} said no, so they were not added. Send add anytime if you want to "
         "invite them again.",
         "invite_expired": "The invite to {label} was not accepted in 24 hours, so it has ended. "
@@ -530,7 +530,9 @@ T["en"].update(
         ),
         "track_detail": "Store update: {detail}",
         # Daily nudge (PRD v1.5 s. 9E / 11A).
-        "nudge_ask": "Need {items} today? Tap {yes} to build your order, {add} to add more, or {no}.",
+        "nudge_ask": (
+            "Need {items} today? Tap {yes} to build your order, {add} to add more, or {no}."
+        ),
         "nudge_no": "Okay, nothing ordered today.",
         "nudge_unavailable": (
             "I could not build your usual order right now. Tell me what you need today."
